@@ -9,6 +9,7 @@ import pydantic
 import pytest
 from pydantic import (
     AfterValidator,
+    AliasChoices,
     AnyUrl,
     BaseModel,
     ByteSize,
@@ -26,6 +27,7 @@ from pydantic.alias_generators import to_camel
 from pydantic_core import core_schema
 
 from cyclopts import CoercionError, MissingArgumentError, Parameter, UnknownOptionError, ValidationError, convert
+from cyclopts.utils import parse_version
 
 
 # Modified from https://docs.pydantic.dev/latest/#pydantic-examples
@@ -1874,3 +1876,103 @@ def test_pydantic_config_model_or_bool(value, expected):
         return x
 
     assert app([], exit_on_error=False) == expected
+
+
+# Validating a python-name keyed dict against aliased fields needs ``by_name`` on ``validate_python``.
+requires_by_name = pytest.mark.skipif(
+    parse_version(pydantic.__version__) < (2, 11), reason="validate_python(by_name=...) needs pydantic>=2.11"
+)
+
+
+class _AliasRequired(BaseModel):
+    a: int = Field(alias="bee")
+
+
+class _AliasDefault(BaseModel):
+    a: int = Field(default=0, alias="bee")
+
+
+class _ValidationAlias(BaseModel):
+    a: int = Field(default=0, validation_alias="bee")
+
+
+class _AliasChoicesModel(BaseModel):
+    a: int = Field(default=0, validation_alias=AliasChoices("bee", "bumble"))
+
+
+class _PopulateByNameModel(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+
+    a: int = Field(default=0, alias="bee")
+
+
+class _BeeInner(BaseModel):
+    z: int = Field(default=0, alias="zed")
+
+
+class _BeeOuter(BaseModel):
+    inner: _BeeInner = _BeeInner()
+    a: int = Field(default=0, alias="bee")
+
+
+@requires_by_name
+@pytest.mark.parametrize(
+    "model, name, expected",
+    [
+        (_AliasDefault, "bee", 3),
+        (_ValidationAlias, "a", 3),
+        (_AliasChoicesModel, "a", 3),
+        (_PopulateByNameModel, "bee", 3),
+        (_PopulateByNameModel, "a", 3),
+    ],
+)
+def test_pydantic_alias_default_config_cli(app, model, name, expected):
+    """A field alias under pydantic's default config (validate by alias only) keeps its CLI value."""
+
+    @app.default
+    def main(*, m: model):  # pyright: ignore[reportInvalidTypeForm]
+        return m
+
+    assert app(["--m." + name, "3"], exit_on_error=False).a == expected
+
+
+@requires_by_name
+def test_pydantic_alias_default_config_required(app):
+    @app.default
+    def main(*, m: _AliasRequired):
+        return m
+
+    assert app(["--m.bee", "3"], exit_on_error=False) == _AliasRequired(bee=3)
+
+
+@requires_by_name
+def test_pydantic_alias_default_config_config_source(app):
+    from cyclopts.config import Dict
+
+    app.config = Dict({"m": {"bee": 3}})
+
+    @app.default
+    def main(*, m: _AliasDefault = _AliasDefault()):  # noqa: B008
+        return m
+
+    assert app([], exit_on_error=False) == _AliasDefault(bee=3)
+
+
+@requires_by_name
+def test_pydantic_alias_default_config_nested(app):
+    @app.default
+    def main(*, m: _BeeOuter):
+        return m
+
+    assert app(["--m.bee", "3", "--m.inner.zed", "4"], exit_on_error=False) == _BeeOuter(bee=3, inner=_BeeInner(zed=4))
+
+
+@requires_by_name
+def test_pydantic_alias_default_config_json(app):
+    """A keyless JSON value is keyed by the alias, which stays valid."""
+
+    @app.default
+    def main(*, m: _AliasDefault):
+        return m
+
+    assert app(["--m", '{"bee": 3}'], exit_on_error=False) == _AliasDefault(bee=3)

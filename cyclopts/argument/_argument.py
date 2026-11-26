@@ -844,7 +844,11 @@ class Argument:
             keyless_value = self._keyless_json_value()
             unstructured_data = self._json() if keyless_value is UNSET else keyless_value
             try:
-                return pydantic.TypeAdapter(self.field_info.annotation).validate_python(unstructured_data)
+                adapter = pydantic.TypeAdapter(self.field_info.annotation)
+                # The dict is keyed by python field names; ``by_name`` (pydantic>=2.11) lets aliased fields accept them.
+                if parse_version(pydantic.__version__) >= (2, 11):
+                    return adapter.validate_python(unstructured_data, by_name=True)
+                return adapter.validate_python(unstructured_data)
             except pydantic.ValidationError as e:
                 self._handle_pydantic_validation_error(e, value=keyless_value)
         else:
