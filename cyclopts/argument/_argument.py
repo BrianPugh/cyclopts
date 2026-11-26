@@ -900,7 +900,20 @@ class Argument:
         if not self.parse:
             out = UNSET
         elif self.parameter.count:
-            out = sum(token.implicit_value for token in self.tokens if token.implicit_value is not UNSET)
+            if not self.tokens:
+                return UNSET  # Absent flag: leave the function's default alone.
+            out = 0
+            for token in self.tokens:
+                if token.implicit_value is not UNSET:
+                    out += token.implicit_value
+                    continue
+                # A config or env value; parsed like ``--verbose=3``.
+                try:
+                    out += int(token.value)
+                except ValueError:
+                    raise CoercionError(token=token, argument=self, target_type=int) from None
+                if out < 0:
+                    raise CoercionError(token=token, argument=self, msg="Count values must be non-negative.")
         elif self._explicit_none:
             # The whole value is ``None``, so no child (e.g. a required field of ``Foo | None``) converts alone.
             for child in self.children_recursive:

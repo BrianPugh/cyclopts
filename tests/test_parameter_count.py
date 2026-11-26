@@ -5,13 +5,12 @@ from typing import Annotated, Optional
 import pytest
 
 from cyclopts import Parameter
-from cyclopts.exceptions import MissingArgumentError, UnknownOptionError
+from cyclopts.exceptions import CoercionError, MissingArgumentError, UnknownOptionError
 
 
 @pytest.mark.parametrize(
     "tokens,expected",
     [
-        ("", 0),
         ("-v", 1),
         ("-vv", 2),
         ("-vvv", 3),
@@ -188,9 +187,9 @@ def test_count_multiple_parameters(app, assert_parse_args):
         pass
 
     app.default(cmd)
-    assert_parse_args(cmd, "", 0, 0)
-    assert_parse_args(cmd, "-vvv", 3, 0)
-    assert_parse_args(cmd, "-qq", 0, 2)
+    assert_parse_args(cmd, "")
+    assert_parse_args(cmd, "-vvv", 3)
+    assert_parse_args(cmd, "-qq", quiet=2)
     assert_parse_args(cmd, "-vv -qqq", 2, 3)
 
 
@@ -234,3 +233,95 @@ def test_count_help_text(app, console):
 
     assert "increase verbosity" in help_text.lower()
     assert "verbose" in help_text.lower()
+
+
+def test_count_absent_keeps_function_default(app):
+    """An absent count flag leaves the function default alone, like any other parameter."""
+
+    def cmd(verbose: Annotated[int, Parameter(name="-v", count=True)] = 2):
+        return verbose
+
+    app.default(cmd)
+    assert app([]) == 2
+    assert app("-vvv") == 3
+    assert app("-v") == 1
+
+
+def test_count_absent_with_zero_default(app):
+    """With the usual ``= 0`` default an absent flag still gives 0."""
+
+    def cmd(verbose: Annotated[int, Parameter(name="-v", count=True)] = 0):
+        return verbose
+
+    app.default(cmd)
+    assert app([]) == 0
+
+
+def test_count_absent_keeps_none_default(app):
+    """``Optional[int] = None`` can come back as ``None`` when the flag is absent."""
+
+    def cmd(verbose: Annotated[Optional[int], Parameter(name="-v", count=True)] = None):
+        return verbose
+
+    app.default(cmd)
+    assert app([]) is None
+    assert app("-vv") == 2
+
+
+def test_count_absent_keeps_positional_default(app):
+    def cmd(verbose: Annotated[int, Parameter(count=True)] = 5, /):
+        return verbose
+
+    app.default(cmd)
+    assert app([]) == 5
+
+
+@pytest.mark.parametrize("value", [3, "3"])
+def test_count_from_config(app, value):
+    """A config value is converted as an int, like ``--verbose=3``."""
+    from cyclopts.config import Dict
+
+    def cmd(verbose: Annotated[int, Parameter(name=("--verbose", "-v"), count=True)] = 2):
+        return verbose
+
+    app.config = Dict({"verbose": value})
+    app.default(cmd)
+    assert app([]) == 3
+    assert app("-v") == 1  # The CLI wins over config.
+
+
+@pytest.mark.parametrize("value", ["garbage", "-1", "1.5"])
+def test_count_from_config_invalid(app, value):
+    from cyclopts.config import Dict
+
+    def cmd(verbose: Annotated[int, Parameter(name=("--verbose", "-v"), count=True)] = 2):
+        return verbose
+
+    app.config = Dict({"verbose": value})
+    app.default(cmd)
+    with pytest.raises(CoercionError):
+        app([], exit_on_error=False)
+
+
+def test_count_from_env_var(app, monkeypatch):
+    def cmd(verbose: Annotated[int, Parameter(name=("--verbose", "-v"), count=True, env_var="MY_VERBOSE")] = 2):
+        return verbose
+
+    app.default(cmd)
+    monkeypatch.setenv("MY_VERBOSE", "3")
+    assert app([]) == 3
+    monkeypatch.setenv("MY_VERBOSE", "garbage")
+    with pytest.raises(CoercionError):
+        app([], exit_on_error=False)
+
+
+def test_count_from_env_config(app, monkeypatch):
+    from cyclopts.config import Env
+
+    def cmd(verbose: Annotated[int, Parameter(name=("--verbose", "-v"), count=True)] = 2):
+        return verbose
+
+    app.config = Env("APP_")
+    app.default(cmd)
+    monkeypatch.setenv("APP_VERBOSE", "3")
+    assert app([]) == 3
