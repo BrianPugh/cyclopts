@@ -21,6 +21,16 @@ def test_path_exists(tmp_path):
         validator(Path, tmp_path / "foo")
 
 
+def test_path_name_too_long(tmp_path):
+    """A name too long for the file system cannot exist; it is not an ``OSError``."""
+    path = tmp_path / ("a" * 300)
+    validators.Path()(Path, path)
+    validators.Path(file_okay=False, dir_okay=False)(Path, path)
+
+    with pytest.raises(ValueError, match="does not exist"):
+        validators.Path(exists=True)(Path, path)
+
+
 def test_path_exists_sequence(tmp_path):
     validator = validators.Path()
     validator(tuple[Path, Path], (tmp_path, tmp_path))
