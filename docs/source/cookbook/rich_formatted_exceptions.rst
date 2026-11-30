@@ -49,6 +49,7 @@ To create a more visually appealing and informative traceback, you can use the `
     from rich.console import Console
     from rich.traceback import install as install_rich_traceback
 
+    console = Console()
     error_console = Console(stderr=True)
     app = App(console=console, error_console=error_console)
 

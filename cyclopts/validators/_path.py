@@ -1,3 +1,4 @@
+import errno
 import pathlib
 from collections.abc import Iterable, Sequence
 from typing import Any
@@ -10,6 +11,16 @@ from cyclopts.validators._utils import iter_container_elements
 
 def ext_converter(value: str | Iterable[str] | None) -> tuple[str, ...]:
     return tuple(e.lower().lstrip(".") for e in to_tuple_converter(value))
+
+
+def _exists(path: pathlib.Path) -> bool:
+    try:
+        return path.exists()
+    except OSError as e:
+        if e.errno == errno.ENAMETOOLONG:
+            # A name that is too long for the file system cannot exist.
+            return False
+        raise
 
 
 @frozen(kw_only=True)
@@ -109,7 +120,7 @@ class Path:
                     pretty_ext = "{" + ", ".join(f'"{x}"' for x in self.ext) + "}"
                     raise ValueError(f'"{path}" does not match one of supported extensions {pretty_ext}.')
 
-            if path.exists():
+            if _exists(path):
                 if not self.file_okay and path.is_file():
                     if self.dir_okay:
                         raise ValueError(f'Only directory is allowed, but "{path}" is a file.')
