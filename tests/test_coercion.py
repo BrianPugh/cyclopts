@@ -14,6 +14,7 @@ from fractions import Fraction
 from pathlib import Path
 from typing import Annotated, Any, Literal, Optional, Union
 from unittest.mock import Mock
+from zoneinfo import ZoneInfo
 
 import pytest
 
@@ -217,6 +218,27 @@ def test_coerce_arithmetic_error_cli(app, hint, value):
 )
 def test_coerce_decimal_fraction(hint, value, expected):
     assert convert(hint, [value]) == expected
+
+
+def test_coerce_unknown_zoneinfo_key():
+    # ``ZoneInfo("Not/AZone")`` raises ``zoneinfo.ZoneInfoNotFoundError``, which is a ``KeyError``, not a ``ValueError``.
+    with pytest.raises(CoercionError) as exc:
+        convert(ZoneInfo, ["Not/AZone"])
+
+    assert exc.value.target_type is ZoneInfo
+    assert exc.value.token is not None
+    assert exc.value.token.value == "Not/AZone"
+
+
+def test_coerce_unknown_zoneinfo_key_cli(app):
+    @app.default
+    def main(*, tz: ZoneInfo):
+        pytest.fail("An unknown time zone must not reach the command.")
+
+    with pytest.raises(SystemExit) as exc:
+        app(["--tz=Not/AZone"], print_error=False)
+
+    assert exc.value.code == 2
 
 
 def test_custom_converter_overflow():
