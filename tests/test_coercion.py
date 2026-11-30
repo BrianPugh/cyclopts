@@ -221,7 +221,6 @@ def test_coerce_decimal_fraction(hint, value, expected):
 
 
 def test_coerce_unknown_zoneinfo_key():
-    # ``ZoneInfo("Not/AZone")`` raises ``zoneinfo.ZoneInfoNotFoundError``, which is a ``KeyError``, not a ``ValueError``.
     with pytest.raises(CoercionError) as exc:
         convert(ZoneInfo, ["Not/AZone"])
 

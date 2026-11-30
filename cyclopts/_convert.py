@@ -288,6 +288,16 @@ def convert_enum_flag(
     )
 
 
+def _zoneinfo(s: str):
+    from zoneinfo import ZoneInfo
+
+    try:
+        return ZoneInfo(s)
+    except LookupError as e:
+        # ``ZoneInfoNotFoundError`` subclasses ``KeyError``; bad input is reported via ``ValueError``.
+        raise ValueError(str(e)) from e
+
+
 # For types that need more logic than just invoking their type
 _converters: dict[Any, Callable] = {
     bool: _bool,
@@ -300,7 +310,16 @@ _converters: dict[Any, Callable] = {
     NoneType: _none,
     slice: _slice,
     Any: str,
+    # Keyed by ``"module.qualname"`` to avoid importing the module at cyclopts import time.
+    "zoneinfo.ZoneInfo": _zoneinfo,
 }
+
+
+def _get_converter(type_: Any) -> Callable:
+    if type_ in _converters:
+        return _converters[type_]
+    name = f"{getattr(type_, '__module__', '')}.{getattr(type_, '__qualname__', '')}"
+    return _converters.get(name, type_)  # pyright: ignore[reportReturnType]
 
 
 def _convert_tuple(
@@ -836,11 +855,7 @@ def _convert(
                         # ``CoercionError`` appends the pydantic reason from ``__cause__``.
                         raise CoercionError(token=token, target_type=type_) from e
                 elif converter is None:
-                    try:
-                        out = _converters.get(type_, type_)(token.value)  # pyright: ignore[reportOptionalCall]
-                    except LookupError:
-                        # e.g. ``zoneinfo.ZoneInfoNotFoundError`` (a ``KeyError``) for an unknown time zone.
-                        raise CoercionError(token=token, target_type=type_) from None
+                    out = _get_converter(type_)(token.value)
                 elif converter_needs_token:
                     out = converter(type_, token)  # pyright: ignore[reportArgumentType]
                 else:
