@@ -742,11 +742,22 @@ def test_coerce_slice_valid(input_string, expected_output):
         "a:3",  # Non-integer field
         "1.5:2",  # Floats are not valid slice fields
         "1:2:c",  # Non-integer step
+        # A zero step builds a slice() fine, but every use of it raises
+        # "slice step cannot be zero", so reject it at parse time.
+        "0:10:0",
+        "::0",
+        "1:2:0",
     ],
 )
 def test_coerce_slice_invalid(invalid_input):
     with pytest.raises(CoercionError):
         convert(slice, [invalid_input])
+
+
+def test_coerce_slice_zero_step_message():
+    """A zero step is reported as such, not as a malformed slice."""
+    with pytest.raises(CoercionError, match="step cannot be zero"):
+        convert(slice, ["0:10:0"])
 
 
 @pytest.mark.parametrize(

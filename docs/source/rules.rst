@@ -1029,6 +1029,8 @@ The supplied value must contain 1 or 2 colons (``start:stop`` or ``start:stop:st
 - ``::-1`` - ``slice(None, None, -1)``
 
 By default an empty range (e.g. ``3:1``) is allowed.
+A step of ``0`` is rejected, since every use of such a slice raises :class:`ValueError`.
+
 To reject empty slices, use the :class:`~cyclopts.validators.Slice` validator or the :obj:`~cyclopts.types.NonEmptySlice` convenience type.
 
 ********************

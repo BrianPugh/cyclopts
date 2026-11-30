@@ -223,9 +223,20 @@ def _slice(s: str) -> slice:
     parts = s.split(":")
     if 2 <= len(parts) <= 3:
         try:
-            return slice(*(int(part) if part.strip() else None for part in parts))
+            result = slice(*(int(part) if part.strip() else None for part in parts))
         except ValueError:
             pass
+        else:
+            if result.step == 0:
+                # slice() accepts a zero step, but every use of the result
+                # raises "slice step cannot be zero". Reject it here so the
+                # failure surfaces as a coercion error at parse time rather
+                # than from inside the command.
+                raise CoercionError(
+                    target_type=slice,
+                    msg=f'Unable to interpret "{s}" as a slice; the step cannot be zero.',
+                )
+            return result
     raise CoercionError(
         target_type=slice,
         msg=f'Unable to interpret "{s}" as a slice; expected "start:stop" or "start:stop:step" with integer or empty fields (e.g. "0:3", ":10", "0:100:5").',
