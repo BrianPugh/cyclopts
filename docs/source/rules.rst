@@ -187,7 +187,7 @@ To get :obj:`None` for the entire value:
 
 * Put :obj:`None` first in the union (e.g., ``None | list[T]``) and provide ``"none"``
 * Omit the argument entirely (use the default value)
-* Use a :attr:`negative flag <.Parameter.negative_none>` (e.g., ``--no-values``)
+* Use a :attr:`negative flag <.Parameter.negative_none>` (e.g., ``--none-values`` with ``negative_none="none-"``; not enabled by default)
 
 .. code-block:: python
 
@@ -214,9 +214,6 @@ To get :obj:`None` for the entire value:
 
    $ my-program none
    values=[None]
-
-   $ my-program --no-values
-   values=None
 
 With ``None`` first in the union:
 
