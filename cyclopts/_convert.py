@@ -177,6 +177,11 @@ def _timedelta(s: str) -> timedelta:
     if s.startswith("-"):
         negative = True
         s = s[1:]
+    elif s.startswith("+"):
+        # An explicit "+" is accepted for symmetry with "-", matching how
+        # _int() treats a leading sign. A second sign still fails below,
+        # because the remaining text no longer reassembles into s.
+        s = s[1:]
 
     matches = re.findall(r"((\d+\.\d+|\d+)([smhdwMy]))", s)
 

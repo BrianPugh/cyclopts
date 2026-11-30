@@ -673,6 +673,10 @@ def test_coerce_datetime(input_string, format_str):
         ("1d1d1d", timedelta(days=3)),
         # Negative duration
         ("-1h", timedelta(hours=-1)),
+        # Explicitly-positive duration, mirroring int("+5")
+        ("+1h", timedelta(hours=1)),
+        ("+1h30m", timedelta(hours=1, minutes=30)),
+        ("+1.5h", timedelta(hours=1.5)),
         # Decimal duration
         ("1.5h", timedelta(hours=1.5)),
     ],
@@ -695,6 +699,10 @@ def test_parse_timedelta_valid(input_string, expected_output):
         "garbage1h",  # Leading garbage before a valid token
         "1h!!30m",  # Garbage between valid tokens
         "1h-30m",  # Stray sign between valid tokens
+        "+",  # Sign with no duration
+        "++1h",  # Doubled sign
+        "+-1h",  # Conflicting signs
+        "-+1h",  # Conflicting signs, other order
     ],
 )
 def test_parse_timedelta_invalid(invalid_input):
