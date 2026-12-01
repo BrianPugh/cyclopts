@@ -14,7 +14,7 @@ from fractions import Fraction
 from pathlib import Path
 from typing import Annotated, Any, Literal, Optional, Union
 from unittest.mock import Mock
-from zoneinfo import ZoneInfo
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import pytest
 
@@ -279,16 +279,23 @@ class _SubZoneInfo(ZoneInfo):
         (_SubDatetime, "2024-01-02 10:30", datetime(2024, 1, 2, 10, 30)),
         (_SubTimedelta, "1h30m", timedelta(hours=1, minutes=30)),
         (_SubTimedelta, "-1h30m", timedelta(hours=-1, minutes=-30)),
-        (_SubZoneInfo, "UTC", ZoneInfo("UTC")),
     ],
 )
 def test_coerce_subclass_of_builtin_converter(hint, value, expected):
     actual = convert(hint, [value])
     assert type(actual) is hint
-    if isinstance(actual, ZoneInfo):
-        assert actual.key == expected.key
-    else:
-        assert actual == expected
+    assert actual == expected
+
+
+def test_coerce_subclass_of_zoneinfo():
+    try:
+        ZoneInfo("UTC")
+    except ZoneInfoNotFoundError:
+        pytest.skip("No time zone database available (e.g. Windows without tzdata).")
+    actual = convert(_SubZoneInfo, ["UTC"])
+    assert isinstance(actual, _SubZoneInfo)
+    assert type(actual) is _SubZoneInfo
+    assert actual.key == "UTC"
 
 
 def test_coerce_subclass_of_builtin_converter_aware_datetime():
