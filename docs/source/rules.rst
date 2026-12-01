@@ -1033,6 +1033,13 @@ A step of ``0`` is rejected, since every use of such a slice raises :class:`Valu
 
 To reject empty slices, use the :class:`~cyclopts.validators.Slice` validator or the :obj:`~cyclopts.types.NonEmptySlice` convenience type.
 
+***********************
+Subclasses of the Above
+***********************
+A subclass of :class:`int`, :class:`bytes`, :class:`bytearray`, :class:`~datetime.date`, :class:`~datetime.datetime`, :class:`~datetime.timedelta` or :class:`~zoneinfo.ZoneInfo` is parsed with its nearest base's rules above, then built as the subclass.
+For example, ``class Port(int)`` accepts ``0x50``, and a ``class Duration(timedelta)`` accepts ``1h30m``.
+For :class:`int`, :class:`bytes` and :class:`bytearray`, the subclass is called with the parsed value (``Port(80)``), so a constructor that validates its input still runs.
+
 ********************
 User-Defined Classes
 ********************

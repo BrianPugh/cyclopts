@@ -500,7 +500,7 @@ class Argument:
         if not _accepts_timedelta(self.hint):
             return False
         try:
-            _timedelta(token)
+            _timedelta(timedelta, token)
         except ValueError:
             return False
         except OverflowError:

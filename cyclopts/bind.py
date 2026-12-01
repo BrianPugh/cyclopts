@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, NamedTuple, get_args
 
 from cyclopts._convert import _bool, _none, create_empty_instance
-from cyclopts.annotations import is_nonetype, is_union
+from cyclopts.annotations import NoneType, is_nonetype, is_union
 from cyclopts.argument import Argument, ArgumentCollection
 from cyclopts.argument._collection import earlier_source_filter, expand_json_objects
 from cyclopts.exceptions import (
@@ -639,7 +639,7 @@ def _is_optional_bool_none_assignment(match: _KeywordMatch, value: str) -> bool:
     ):
         return False
     try:
-        _none(value)
+        _none(NoneType, value)
     except CoercionError:
         return False
     return True
@@ -893,7 +893,7 @@ def _parse_kw_and_flags(
                     match.argument.append(CliToken(keyword=match.matched_token, implicit_value=None))
                 elif cli_values:
                     try:
-                        coerced_value = _bool(cli_values[-1])
+                        coerced_value = _bool(bool, cli_values[-1])
                     except CoercionError as e:
                         if e.token is None:
                             e.token = CliToken(keyword=match.matched_token, value=cli_values[-1])
