@@ -50,6 +50,7 @@ extensions = [
     "sphinx.ext.linkcode",
     "sphinx_copybutton",
     "cyclopts.sphinx_ext",
+    "sphinx_llms_txt",
 ]
 
 # Add any paths that contain templates here, relative to this directory.
