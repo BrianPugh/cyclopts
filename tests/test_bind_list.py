@@ -1,5 +1,6 @@
 import collections.abc
 import typing
+from collections import deque
 from collections.abc import MutableSequence as AbcMutableSequence
 from collections.abc import MutableSet as AbcMutableSet
 from collections.abc import Sequence
@@ -496,3 +497,30 @@ def test_any_element_type(app, assert_parse_args, hint, cmd, expected):
         pass
 
     assert_parse_args(foo, cmd, expected)
+
+
+@pytest.mark.parametrize(
+    "hint, expected",
+    [
+        (deque, deque(["1", "2"])),
+        (deque[int], deque([1, 2])),
+        (typing.Deque, deque(["1", "2"])),  # noqa: UP006
+        (typing.Deque[int], deque([1, 2])),  # noqa: UP006
+        (deque[int] | None, deque([1, 2])),
+    ],
+)
+@pytest.mark.parametrize("cmd", ["1 2", "--values 1 --values 2"])
+def test_deque(app, assert_parse_args, hint, expected, cmd):
+    @app.default
+    def main(values: hint):  # pyright: ignore[reportInvalidTypeForm]
+        pass
+
+    assert_parse_args(main, cmd, expected)
+
+
+def test_deque_empty_flag(app, assert_parse_args):
+    @app.default
+    def main(values: deque[int] = deque([9])):  # noqa: B008
+        pass
+
+    assert_parse_args(main, "--empty-values", deque())
