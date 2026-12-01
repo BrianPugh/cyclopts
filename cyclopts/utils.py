@@ -281,7 +281,7 @@ def is_option_like(token: str, *, allow_numbers=False) -> bool:
             # ``complex`` cannot parse base-prefixed integers (e.g. ``-0xFF``, ``-0b101``).
             int(token, 0)
             return False
-        if re.fullmatch(r"-\d+/\d+", token):
+        if re.fullmatch(r"-\d+(_\d+)*/\d+(_\d+)*", token):
             # A negative fraction, e.g. ``-1/2``.
             return False
         # Lazy imports to avoid a circular import (exceptions/_convert import utils).
