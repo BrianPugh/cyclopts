@@ -4,6 +4,7 @@ import operator
 import re
 import sys
 import typing
+from collections import deque
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from datetime import date, datetime, timedelta
 from enum import Enum, Flag
@@ -58,6 +59,7 @@ F = TypeVar("F", bound=Flag)
 _NULLABLE_TYPES: tuple[Any, ...] = (NoneType, Any)
 
 _implicit_iterable_type_mapping: dict[type, type] = {
+    deque: deque[str],
     frozenset: frozenset[str],
     list: list[str],
     set: set[str],

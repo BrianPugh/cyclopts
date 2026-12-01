@@ -589,6 +589,11 @@ Frozenset
 Follows the same rules as `Set`_, but the resulting datatype is a :class:`frozenset`.
 
 *****
+Deque
+*****
+Follows the same rules as `List`_, but the resulting datatype is a :class:`collections.deque`.
+
+*****
 Tuple
 *****
 * The inner type hint(s) will be applied independently to each element. Enough CLI tokens will be consumed to populate the inner types.

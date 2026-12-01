@@ -1,6 +1,7 @@
 import inspect
 import sys
 import typing
+from collections import deque
 from collections.abc import (
     Callable,
     Collection,
@@ -32,6 +33,7 @@ ITERABLE_TYPES = {
     Iterable,
     typing.Sequence,
     Sequence,
+    deque,
     frozenset,
     list,
     set,
@@ -49,6 +51,7 @@ VARIADIC_COLLECTION_TYPES = {
     MutableSequence,
     Set,
     MutableSet,
+    deque,
     frozenset,
     list,
     set,
