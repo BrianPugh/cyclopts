@@ -1,5 +1,6 @@
 from datetime import timedelta
 from enum import Enum
+from fractions import Fraction
 from functools import partial
 from typing import Annotated, Any
 
@@ -1618,3 +1619,19 @@ def test_scope_tokens_combined_short_option_split_across_scopes(console):
     )
     assert meta_kw_tokens == ["-d"]
     assert positional_tokens == ["cmd", "-v"]
+
+
+def test_negative_fraction_positional(app, assert_parse_args):
+    @app.default
+    def main(*values: Fraction):
+        pass
+
+    assert_parse_args(main, "-1/2 -3/4", Fraction(-1, 2), Fraction(-3, 4))
+
+
+def test_negative_fraction_keyword(app, assert_parse_args):
+    @app.default
+    def main(*, value: Fraction):
+        pass
+
+    assert_parse_args(main, "--value -1/2", value=Fraction(-1, 2))

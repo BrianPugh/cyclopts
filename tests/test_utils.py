@@ -31,6 +31,10 @@ def test_grouper():
         ("-3.14", False),
         ("-1e5", False),
         ("-10:", False),  # Slice.
+        ("-1/2", False),  # Fraction.
+        ("-12/345", False),
+        ("-1/", True),  # Not a valid number.
+        ("-a/2", True),
         ("-0xFF", False),
         ("-0o17", False),
         ("-0b101", False),
