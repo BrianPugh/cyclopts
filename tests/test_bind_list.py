@@ -520,7 +520,7 @@ def test_deque(app, assert_parse_args, hint, expected, cmd):
 
 def test_deque_empty_flag(app, assert_parse_args):
     @app.default
-    def main(values: deque[int] = deque([9])):  # noqa: B008
+    def main(values: deque[int] = deque([9])):  # noqa: B006
         pass
 
     assert_parse_args(main, "--empty-values", deque())
