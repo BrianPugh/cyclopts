@@ -286,7 +286,7 @@ def is_option_like(token: str, *, allow_numbers=False) -> bool:
         from cyclopts.exceptions import CoercionError
 
         with suppress(CoercionError):
-            _slice(token)
+            _slice(slice, token)
             return False
     return token.startswith("-")
 

@@ -14,7 +14,7 @@ from fractions import Fraction
 from pathlib import Path
 from typing import Annotated, Any, Literal, Optional, Union
 from unittest.mock import Mock
-from zoneinfo import ZoneInfo
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import pytest
 
@@ -238,6 +238,100 @@ def test_coerce_unknown_zoneinfo_key_cli(app):
         app(["--tz=Not/AZone"], print_error=False)
 
     assert exc.value.code == 2
+
+
+class _SubInt(int):
+    pass
+
+
+class _SubBytes(bytes):
+    pass
+
+
+class _SubBytearray(bytearray):
+    pass
+
+
+class _SubDate(date):
+    pass
+
+
+class _SubDatetime(datetime):
+    pass
+
+
+class _SubTimedelta(timedelta):
+    pass
+
+
+class _SubZoneInfo(ZoneInfo):
+    pass
+
+
+@pytest.mark.parametrize(
+    ("hint", "value", "expected"),
+    [
+        (_SubInt, "0x10", 16),
+        (_SubInt, "3.0", 3),
+        (_SubBytes, "ab", b"ab"),
+        (_SubBytearray, "ab", bytearray(b"ab")),
+        (_SubDate, "2024-01-02", date(2024, 1, 2)),
+        (_SubDatetime, "2024-01-02 10:30", datetime(2024, 1, 2, 10, 30)),
+        (_SubTimedelta, "1h30m", timedelta(hours=1, minutes=30)),
+        (_SubTimedelta, "-1h30m", timedelta(hours=-1, minutes=-30)),
+    ],
+)
+def test_coerce_subclass_of_builtin_converter(hint, value, expected):
+    actual = convert(hint, [value])
+    assert type(actual) is hint
+    assert actual == expected
+
+
+def test_coerce_subclass_of_zoneinfo():
+    try:
+        ZoneInfo("UTC")
+    except ZoneInfoNotFoundError:
+        pytest.skip("No time zone database available (e.g. Windows without tzdata).")
+    actual = convert(_SubZoneInfo, ["UTC"])
+    assert isinstance(actual, _SubZoneInfo)
+    assert type(actual) is _SubZoneInfo
+    assert actual.key == "UTC"
+
+
+def test_coerce_subclass_of_builtin_converter_aware_datetime():
+    actual = convert(_SubDatetime, ["2024-01-02T10:30:00+02:00"])
+    assert isinstance(actual, _SubDatetime)
+    assert type(actual) is _SubDatetime
+    assert actual == datetime.fromisoformat("2024-01-02T10:30:00+02:00")
+    assert actual.utcoffset() == timedelta(hours=2)
+
+
+def test_coerce_subclass_of_builtin_converter_validating_constructor():
+    class Port(int):
+        def __new__(cls, value):
+            if not 0 < value < 65536:
+                raise ValueError("out of range")
+            return super().__new__(cls, value)
+
+    assert convert(Port, ["0x50"]) == 80
+    assert type(convert(Port, ["0x50"])) is Port
+    with pytest.raises(CoercionError):
+        convert(Port, ["0x0"])
+
+
+def test_coerce_subclass_of_builtin_converter_bad_value():
+    with pytest.raises(CoercionError):
+        convert(_SubDatetime, ["not-a-date"])
+    with pytest.raises(CoercionError):
+        convert(_SubTimedelta, ["5sfoo"])
+
+
+def test_coerce_subclass_of_builtin_converter_cli(app, assert_parse_args):
+    @app.default
+    def main(*, delay: _SubTimedelta, count: _SubInt):
+        pass
+
+    assert_parse_args(main, "--delay -1h30m --count 0x10", delay=timedelta(hours=-1, minutes=-30), count=16)
 
 
 def test_custom_converter_overflow():
