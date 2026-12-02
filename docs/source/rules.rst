@@ -999,6 +999,14 @@ Cyclopts supports parsing timestamps into a :class:`~datetime.datetime` object. 
 - ``%Y-%m-%dT%H:%M:%S.%f%z``  (e.g. 1956-01-31T10:00:00.123456+0000)
 
 
+****
+time
+****
+
+Cyclopts supports parsing a time of day into a :class:`~datetime.time` object. It uses :meth:`~datetime.time.fromisoformat` under the hood, so ``%H:%M`` (e.g. 10:30), ``%H:%M:%S`` (e.g. 10:30:15), ``%H:%M:%S.%f`` (with 3 or 6 digits) and a UTC offset (e.g. 10:30:15+02:00) are supported.
+If you use newer Python (>= 3.11), it also supports other formats such as ``%H%M`` and ``T10:30``, defined by ISO 8601.
+
+
 *********
 timedelta
 *********
@@ -1041,7 +1049,7 @@ To reject empty slices, use the :class:`~cyclopts.validators.Slice` validator or
 ***********************
 Subclasses of the Above
 ***********************
-A subclass of :class:`int`, :class:`bytes`, :class:`bytearray`, :class:`~datetime.date`, :class:`~datetime.datetime`, :class:`~datetime.timedelta` or :class:`~zoneinfo.ZoneInfo` is parsed with its nearest base's rules above, then built as the subclass.
+A subclass of :class:`int`, :class:`bytes`, :class:`bytearray`, :class:`~datetime.date`, :class:`~datetime.datetime`, :class:`~datetime.time`, :class:`~datetime.timedelta` or :class:`~zoneinfo.ZoneInfo` is parsed with its nearest base's rules above, then built as the subclass.
 For example, ``class Port(int)`` accepts ``0x50``, and a ``class Duration(timedelta)`` accepts ``1h30m``.
 For :class:`int`, :class:`bytes` and :class:`bytearray`, the subclass is called with the parsed value (``Port(80)``), so a constructor that validates its input still runs.
 

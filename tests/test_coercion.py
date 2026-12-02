@@ -7,7 +7,7 @@ from collections.abc import MutableSet as AbcMutableSet
 from collections.abc import Reversible as AbcReversible
 from collections.abc import Set as AbcSet
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta, timezone
 from decimal import Decimal
 from enum import Enum, auto
 from fractions import Fraction
@@ -823,6 +823,35 @@ def test_parse_timedelta_valid(input_string, expected_output):
 def test_parse_timedelta_invalid(invalid_input):
     with pytest.raises(CoercionError):
         convert(timedelta, [invalid_input])
+
+
+@pytest.mark.parametrize(
+    "input_string, expected",
+    [
+        ("10:30", time(10, 30)),
+        ("10:30:15", time(10, 30, 15)),
+        ("10:30:15.500000", time(10, 30, 15, 500000)),
+        ("10:30:15+02:00", time(10, 30, 15, tzinfo=timezone(timedelta(hours=2)))),
+        ("00:00", time(0, 0)),
+    ],
+)
+def test_coerce_time(input_string, expected):
+    assert expected == convert(time, [input_string])
+
+
+@pytest.mark.parametrize("input_string", ["25:00", "10:61", "noon", "", "10:30:15 PM"])
+def test_coerce_time_invalid_format(input_string):
+    with pytest.raises(CoercionError):
+        convert(time, [input_string])
+
+
+def test_coerce_subclass_of_time():
+    class Alarm(time):
+        pass
+
+    result = convert(Alarm, ["07:15"])
+    assert type(result) is Alarm
+    assert result == time(7, 15)
 
 
 def test_coerce_date_invalid_format():
