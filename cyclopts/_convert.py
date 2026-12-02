@@ -6,7 +6,7 @@ import sys
 import typing
 from collections import deque
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta
 from enum import Enum, Flag
 from functools import lru_cache, partial, reduce
 from typing import (
@@ -173,6 +173,16 @@ def _datetime(type_: type[datetime], s: str) -> datetime:
         return type_.fromisoformat(s.strip().replace(" ", "T", 1))
 
 
+def _time(type_: type[time], s: str) -> time:
+    """Parse a time of day string.
+
+    Returns
+    -------
+    datetime.time
+    """
+    return type_.fromisoformat(s)
+
+
 def _timedelta(type_: type[timedelta], s: str) -> timedelta:
     """Parse a timedelta string."""
     s = s.strip()
@@ -333,6 +343,7 @@ _converters: dict[Any, Callable] = {
     bytearray: _bytearray,
     date: _date,
     datetime: _datetime,
+    time: _time,
     timedelta: _timedelta,
     NoneType: _none,
     slice: _slice,
