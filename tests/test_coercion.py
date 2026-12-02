@@ -7,7 +7,7 @@ from collections.abc import MutableSet as AbcMutableSet
 from collections.abc import Reversible as AbcReversible
 from collections.abc import Set as AbcSet
 from dataclasses import dataclass
-from datetime import date, datetime, time, timedelta, timezone
+from datetime import UTC, date, datetime, time, timedelta, timezone
 from decimal import Decimal
 from enum import Enum, auto
 from fractions import Fraction
@@ -852,6 +852,54 @@ def test_coerce_subclass_of_time():
     result = convert(Alarm, ["07:15"])
     assert type(result) is Alarm
     assert result == time(7, 15)
+
+
+@pytest.mark.parametrize(
+    "input_string, expected",
+    [
+        ("+02:00", timezone(timedelta(hours=2))),
+        ("-0530", timezone(-timedelta(hours=5, minutes=30))),
+        ("+05", timezone(timedelta(hours=5))),
+        ("+00:00", UTC),
+        ("UTC", UTC),
+        ("utc", UTC),
+        ("Z", UTC),
+        (" +01:00 ", timezone(timedelta(hours=1))),
+        ("-00:00", UTC),
+        ("+23:59", timezone(timedelta(hours=23, minutes=59))),
+        ("+02:00:30", timezone(timedelta(hours=2, seconds=30))),
+        ("-020030", timezone(-timedelta(hours=2, seconds=30))),
+        ("+02:00:30.5", timezone(timedelta(hours=2, seconds=30, milliseconds=500))),
+    ],
+)
+def test_coerce_timezone(input_string, expected):
+    assert expected == convert(timezone, [input_string])
+
+
+@pytest.mark.parametrize(
+    "input_string",
+    [
+        "",
+        "2",
+        "+24:00",
+        "+25:00",
+        "+02:00x",
+        ".5+02:00",
+        "Europe/Berlin",
+        "+02:60",
+        "+0260",
+        "+00:99",
+        "+02:00:60",
+        "+02:0030",
+        "+0200:30",
+        "+0200.5",
+        "+02:00:00.1234567",
+        "+\u0660\u0662:00",
+    ],
+)
+def test_coerce_timezone_invalid_format(input_string):
+    with pytest.raises(CoercionError):
+        convert(timezone, [input_string])
 
 
 def test_coerce_date_invalid_format():
