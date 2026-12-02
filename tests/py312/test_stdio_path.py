@@ -322,6 +322,30 @@ def test_stdio_path_annotated_optional_with_default(app, assert_parse_args):
     assert_parse_args(main, ["-", "-o", "-"], StdioPath("-"), StdioPath("-"))
 
 
+def test_stdio_path_list(app, assert_parse_args, tmp_path):
+    """A list of StdioPath should accept '-' as an element."""
+    f = tmp_path / "test.txt"
+
+    @app.default
+    def main(paths: list[StdioPath], *, verbose: bool = False):
+        pass
+
+    assert_parse_args(main, ["-", str(f)], [StdioPath("-"), StdioPath(f)])
+    assert_parse_args(main, ["--paths", "-", "--paths", str(f)], [StdioPath("-"), StdioPath(f)])
+    assert_parse_args(main, ["-", "--verbose"], [StdioPath("-")], verbose=True)
+
+
+def test_stdio_path_tuple(app, assert_parse_args, tmp_path):
+    """A tuple of StdioPath should accept '-' as an element."""
+    f = tmp_path / "out.txt"
+
+    @app.default
+    def main(paths: tuple[StdioPath, StdioPath]):
+        pass
+
+    assert_parse_args(main, ["-", str(f)], (StdioPath("-"), StdioPath(f)))
+
+
 # Subclassing tests
 
 
