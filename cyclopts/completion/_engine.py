@@ -387,7 +387,8 @@ def resolve_slot(app: "App", words: list[str]) -> Slot | None:
     # slot to complete.
     prefix = ""
     parse_token = _ACTIVE_SENTINEL
-    option_name = is_option_like(incomplete)
+    # A lone "-" is an operand to the parser, but here it's an option name being typed.
+    option_name = incomplete == "-" or is_option_like(incomplete)
     if option_name and "=" in incomplete:
         option, _, incomplete = incomplete.partition("=")
         prefix, parse_token, option_name = f"{option}=", f"{option}={_ACTIVE_SENTINEL}", False

@@ -251,7 +251,7 @@ def grouper(iterable: Sequence[Any], n: int) -> Iterator[tuple[Any, ...]]:
 def is_option_like(token: str, *, allow_numbers=False) -> bool:
     """Checks if a token looks like an option.
 
-    Namely, negative numbers and slices are not options, but a token like ``--foo`` is.
+    Namely, negative numbers, slices, and a lone ``-`` are not options, but a token like ``--foo`` is.
 
     Parameters
     ----------
@@ -291,7 +291,8 @@ def is_option_like(token: str, *, allow_numbers=False) -> bool:
         with suppress(CoercionError):
             _slice(slice, token)
             return False
-    return token.startswith("-")
+    # A lone "-" is an operand by POSIX convention (commonly stdin/stdout), never an option.
+    return token.startswith("-") and token != "-"
 
 
 def slice_to_str(value: slice, /) -> str:

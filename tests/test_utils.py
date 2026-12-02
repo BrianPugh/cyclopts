@@ -26,6 +26,7 @@ def test_grouper():
     [
         ("--foo", True),
         ("-f", True),
+        ("-", False),  # Operand, commonly stdin/stdout.
         ("-j", True),  # Imaginary number, but more likely a short flag; issue #328.
         ("-255", False),
         ("-3.14", False),
@@ -50,7 +51,7 @@ def test_is_option_like(token, expected):
 
 @pytest.mark.parametrize("token", ["-255", "-3.14", "-0xFF", "-0b101", "-10:"])
 def test_is_option_like_allow_numbers(token):
-    """With ``allow_numbers=True``, any leading-hyphen token is option-like."""
+    """With ``allow_numbers=True``, numeric leading-hyphen tokens are option-like."""
     assert is_option_like(token, allow_numbers=True)
 
 

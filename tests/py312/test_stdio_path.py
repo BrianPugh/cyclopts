@@ -5,7 +5,10 @@ from io import BytesIO, StringIO
 from pathlib import Path
 from typing import Annotated
 
+import pytest
+
 from cyclopts import Parameter
+from cyclopts.exceptions import MissingArgumentError, UnknownOptionError
 from cyclopts.types import StdioPath
 
 
@@ -344,6 +347,49 @@ def test_stdio_path_tuple(app, assert_parse_args, tmp_path):
         pass
 
     assert_parse_args(main, ["-", str(f)], (StdioPath("-"), StdioPath(f)))
+
+
+def test_stdio_path_list_unknown_option(app):
+    """Only a bare '-' is exempt from option detection; an unknown option is still an error."""
+
+    @app.default
+    def main(paths: list[StdioPath], *, verbose: bool = False):
+        pass
+
+    with pytest.raises(UnknownOptionError):
+        app.parse_args(["a.txt", "--verbos"], exit_on_error=False, print_error=False)
+
+
+def test_stdio_path_unknown_option(app):
+    """A StdioPath accepts '-' but not other option-like tokens."""
+
+    @app.default
+    def main(path: StdioPath, *, verbose: bool = False):
+        pass
+
+    with pytest.raises(UnknownOptionError):
+        app.parse_args(["--verbos"], exit_on_error=False, print_error=False)
+
+def test_stdio_path_list_consume_multiple_stops_at_option(app, assert_parse_args):
+    @app.default
+    def main(*, paths: Annotated[list[StdioPath], Parameter(consume_multiple=True)], verbose: bool = False):
+        pass
+
+    assert_parse_args(
+        main,
+        ["--paths", "a.txt", "-", "--verbose"],
+        paths=[StdioPath("a.txt"), StdioPath("-")],
+        verbose=True,
+    )
+
+
+def test_stdio_path_list_keyword_missing_value(app):
+    @app.default
+    def main(*, paths: list[StdioPath], verbose: bool = False):
+        pass
+
+    with pytest.raises(MissingArgumentError):
+        app.parse_args(["--paths", "--verbose"], exit_on_error=False, print_error=False)
 
 
 # Subclassing tests

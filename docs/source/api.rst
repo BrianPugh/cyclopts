@@ -2400,7 +2400,7 @@ All of these types will also work on sequence of paths (e.g. ``tuple[Path, Path]
    A :class:`~pathlib.Path` subclass that treats ``-`` as stdin (for reading) or stdout (for writing).
    This follows `common Unix convention <https://clig.dev/#arguments-and-flags>`_.
 
-   :class:`StdioPath` is pre-configured with ``allow_leading_hyphen=True``, so ``-`` can be passed as an argument without being interpreted as an option.
+   A lone ``-`` is never interpreted as an option, so it can be passed to a :class:`StdioPath` (or a collection of them) like any other value.
 
    .. attribute:: STDIO_STRING
       :type: str

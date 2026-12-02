@@ -54,7 +54,7 @@ This follows `common Unix convention <https://clig.dev/#arguments-and-flags>`_ u
    $ echo "foo" | python scream.py - -
    FOO
 
-:class:`~cyclopts.types.StdioPath` is pre-configured with ``allow_leading_hyphen=True``, so ``-`` can be passed as an argument without being interpreted as an option.
+A lone ``-`` is never interpreted as an option, so it can be passed to a :class:`~cyclopts.types.StdioPath` (or a collection of them) like any other value.
 
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^
 Defaulting to Stdin/Stdout
