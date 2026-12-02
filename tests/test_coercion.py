@@ -871,7 +871,10 @@ def test_coerce_timezone(input_string, expected):
     assert expected == convert(timezone, [input_string])
 
 
-@pytest.mark.parametrize("input_string", ["", "2", "+25:00", "+02:00x", ".5+02:00", "Europe/Berlin"])
+@pytest.mark.parametrize(
+    "input_string",
+    ["", "2", "+25:00", "+02:00x", ".5+02:00", "Europe/Berlin", "+02:60", "+0260", "+00:99", "+02:00:60"],
+)
 def test_coerce_timezone_invalid_format(input_string):
     with pytest.raises(CoercionError):
         convert(timezone, [input_string])

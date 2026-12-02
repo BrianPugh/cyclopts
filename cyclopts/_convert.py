@@ -193,7 +193,7 @@ def _timezone(type_: type[timezone], s: str) -> timezone:
     s = s.strip()
     if s.upper() in ("UTC", "Z"):
         return type_.utc
-    if not re.fullmatch(r"[+-]\d{2}(:?\d{2}(:?\d{2}(\.\d+)?)?)?", s):
+    if not re.fullmatch(r"[+-]\d{2}(:?[0-5]\d(:?[0-5]\d(\.\d+)?)?)?", s):
         raise ValueError(f'Unable to interpret "{s}" as a UTC offset.')
     offset = datetime.fromisoformat("2000-01-01T00:00:00" + s).utcoffset()
     assert offset is not None
