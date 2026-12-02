@@ -865,6 +865,11 @@ def test_coerce_subclass_of_time():
         ("utc", UTC),
         ("Z", UTC),
         (" +01:00 ", timezone(timedelta(hours=1))),
+        ("-00:00", UTC),
+        ("+23:59", timezone(timedelta(hours=23, minutes=59))),
+        ("+02:00:30", timezone(timedelta(hours=2, seconds=30))),
+        ("-020030", timezone(-timedelta(hours=2, seconds=30))),
+        ("+02:00:30.5", timezone(timedelta(hours=2, seconds=30, milliseconds=500))),
     ],
 )
 def test_coerce_timezone(input_string, expected):
@@ -873,7 +878,24 @@ def test_coerce_timezone(input_string, expected):
 
 @pytest.mark.parametrize(
     "input_string",
-    ["", "2", "+25:00", "+02:00x", ".5+02:00", "Europe/Berlin", "+02:60", "+0260", "+00:99", "+02:00:60"],
+    [
+        "",
+        "2",
+        "+24:00",
+        "+25:00",
+        "+02:00x",
+        ".5+02:00",
+        "Europe/Berlin",
+        "+02:60",
+        "+0260",
+        "+00:99",
+        "+02:00:60",
+        "+02:0030",
+        "+0200:30",
+        "+0200.5",
+        "+02:00:00.1234567",
+        "+\u0660\u0662:00",
+    ],
 )
 def test_coerce_timezone_invalid_format(input_string):
     with pytest.raises(CoercionError):

@@ -1014,6 +1014,7 @@ timezone
 Cyclopts supports parsing a UTC offset into a :class:`~datetime.timezone` object. The supplied value must be in one of the following formats:
 
 - ``+HH:MM`` (e.g. +02:00), ``-HHMM`` (e.g. -0530) or ``+HH`` (e.g. +05)
+- ``+HH:MM:SS[.ffffff]`` or ``+HHMMSS[.ffffff]``, for sub-minute offsets
 - ``UTC`` or ``Z``, for :attr:`datetime.timezone.utc`
 
 
