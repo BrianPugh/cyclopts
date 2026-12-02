@@ -6,7 +6,7 @@ import sys
 import typing
 from collections import deque
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from datetime import date, datetime, time, timedelta
+from datetime import date, datetime, time, timedelta, timezone
 from enum import Enum, Flag
 from functools import lru_cache, partial, reduce
 from typing import (
@@ -183,6 +183,23 @@ def _time(type_: type[time], s: str) -> time:
     return type_.fromisoformat(s)
 
 
+def _timezone(type_: type[timezone], s: str) -> timezone:
+    """Parse a UTC offset such as ``+02:00``, ``-0530`` or ``Z``, or ``UTC``.
+
+    Returns
+    -------
+    datetime.timezone
+    """
+    s = s.strip()
+    if s.upper() in ("UTC", "Z"):
+        return type_.utc
+    if not re.fullmatch(r"[+-]\d{2}(:?\d{2}(:?\d{2}(\.\d+)?)?)?", s):
+        raise ValueError(f'Unable to interpret "{s}" as a UTC offset.')
+    offset = datetime.fromisoformat("2000-01-01T00:00:00" + s).utcoffset()
+    assert offset is not None
+    return type_(offset)
+
+
 def _timedelta(type_: type[timedelta], s: str) -> timedelta:
     """Parse a timedelta string."""
     s = s.strip()
@@ -344,6 +361,7 @@ _converters: dict[Any, Callable] = {
     date: _date,
     datetime: _datetime,
     time: _time,
+    timezone: _timezone,
     timedelta: _timedelta,
     NoneType: _none,
     slice: _slice,
