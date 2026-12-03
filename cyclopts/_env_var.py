@@ -31,7 +31,8 @@ def env_var_split(
       By default, split on ``;`` on Windows and ``:`` otherwise.
 
     * Otherwise, if the ``type_`` is an ``Iterable``, split on whitespace by default.
-      Leading/trailing whitespace of each output element will be stripped.
+
+    Leading/trailing whitespace of each output element is stripped, and empty elements are dropped.
 
     This function is the default value for :attr:`cyclopts.App.env_var_split`.
 
@@ -56,6 +57,6 @@ def env_var_split(
     if count > 1 or consume_all:
         if delimiter is None and _is_path(type_):
             delimiter = os.pathsep
-        return val.split(delimiter)
+        return [x for x in (element.strip() for element in val.split(delimiter)) if x]
     else:
         return [val]
