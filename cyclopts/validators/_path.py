@@ -13,6 +13,12 @@ def ext_converter(value: str | Iterable[str] | None) -> tuple[str, ...]:
     return tuple(e.lower().lstrip(".") for e in to_tuple_converter(value))
 
 
+def _has_extension(path: pathlib.Path, ext: Sequence[str]) -> bool:
+    # Match against the full name so multi-part extensions work; like ``Path.suffix``, require a non-empty stem.
+    name = path.name.lower()
+    return any(len(name) > len(e) + 1 and name.endswith("." + e) for e in ext)
+
+
 def _exists(path: pathlib.Path) -> bool:
     try:
         return path.exists()
@@ -98,6 +104,7 @@ class Path:
     """
     Supplied path must have this extension (case insensitive).
     May or may not include the ".".
+    A multi-part extension (``"<a>.<b>"``) is matched against the end of the file name.
     """
 
     def __attrs_post_init__(self):
@@ -113,7 +120,7 @@ class Path:
             if not isinstance(path, pathlib.Path):
                 return
 
-            if self.ext and path.suffix.lower().lstrip(".") not in self.ext:
+            if self.ext and not _has_extension(path, self.ext):
                 if len(self.ext) == 1:
                     raise ValueError(f'"{path}" must have extension "{self.ext[0]}".')
                 else:
