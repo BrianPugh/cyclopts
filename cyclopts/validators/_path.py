@@ -14,12 +14,9 @@ def ext_converter(value: str | Iterable[str] | None) -> tuple[str, ...]:
 
 
 def _has_extension(path: pathlib.Path, ext: Sequence[str]) -> bool:
-    if path.suffix.lower().lstrip(".") in ext:
-        return True
-    # ``Path.suffix`` only holds the last component, so a multi-part extension has to be matched against the full name.
-    # Like ``Path.suffix``, a leading dot doesn't start an extension, so the name must have a non-empty stem.
+    # Match against the full name so multi-part extensions work; like ``Path.suffix``, require a non-empty stem.
     name = path.name.lower()
-    return any("." in e and len(name) > len(e) + 1 and name.endswith("." + e) for e in ext)
+    return any(len(name) > len(e) + 1 and name.endswith("." + e) for e in ext)
 
 
 def _exists(path: pathlib.Path) -> bool:
