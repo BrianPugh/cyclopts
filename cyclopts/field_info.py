@@ -26,6 +26,7 @@ from cyclopts.annotations import (
     is_pydantic,
     is_pydantic_leaf,
     is_pydantic_secret,
+    is_type_qualifier,
     is_typeddict,
     is_union,
     resolve,
@@ -134,14 +135,23 @@ class FieldInfo:
         return attrs.evolve(self, **kwargs)
 
 
+def _type_qualifiers(annotation) -> set:
+    """Origins of the qualifiers wrapping ``annotation``, which may nest (e.g. ``ReadOnly[NotRequired[int]]``)."""
+    out = set()
+    while is_type_qualifier(origin := get_origin(annotation := resolve_annotated(annotation))):
+        out.add(origin)
+        annotation = get_args(annotation)[0]
+    return out
+
+
 def _typed_dict_field_infos(typeddict) -> dict[str, FieldInfo]:
     # The ``__required_keys__`` and ``__optional_keys__`` attributes of TypedDict are kind of broken in <cp3.11.
     out = {}
     for name, annotation in get_type_hints(typeddict, include_extras=True).items():
-        origin = get_origin(resolve_annotated(annotation))
-        if origin is Required:
+        qualifiers = _type_qualifiers(annotation)
+        if Required in qualifiers:
             required = True
-        elif origin is NotRequired:
+        elif NotRequired in qualifiers:
             required = False
         elif typeddict.__total__:  # Fields are REQUIRED by default.
             required = True
