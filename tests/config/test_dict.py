@@ -7,6 +7,7 @@ import pytest
 
 from cyclopts import App, Parameter
 from cyclopts.config import Dict
+from cyclopts.exceptions import CoercionError, UnknownOptionError
 
 
 def test_config_dict_basic():
@@ -580,6 +581,37 @@ def test_config_dict_unknown_field_error():
 
     with pytest.raises(UnknownOptionError):
         app([], exit_on_error=False)
+
+
+@pytest.mark.parametrize("root_keys", [(), ("tool", "app")])
+def test_config_dict_error_names_command_keys(root_keys):
+    """Errors name the full key path, including the command keys under the root keys."""
+
+    def nest(data):
+        for key in reversed(root_keys):
+            data = {key: data}
+        return data
+
+    prefix = "".join(f"[{k}]" for k in root_keys)
+
+    def build(data):
+        app = App(config=Dict(nest(data), root_keys=root_keys), result_action="return_value")
+        db_app = App(name="db")
+        app.command(db_app)
+
+        @db_app.command
+        def create(*, size: int = 0):
+            return size
+
+        return app
+
+    with pytest.raises(CoercionError) as exc_info:
+        build({"db": {"create": {"size": "big"}}})("db create", exit_on_error=False)
+    assert f"{prefix}[db][create][size]" in str(exc_info.value)
+
+    with pytest.raises(UnknownOptionError) as exc_info:
+        build({"db": {"create": {"sise": 1}}})("db create", exit_on_error=False)
+    assert f'"{prefix}[db][create][sise]"' in str(exc_info.value)
 
 
 def test_config_dict_multiple_configs():
