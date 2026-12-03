@@ -12,7 +12,7 @@ from decimal import Decimal
 from enum import Enum, auto
 from fractions import Fraction
 from pathlib import Path
-from typing import Annotated, Any, Literal, LiteralString, Optional, Union
+from typing import Annotated, Any, Final, Literal, LiteralString, Optional, Union
 from unittest.mock import Mock
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -907,6 +907,23 @@ def test_coerce_literal_string():
     assert convert(list[LiteralString], ["a", "b"]) == ["a", "b"]
     assert convert(Optional[LiteralString], ["a"]) == "a"
     assert convert(Annotated[LiteralString, Parameter(name="--y")], ["a"]) == "a"
+
+
+def test_coerce_final():
+    assert convert(Final[int], ["3"]) == 3
+    assert convert(Annotated[Final[int], Parameter(name="--y")], ["3"]) == 3
+
+
+def test_final_dataclass_field(app, assert_parse_args):
+    @dataclass
+    class User:
+        age: Final[int] = 1
+
+    @app.default
+    def default(user: User):
+        pass
+
+    assert_parse_args(default, "--user.age 7", User(age=7))
 
 
 def test_coerce_date_invalid_format():

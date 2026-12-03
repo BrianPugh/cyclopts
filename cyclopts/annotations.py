@@ -15,7 +15,7 @@ from collections.abc import (
 from enum import Enum, Flag
 from functools import partial
 from types import UnionType
-from typing import Annotated, Any, Literal, NotRequired, Required, Union, Unpack, get_args, get_origin
+from typing import Annotated, Any, Final, Literal, NotRequired, Required, Union, Unpack, get_args, get_origin
 
 import attrs
 
@@ -28,6 +28,10 @@ else:  # pragma: no cover
 
 NoneType = type(None)
 AnnotatedType = type(Annotated[int, 0])
+
+_TYPE_QUALIFIERS = frozenset(
+    q for q in (Required, NotRequired, Final, getattr(typing, "ReadOnly", None)) if q is not None
+)
 
 ITERABLE_TYPES = {
     Iterable,
@@ -174,7 +178,7 @@ def resolve(
     type_alias: bool = True,
     annotated: bool = True,
     optional: bool = True,
-    required: bool = True,
+    qualifiers: bool = True,
     new_type: bool = True,
 ) -> type:
     """Perform all simplifying resolutions.
@@ -190,8 +194,9 @@ def resolve(
     optional
         If True (default), strips NoneType from Optional/Union types.
         Set to False when you need to preserve NoneType for conversion.
-    required
-        If True (default), strips Required/NotRequired wrappers.
+    qualifiers
+        If True (default), strips type-qualifier wrappers
+        (``Required``, ``NotRequired``, ``ReadOnly``, ``Final``).
     new_type
         If True (default), resolves NewType to its underlying type.
     """
@@ -207,8 +212,8 @@ def resolve(
             type_ = resolve_annotated(type_)
         if optional:
             type_ = resolve_optional(type_)
-        if required:
-            type_ = resolve_required(type_)
+        if qualifiers:
+            type_ = resolve_qualifier(type_)
         if new_type:
             type_ = resolve_new_type(type_)
     return type_
@@ -267,8 +272,23 @@ def get_annotated_discriminator(annotation) -> Any:
     return None
 
 
-def resolve_required(type_: Any) -> type:
-    if get_origin(type_) in (Required, NotRequired):
+def is_type_qualifier(origin: Any) -> bool:
+    """Whether ``origin`` is a type qualifier: ``Required``, ``NotRequired``, ``ReadOnly`` or ``Final``.
+
+    Qualifiers describe the attribute that holds a value and leave the value's type unchanged.
+    """
+    if origin is None:
+        return False
+    if origin in _TYPE_QUALIFIERS:
+        return True
+    # Before 3.13, ``ReadOnly`` only exists in typing_extensions; an annotation using it means it's already imported.
+    typing_extensions = sys.modules.get("typing_extensions")
+    return typing_extensions is not None and origin is getattr(typing_extensions, "ReadOnly", None)
+
+
+def resolve_qualifier(type_: Any) -> type:
+    """Unwrap one type qualifier, e.g. ``Final[X]`` -> ``X``."""
+    if is_type_qualifier(get_origin(type_)):
         type_ = get_args(type_)[0]
     return type_
 
@@ -347,7 +367,7 @@ def get_hint_name(hint) -> str:
 
 def contains_enum(hint) -> bool:
     """Whether an ``Enum`` appears anywhere in ``hint`` (through ``Annotated``, unions, iterables, aliases)."""
-    hint = resolve(hint, annotated=False, optional=False, required=False)
+    hint = resolve(hint, annotated=False, optional=False, qualifiers=False)
     return is_enum(hint) or any(contains_enum(arg) for arg in get_args(hint) if arg is not Ellipsis)
 
 
