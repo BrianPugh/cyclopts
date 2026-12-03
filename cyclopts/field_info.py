@@ -185,8 +185,9 @@ def _pydantic_field_infos(model) -> dict[str, FieldInfo]:
     for python_name, pydantic_field in model.model_fields.items():
         names = []
         if pydantic_field.alias:
-            # Register a CLI name only if the model would actually accept it during
-            # validation (cyclopts builds the model via TypeAdapter.validate_python).
+            # Register the CLI names the model's config accepts from its callers. Cyclopts
+            # itself always validates by field name (``by_name=True`` in ``_convert_pydantic``),
+            # so this choice only decides which spellings the CLI exposes.
             #   * validate_by_name  -> field names are accepted.
             #   * validate_by_alias -> aliases are accepted (defaults to True).
             # populate_by_name is the pre-2.11 spelling of validate_by_name; it is not
