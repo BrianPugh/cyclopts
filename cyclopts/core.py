@@ -246,6 +246,22 @@ def _combined_meta_command_mapping(
     return command_mapping
 
 
+def _canonical_command_chain(app: "App", command_chain: Sequence[str], recurse_parent_meta=True) -> tuple[str, ...]:
+    """Replace each command alias in ``command_chain`` with the command's primary name.
+
+    Config sources key their values by command name, so ``app d`` must read the same
+    keys and environment variables as ``app deploy`` when ``d`` is an alias of ``deploy``.
+    """
+    canonical = []
+    for token in command_chain:
+        command_mapping = _combined_meta_command_mapping(app, recurse_parent_meta=recurse_parent_meta)
+        target = command_mapping[token]
+        # The primary name is registered before any alias, so it is the first key for ``target``.
+        canonical.append(next(name for name, value in command_mapping.items() if value is target))
+        app = target.resolve(app) if isinstance(target, CommandSpec) else target
+    return tuple(canonical)
+
+
 def _walk_metas(app: "App"):
     """Typically the result looks like [app] or [meta_app, app].
 
@@ -1800,7 +1816,8 @@ class App:
 
         with self.app_stack(apps_for_context):
             config: tuple[Callable, ...] = command_app.app_stack.resolve("_config") or ()
-            config = tuple(partial(x, command_app, command_chain) for x in config)
+            config_chain = _canonical_command_chain(self, command_chain, recurse_parent_meta=False)
+            config = tuple(partial(x, command_app, config_chain) for x in config)
             end_of_options_delimiter = self.app_stack.resolve("end_of_options_delimiter", fallback="--")
 
             # Assemble the resolved command's argument collection once (inside the
@@ -2517,6 +2534,7 @@ class App:
 
         command_chain, execution_path, _ = self.parse_commands(tokens)
         command_app = execution_path[-1]
+        config_chain = _canonical_command_chain(self, command_chain)
 
         help_format = command_app.app_stack.resolve("help_format", help_format, DEFAULT_FORMAT)
 
@@ -2564,7 +2582,7 @@ class App:
             env_configs = tuple(x for x in configs if isinstance(x, Env) and x.show)
             for argument in argument_collection:
                 for env_config in env_configs:
-                    env_var = env_config._convert_argument(command_chain, argument)
+                    env_var = env_config._convert_argument(config_chain, argument)
                     assert isinstance(argument.parameter.env_var, tuple)
                     argument.parameter = Parameter.combine(
                         argument.parameter,

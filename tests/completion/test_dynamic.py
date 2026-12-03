@@ -239,6 +239,23 @@ def test_sibling_positional_visible_when_completing_option_value():
     assert seen == {"provided": True, "value": "web"}
 
 
+def test_sibling_config_value_read_under_primary_name_through_alias():
+    """A config table under the primary name feeds a dependent completer when the command is typed as its alias."""
+    from cyclopts.config import Dict
+
+    def complete_ns(ctx):
+        return [f"ns-in-{ctx['region'].value}"]
+
+    app = App(name="myapp", config=Dict({"deploy": {"region": "eu"}}))
+
+    @app.command(alias="d")
+    def deploy(*, region: str = "us", ns: Annotated[str, Parameter(completer=complete_ns)] = ""):
+        pass
+
+    assert _values(compute_completions(app, ["deploy", "--ns", ""])) == ["ns-in-eu"]
+    assert _values(compute_completions(app, ["d", "--ns", ""])) == ["ns-in-eu"]
+
+
 def test_multi_token_option_does_not_shift_positional_slot():
     """An option consuming multiple tokens (``tuple[int, int]``) owns both value slots."""
     app = App(name="myapp")
