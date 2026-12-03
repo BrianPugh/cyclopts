@@ -15,7 +15,7 @@ from collections.abc import (
 from enum import Enum, Flag
 from functools import partial
 from types import UnionType
-from typing import Annotated, Any, Literal, NotRequired, Required, Union, Unpack, get_args, get_origin
+from typing import Annotated, Any, Final, Literal, NotRequired, Required, Union, Unpack, get_args, get_origin
 
 import attrs
 
@@ -209,6 +209,7 @@ def resolve(
             type_ = resolve_optional(type_)
         if required:
             type_ = resolve_required(type_)
+            type_ = resolve_final(type_)
         if new_type:
             type_ = resolve_new_type(type_)
     return type_
@@ -269,6 +270,13 @@ def get_annotated_discriminator(annotation) -> Any:
 
 def resolve_required(type_: Any) -> type:
     if get_origin(type_) in (Required, NotRequired):
+        type_ = get_args(type_)[0]
+    return type_
+
+
+def resolve_final(type_: Any) -> type:
+    """Unwrap ``Final[X]`` (e.g. a dataclass field ``x: Final[int] = 1``) to ``X``."""
+    if get_origin(type_) is Final:
         type_ = get_args(type_)[0]
     return type_
 
