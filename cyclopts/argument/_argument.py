@@ -1304,6 +1304,9 @@ class Argument:
 
     def env_var_split(self, value: str, delimiter: str | None = None) -> list[str]:
         """Split a given value with :meth:`.Parameter.env_var_split`."""
+        # A custom splitter only has to accept ``(type_, val)``, so ``delimiter`` is passed only when given.
+        if delimiter is None:
+            return self.parameter.env_var_split(self.hint, value)
         return self.parameter.env_var_split(self.hint, value, delimiter=delimiter)
 
     def _split_env_value(self, value: str, keys: tuple[str, ...] = ()) -> list[str]:

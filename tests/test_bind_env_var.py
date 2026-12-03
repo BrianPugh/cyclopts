@@ -114,6 +114,20 @@ def test_env_var_path_list_explicit_delimiter(app, assert_parse_args, monkeypatc
     assert_parse_args(foo, [], [Path("one"), Path("two")])
 
 
+def test_env_var_split_documented_signature(app, assert_parse_args, monkeypatch):
+    """A custom ``env_var_split`` only needs the documented ``(type_, val)`` signature."""
+
+    def split_on_comma(type_, val):
+        return val.split(",")
+
+    @app.default
+    def foo(bar: Annotated[list[str], Parameter(env_var="BAR", env_var_split=split_on_comma)]):
+        pass
+
+    monkeypatch.setenv("BAR", "one,two")
+    assert_parse_args(foo, [], ["one", "two"])
+
+
 def test_env_var_str_value_with_spaces_not_split(app, assert_parse_args, monkeypatch):
     """A scalar-typed env value is passed through as a single token, spaces and all."""
 
