@@ -12,7 +12,7 @@ from decimal import Decimal
 from enum import Enum, auto
 from fractions import Fraction
 from pathlib import Path
-from typing import Annotated, Any, Literal, Optional, Union
+from typing import Annotated, Any, Literal, LiteralString, Optional, Union
 from unittest.mock import Mock
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -900,6 +900,13 @@ def test_coerce_timezone(input_string, expected):
 def test_coerce_timezone_invalid_format(input_string):
     with pytest.raises(CoercionError):
         convert(timezone, [input_string])
+
+
+def test_coerce_literal_string():
+    assert convert(LiteralString, ["hello"]) == "hello"
+    assert convert(list[LiteralString], ["a", "b"]) == ["a", "b"]
+    assert convert(Optional[LiteralString], ["a"]) == "a"
+    assert convert(Annotated[LiteralString, Parameter(name="--y")], ["a"]) == "a"
 
 
 def test_coerce_date_invalid_format():
