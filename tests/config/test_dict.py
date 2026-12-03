@@ -610,8 +610,8 @@ def test_config_dict_error_names_command_keys(root_keys):
     assert f"{prefix}[db][create][size]" in str(exc_info.value)
 
     with pytest.raises(UnknownOptionError) as exc_info:
-        build({"db": {"create": {"sise": 1}}})("db create", exit_on_error=False)
-    assert f'"{prefix}[db][create][sise]"' in str(exc_info.value)
+        build({"db": {"create": {"extra": 1}}})("db create", exit_on_error=False)
+    assert f'"{prefix}[db][create][extra]"' in str(exc_info.value)
 
 
 def test_config_dict_multiple_configs():
