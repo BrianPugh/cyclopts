@@ -56,6 +56,9 @@ def env_var_split(
     if count > 1 or consume_all:
         if delimiter is None and _is_path(type_):
             delimiter = os.pathsep
-        return val.split(delimiter)
+        # Split elements have their surrounding whitespace stripped, as documented;
+        # whitespace-splitting (``delimiter=None`` for a non-path) already strips,
+        # but a concrete delimiter (e.g. ``os.pathsep`` for paths) does not.
+        return [x.strip() for x in val.split(delimiter)]
     else:
         return [val]

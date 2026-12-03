@@ -35,6 +35,19 @@ def test_env_var_split_path_posix_multiple(mocker, type_):
     ]
 
 
+@pytest.mark.parametrize("pathsep", [":", ";"])
+def test_env_var_split_strips_whitespace_around_delimiter(mocker, pathsep):
+    """Leading/trailing whitespace of each split element is stripped, per the docstring."""
+    mocker.patch("cyclopts._env_var.os.pathsep", pathsep)
+
+    value = f" /foo/bar{pathsep}/fizz/buzz "
+    assert env_var_split(list[Path], value) == [
+        "/foo/bar",
+        "/fizz/buzz",
+    ]
+    assert env_var_split(list[str], " one , two ", delimiter=",") == ["one", "two"]
+
+
 def test_env_var_split_path_posix_single(mocker):
     """Dont split when a single Path is desired."""
     mocker.patch("cyclopts._env_var.os.pathsep", ":")
