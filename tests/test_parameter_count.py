@@ -5,7 +5,8 @@ from typing import Annotated, Optional
 import pytest
 
 from cyclopts import Parameter
-from cyclopts.exceptions import CoercionError, MissingArgumentError, UnknownOptionError
+from cyclopts.config import Dict, Env
+from cyclopts.exceptions import CoercionError, MissingArgumentError, RepeatArgumentError, UnknownOptionError
 
 
 @pytest.mark.parametrize(
@@ -64,7 +65,6 @@ def test_count_equals_value_mixed_with_repeats(app, tokens):
     ``=`` reads as assignment; silently summing it with repeats (or another
     assignment) would surprise, so mixing raises instead.
     """
-    from cyclopts.exceptions import RepeatArgumentError
 
     def cmd(verbose: Annotated[int, Parameter(name=("--verbose", "-v"), count=True)] = 0):
         pass
@@ -81,7 +81,6 @@ def test_count_equals_value_mixed_error_message(app):
     custom message and the stock "specified multiple times" text rendered
     concatenated.
     """
-    from cyclopts.exceptions import RepeatArgumentError
 
     def cmd(verbose: Annotated[int, Parameter(name=("--verbose", "-v"), count=True)] = 0):
         pass
@@ -96,7 +95,6 @@ def test_count_equals_value_mixed_error_message(app):
 
 def test_count_allow_repeating_true_still_rejects_equals_mix(app):
     """``allow_repeating=True`` does not exempt an explicit ``=value`` from exclusivity."""
-    from cyclopts.exceptions import RepeatArgumentError
 
     def cmd(
         verbose: Annotated[int, Parameter(name=("--verbose", "-v"), count=True, allow_repeating=True)] = 0,
@@ -110,7 +108,6 @@ def test_count_allow_repeating_true_still_rejects_equals_mix(app):
 
 def test_count_allow_repeating_false_rejects_bare_repeats(app, assert_parse_args):
     """``allow_repeating=False`` still forbids plain repeats of a count flag."""
-    from cyclopts.exceptions import RepeatArgumentError
 
     def cmd(
         verbose: Annotated[int, Parameter(name=("--verbose", "-v"), count=True, allow_repeating=False)] = 0,
@@ -131,7 +128,6 @@ def test_count_equals_value_invalid(app, value):
     count is a number of occurrences, so ``--verbose=1.5`` and ``--verbose=-1``
     are treated as user errors.
     """
-    from cyclopts.exceptions import CoercionError
 
     def cmd(verbose: Annotated[int, Parameter(name=("--verbose", "-v"), count=True)] = 0):
         pass
@@ -279,7 +275,6 @@ def test_count_absent_keeps_positional_default(app):
 @pytest.mark.parametrize("value", [3, "3"])
 def test_count_from_config(app, value):
     """A config value is converted as an int, like ``--verbose=3``."""
-    from cyclopts.config import Dict
 
     def cmd(verbose: Annotated[int, Parameter(name=("--verbose", "-v"), count=True)] = 2):
         return verbose
@@ -292,8 +287,6 @@ def test_count_from_config(app, value):
 
 @pytest.mark.parametrize("value", ["garbage", "-1", "1.5"])
 def test_count_from_config_invalid(app, value):
-    from cyclopts.config import Dict
-
     def cmd(verbose: Annotated[int, Parameter(name=("--verbose", "-v"), count=True)] = 2):
         return verbose
 
@@ -316,8 +309,6 @@ def test_count_from_env_var(app, monkeypatch):
 
 
 def test_count_from_env_config(app, monkeypatch):
-    from cyclopts.config import Env
-
     def cmd(verbose: Annotated[int, Parameter(name=("--verbose", "-v"), count=True)] = 2):
         return verbose
 
