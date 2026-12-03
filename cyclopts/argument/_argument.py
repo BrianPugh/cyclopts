@@ -832,6 +832,20 @@ class Argument:
                 self.tokens.append(token.evolve(value="", implicit_value={}))
         return explicit_empty_mapping
 
+    def _parse_count(self, token: Token) -> int:
+        """Parse an explicit count (``--verbose=3``, or a config/env value) from ``token.value``.
+
+        Plain ``int()``: a count is a number of occurrences, so fractional values like ``"1.5"``
+        are rejected rather than rounded (unlike general int coercion via ``_int``), as are negatives.
+        """
+        try:
+            count = int(token.value)
+        except ValueError:
+            raise CoercionError(token=token, argument=self, target_type=int) from None
+        if count < 0:
+            raise CoercionError(token=token, argument=self, msg="Count values must be non-negative.")
+        return count
+
     def _convert_pydantic(self):
         if self.has_tokens:
             import pydantic
@@ -900,7 +914,13 @@ class Argument:
         if not self.parse:
             out = UNSET
         elif self.parameter.count:
-            out = sum(token.implicit_value for token in self.tokens if token.implicit_value is not UNSET)
+            if not self.tokens:
+                return UNSET  # Absent flag: leave the function's default alone.
+            # Config and env tokens carry only a string ``value``; parse it like ``--verbose=3``.
+            out = sum(
+                self._parse_count(token) if token.implicit_value is UNSET else token.implicit_value
+                for token in self.tokens
+            )
         elif self._explicit_none:
             # The whole value is ``None``, so no child (e.g. a required field of ``Foo | None``) converts alone.
             for child in self.children_recursive:

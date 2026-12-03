@@ -1903,6 +1903,10 @@ API
       * The parameter **must** have an :obj:`int` type hint (or ``Optional[int]``).
       * Short flags can be concatenated: ``-vvv`` is equivalent to ``-v -v -v``.
       * Long flags can be repeated: ``--verbose --verbose`` results in ``2``.
+      * An attached value sets the count directly: ``--verbose=3`` results in ``3``.
+        Values from a config source or environment variable are read the same way.
+        Values must be non-negative integers.
+      * If the flag is absent (and no config/env value is set), the function's default is used.
       * Negative flag variants (e.g., ``--no-verbose``) are **not** generated.
 
       Common use case: verbosity levels.
