@@ -15,7 +15,7 @@ from collections.abc import (
 from enum import Enum, Flag
 from functools import partial
 from types import UnionType
-from typing import Annotated, Any, Literal, LiteralString, NotRequired, Required, Union, Unpack, get_args, get_origin
+from typing import Annotated, Any, Literal, NotRequired, Required, Union, Unpack, get_args, get_origin
 
 import attrs
 
@@ -293,9 +293,6 @@ def resolve_unpack(type_: Any) -> Any:
 
 
 def resolve_new_type(type_: Any) -> type:
-    if type_ is LiteralString:
-        # ``LiteralString`` is only meaningful to static type checkers; at runtime it is a ``str``.
-        return str
     try:
         return resolve_new_type(type_.__supertype__)
     except AttributeError:

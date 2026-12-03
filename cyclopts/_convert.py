@@ -67,11 +67,12 @@ _implicit_iterable_type_mapping: dict[type, type] = {
     dict: dict[str, str],
 }
 
-# Mapping from abstract collection types to their concrete implementations.
-# Used to convert abstract types like collections.abc.Set to concrete types like set.
+# Mapping from types that can't be instantiated at runtime to their concrete stand-ins,
+# e.g. abstract collections like collections.abc.Set become set.
 # ``Iterator``/``Generator`` are intentionally absent: ``list`` is not a valid
 # instance of either, so there is no concrete stand-in that satisfies the hint.
-_abstract_to_concrete_type_mapping: dict[type, type] = {
+_abstract_to_concrete_type_mapping: dict[Any, type] = {
+    typing.LiteralString: str,
     Iterable: list,
     typing.Sequence: list,
     Sequence: list,
