@@ -115,6 +115,24 @@ def test_path_extension_not_match_multi(ext):
     assert str(e.value) == '"foo.mp4" does not match one of supported extensions {"png", "jpg"}.'
 
 
+@pytest.mark.parametrize(
+    "ext",
+    ["tar.gz", ".tar.gz", "Tar.GZ", ("zip", ".tar.gz")],
+)
+def test_path_extension_match_multi_part(ext):
+    validator = validators.Path(ext=ext)
+    validator(Path, Path("foo.tar.gz"))
+    validator(Path, Path("FOO.TAR.GZ"))
+
+
+def test_path_extension_not_match_multi_part():
+    validator = validators.Path(ext="tar.gz")
+    for name in ("foo.gz", "foo.tgz", "footar.gz", "foo.tar"):
+        with pytest.raises(ValueError) as e:
+            validator(Path, Path(name))
+        assert str(e.value) == f'"{name}" must have extension "tar.gz".'
+
+
 def test_path_exists_set(tmp_path):
     """Sets are validated element-wise, just like sequences."""
     validator = validators.Path(exists=True)

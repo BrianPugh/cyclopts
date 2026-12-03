@@ -13,6 +13,14 @@ def ext_converter(value: str | Iterable[str] | None) -> tuple[str, ...]:
     return tuple(e.lower().lstrip(".") for e in to_tuple_converter(value))
 
 
+def _has_extension(path: pathlib.Path, ext: Sequence[str]) -> bool:
+    if path.suffix.lower().lstrip(".") in ext:
+        return True
+    # ``Path.suffix`` is only the last component (".gz"), so multi-part extensions such as "tar.gz" need the full name.
+    name = path.name.lower()
+    return any("." in e and name.endswith("." + e) for e in ext)
+
+
 def _exists(path: pathlib.Path) -> bool:
     try:
         return path.exists()
@@ -113,7 +121,7 @@ class Path:
             if not isinstance(path, pathlib.Path):
                 return
 
-            if self.ext and path.suffix.lower().lstrip(".") not in self.ext:
+            if self.ext and not _has_extension(path, self.ext):
                 if len(self.ext) == 1:
                     raise ValueError(f'"{path}" must have extension "{self.ext[0]}".')
                 else:
