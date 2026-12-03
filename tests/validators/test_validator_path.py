@@ -127,10 +127,18 @@ def test_path_extension_match_multi_part(ext):
 
 def test_path_extension_not_match_multi_part():
     validator = validators.Path(ext="tar.gz")
-    for name in ("foo.gz", "foo.tgz", "footar.gz", "foo.tar"):
+    for name in ("foo.gz", "foo.tgz", "footar.gz", "foo.tar", ".tar.gz"):
         with pytest.raises(ValueError) as e:
             validator(Path, Path(name))
         assert str(e.value) == f'"{name}" must have extension "tar.gz".'
+
+
+def test_path_extension_hidden_file_without_stem():
+    """A name that is only a leading dot plus the extension has no extension, matching ``Path.suffix``."""
+    with pytest.raises(ValueError):
+        validators.Path(ext="png")(Path, Path(".png"))
+    validators.Path(ext="png")(Path, Path(".foo.png"))
+    validators.Path(ext="tar.gz")(Path, Path(".foo.tar.gz"))
 
 
 def test_path_exists_set(tmp_path):
