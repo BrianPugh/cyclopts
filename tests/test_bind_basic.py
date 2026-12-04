@@ -751,7 +751,6 @@ def test_bind_any_hint(app, cmd_str, annotated, assert_parse_args):
         "0b1",
         "0x01",
         "1.0",
-        "0.9",
     ],
 )
 def test_bind_int_advanced(app, cmd_str, assert_parse_args):
@@ -762,13 +761,14 @@ def test_bind_int_advanced(app, cmd_str, assert_parse_args):
     assert_parse_args(foo, cmd_str, 1)
 
 
-def test_bind_int_advanced_coercion_error(app):
+@pytest.mark.parametrize("cmd_str", ["foo", "0.9", "1.5", "-0.5"])
+def test_bind_int_advanced_coercion_error(app, cmd_str):
     @app.default
     def foo(a: int):
         pass
 
     with pytest.raises(CoercionError):
-        app.parse_args("foo", exit_on_error=False)
+        app.parse_args(cmd_str, exit_on_error=False)
 
 
 @pytest.mark.parametrize(
