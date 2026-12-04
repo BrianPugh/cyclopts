@@ -524,3 +524,21 @@ def test_deque_empty_flag(app, assert_parse_args):
         pass
 
     assert_parse_args(main, "--empty-values", deque())
+
+
+@pytest.mark.parametrize(
+    "hint, cmd, expected",
+    [
+        (object, "foo 1", "1"),
+        (list[object], "foo 1 2", ["1", "2"]),
+        (set[object], "foo 1 1", {"1"}),
+        (tuple[object, ...], "foo 1 2", ("1", "2")),
+        (tuple[object, int], "foo 1 2", ("1", 2)),
+    ],
+)
+def test_object_type(app, assert_parse_args, hint, cmd, expected):
+    @app.command
+    def foo(a: hint):  # pyright: ignore[reportInvalidTypeForm]
+        pass
+
+    assert_parse_args(foo, cmd, expected)
