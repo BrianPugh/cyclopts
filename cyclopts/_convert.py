@@ -1,5 +1,6 @@
 import collections.abc
 import inspect
+import math
 import operator
 import re
 import sys
@@ -7,6 +8,7 @@ import typing
 from collections import deque
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from datetime import date, datetime, time, timedelta, timezone
+from decimal import Decimal
 from enum import Enum, Flag
 from functools import lru_cache, partial, reduce
 from typing import (
@@ -132,10 +134,11 @@ def _int(type_: type[int], s: str) -> int:
     elif unsigned.startswith("0b"):
         value = int(s, 2)
     elif "." in s:
-        # Casting to a float first allows for things like "30.0"
-        # We handle this conditionally because very large integers can lose
-        # meaningful precision when cast to a float.
-        value = int(round(float(s)))
+        # Decimal keeps large values exact. The float check keeps the accepted range bounded: an unbounded
+        # exponent like "1.0e999999999999" would otherwise build an enormous int.
+        if math.isinf(float(s)):
+            raise OverflowError(s)
+        value = round(Decimal(s))
     else:
         value = int(s)
     return type_(value)

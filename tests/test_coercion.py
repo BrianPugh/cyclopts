@@ -160,6 +160,39 @@ def test_coerce_int():
 
 
 @pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("30.0", 30),
+        ("0.9", 1),
+        ("1.49", 1),
+        ("1.5", 2),
+        ("2.5", 2),
+        ("-0.5", 0),
+        ("-1.5", -2),
+    ],
+)
+def test_coerce_int_rounds_a_decimal(value, expected):
+    assert expected == convert(int, [value])
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("12345678901234567890.0", 12345678901234567890),
+        ("9007199254740993.0e0", 9007199254740993),
+    ],
+)
+def test_coerce_int_decimal_keeps_precision(value, expected):
+    assert expected == convert(int, [value])
+
+
+@pytest.mark.parametrize("value", ["1.0.0", "a.b", "inf.", "nan.", "1.0e999999999999"])
+def test_coerce_int_invalid_decimal(value):
+    with pytest.raises(CoercionError):
+        convert(int, [value])
+
+
+@pytest.mark.parametrize(
     ("hint", "value"),
     [
         (int, "1.0e309"),
