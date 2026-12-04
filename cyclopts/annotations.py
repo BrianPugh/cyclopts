@@ -286,8 +286,13 @@ def is_type_qualifier(origin: Any) -> bool:
     return typing_extensions is not None and origin is getattr(typing_extensions, "ReadOnly", None)
 
 
-def resolve_qualifier(type_: Any) -> type:
-    """Unwrap one type qualifier, e.g. ``Final[X]`` -> ``X``."""
+def resolve_qualifier(type_: Any) -> Any:
+    """Unwrap one type qualifier, e.g. ``Final[X]`` -> ``X``.
+
+    A bare ``Final`` names no type, so it becomes ``Any`` and the type of the default value is used.
+    """
+    if type_ is Final:
+        return Any
     if is_type_qualifier(get_origin(type_)):
         type_ = get_args(type_)[0]
     return type_
