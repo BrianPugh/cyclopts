@@ -478,11 +478,12 @@ def _generate_positional_completions(
     # this path's command name, so they must not claim a slot here. (This PR
     # does not attempt the full #759-style subcommand shifting for fish.)
     local_arguments = data.launcher_arguments + data.own_arguments
-    positional_args = [arg for arg in local_arguments if arg.index is not None and arg.show]
+    positional_args = sorted((arg for arg in local_arguments if arg.index is not None), key=lambda a: a.index or 0)
+    # A hidden positional still occupies its slot; only trailing ones can be dropped.
+    while positional_args and not positional_args[-1].show:
+        positional_args.pop()
     if not positional_args:
         return []
-
-    positional_args.sort(key=lambda a: a.index or 0)
 
     rest_idx = None
     for i, arg in enumerate(positional_args):
@@ -519,6 +520,8 @@ def _generate_positional_completions(
     not_option_cond = '; and not string match -q -- "-*" (commandline -ct)'
 
     for slot_idx, argument in enumerate(head):
+        if not argument.show:
+            continue
         pos_cond = f"{base_predicate}; and test ({helper_fn} {path_len}) = {slot_idx}"
         if argument.parameter.completer is not None:
             _ensure_header()
@@ -535,7 +538,7 @@ def _generate_positional_completions(
         _ensure_header()
         lines.append(f"complete -c {prog_name} -n '{pos_cond}' -f -a '{choices_str}'")
 
-    if rest_owner is not None:
+    if rest_owner is not None and rest_owner.show:
         rest_slot = rest_idx if rest_idx is not None else 0
         pos_cond = f"{base_predicate}; and test ({helper_fn} {path_len}) -ge {rest_slot}"
         if rest_owner.parameter.completer is not None:
