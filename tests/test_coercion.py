@@ -159,25 +159,37 @@ def test_coerce_int():
     assert 123 == convert(int, ["123"])
 
 
-@pytest.mark.parametrize("value", ["1.5", "2.5", "-1.5", "-0.5", "1.49", "0.9"])
-def test_coerce_int_rejects_a_fractional_value(value):
-    with pytest.raises(CoercionError) as exc:
-        convert(int, [value])
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("30.0", 30),
+        ("0.9", 1),
+        ("1.49", 1),
+        ("1.5", 2),
+        ("2.5", 2),
+        ("-0.5", 0),
+        ("-1.5", -2),
+    ],
+)
+def test_coerce_int_rounds_a_decimal(value, expected):
+    assert expected == convert(int, [value])
 
-    assert exc.value.target_type is int
-    assert exc.value.token is not None
-    assert exc.value.token.value == value
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("12345678901234567890.0", 12345678901234567890),
+        ("9007199254740993.0e0", 9007199254740993),
+    ],
+)
+def test_coerce_int_decimal_keeps_precision(value, expected):
+    assert expected == convert(int, [value])
 
 
-def test_coerce_int_rejects_a_fraction_beyond_float_precision():
-    # float("1.0000000000000001") rounds to 1.0; the decimal check is exact.
+@pytest.mark.parametrize("value", ["1.0.0", "a.b", "inf.", "nan.", "1.0e999999999999"])
+def test_coerce_int_invalid_decimal(value):
     with pytest.raises(CoercionError):
-        convert(int, ["1.0000000000000001"])
-
-
-def test_coerce_int_reads_an_integral_decimal_exactly():
-    assert 30 == convert(int, ["30.0"])
-    assert 12345678901234567890 == convert(int, ["12345678901234567890.0"])
+        convert(int, [value])
 
 
 @pytest.mark.parametrize(

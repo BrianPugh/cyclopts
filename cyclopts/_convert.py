@@ -8,7 +8,7 @@ import typing
 from collections import deque
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from datetime import date, datetime, time, timedelta, timezone
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
 from enum import Enum, Flag
 from functools import lru_cache, partial, reduce
 from typing import (
@@ -134,26 +134,11 @@ def _int(type_: type[int], s: str) -> int:
     elif unsigned.startswith("0b"):
         value = int(s, 2)
     elif "." in s:
-        # "30.0" is an integer, but a fractional value is not, and rounding it
-        # (round() is half-to-even, so 2.5 becomes 2) would silently change the
-        # caller's input. A decimal spelling of a large integer is read exactly
-        # between the digits instead of through a float, which loses precision.
-        integral = re.fullmatch(r"([+-]?\d+)\.0+", s)
-        if integral:
-            value = int(integral.group(1))
-        else:
-            # float() is only used to reject values outside its range, as
-            # before; the integrality check below is exact.
-            f = float(s)
-            if not math.isfinite(f) or not f.is_integer():
-                raise ValueError(f"{s!r} is not an integer")
-            try:
-                exact = Decimal(s.strip().replace("_", ""))
-            except InvalidOperation:
-                raise ValueError(f"{s!r} is not an integer") from None
-            if exact != exact.to_integral_value():
-                raise ValueError(f"{s!r} is not an integer")
-            value = int(exact)
+        # Decimal keeps large values exact. The float check keeps the accepted range bounded: an unbounded
+        # exponent like "1.0e999999999999" would otherwise build an enormous int.
+        if math.isinf(float(s)):
+            raise OverflowError(s)
+        value = round(Decimal(s))
     else:
         value = int(s)
     return type_(value)
