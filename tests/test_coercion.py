@@ -926,6 +926,20 @@ def test_final_dataclass_field(app, assert_parse_args):
     assert_parse_args(default, "--user.age 7", User(age=7))
 
 
+def test_bare_final_dataclass_field(app, assert_parse_args):
+    @dataclass
+    class User:
+        age: Final = 1
+        name: Final = "a"
+        admin: Final = False
+
+    @app.default
+    def default(user: User):
+        pass
+
+    assert_parse_args(default, "--user.age 7 --user.name x --user.admin", User(age=7, name="x", admin=True))  # pyright: ignore[reportArgumentType]
+
+
 def test_coerce_date_invalid_format():
     """Test that invalid date format raises CoercionError."""
     with pytest.raises(CoercionError):
