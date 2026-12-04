@@ -626,3 +626,20 @@ def test_var_keyword_skipped(fish_tester):
     tester = fish_tester(app_var_keyword, "varkw")
     assert "KEYWORD" not in tester.completion_script
     assert "-l verbose" in tester.completion_script
+
+
+def test_hidden_positional_occupies_a_slot():
+    app = App(name="hidpos")
+
+    @app.default
+    def main(
+        secret: Annotated[Literal["s1", "s2"], Parameter(show=False)],
+        env: Literal["dev", "prod"],
+        region: Literal["us", "eu"],
+    ):
+        pass
+
+    script = generate_completion_script(app, "hidpos")
+    assert "s1" not in script
+    assert "__fish_hidpos_positional_index 0) = 1' -f -a 'dev prod'" in script
+    assert "__fish_hidpos_positional_index 0) = 2' -f -a 'us eu'" in script
