@@ -1132,3 +1132,20 @@ def test_var_keyword_skipped(bash_tester):
     tester = bash_tester(app_var_keyword, "varkw")
     assert "KEYWORD" not in tester.completion_script
     assert "--verbose" in tester.completion_script
+
+
+def test_hidden_positional_occupies_a_slot(bash_tester):
+    app = App(name="hidpos")
+
+    @app.default
+    def main(
+        secret: Annotated[Literal["s1", "s2"], Parameter(show=False)],
+        env: Literal["dev", "prod"],
+        region: Literal["us", "eu"],
+    ):
+        pass
+
+    tester = bash_tester(app, "hidpos")
+    assert tester.get_completions("hidpos ") == []
+    assert sorted(tester.get_completions("hidpos tok ")) == ["dev", "prod"]
+    assert sorted(tester.get_completions("hidpos tok dev ")) == ["eu", "us"]

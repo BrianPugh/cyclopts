@@ -474,8 +474,12 @@ def _generate_completions_for_path(
     # this path's command name, so they must not claim a slot here. (This PR
     # does not attempt the full #759-style subcommand shifting for bash.)
     local_arguments = data.launcher_arguments + data.own_arguments
-    positional_args = [arg for arg in local_arguments if arg.index is not None and arg.show]
-    positional_args.sort(key=lambda a: a.index if a.index is not None else 0)
+    positional_args = sorted(
+        (arg for arg in local_arguments if arg.index is not None), key=lambda a: a.index if a.index is not None else 0
+    )
+    # A hidden positional still occupies its slot; only trailing ones can be dropped.
+    while positional_args and not positional_args[-1].show:
+        positional_args.pop()
     if commands and any(arg.index is not None for arg in data.launcher_arguments):
         # Launcher positionals shift the subcommand's slot, which bash doesn't model.
         positional_args = []
@@ -533,7 +537,9 @@ def _generate_positional_completion(
     lines = []
 
     def _emit_one(argument, body_indent: str, commands: Sequence[str] = ()) -> list[str]:
-        if argument.parameter.completer is not None:
+        if not argument.show:
+            out = [f"{body_indent}COMPREPLY=()"]
+        elif argument.parameter.completer is not None:
             out = _emit_completer_completion(body_indent, prog_name)
         elif choices := argument.get_choices(force=True):
             cleaned = [clean_choice_text(c) for c in choices]
