@@ -2,7 +2,7 @@ from textwrap import dedent
 from typing import Annotated
 
 from cyclopts import App, Parameter
-from cyclopts.config import Env, Toml
+from cyclopts.config import Dict, Env, Toml
 
 
 def test_config_end2end(app, tmp_path, assert_parse_args):
@@ -122,3 +122,18 @@ def test_config_env_help_command_alias(app, console):
 
     assert "APP_DEPLOY_REPLICAS" in capture.get()
     assert "APP_D_REPLICAS" not in capture.get()
+
+
+def test_config_app_registered_twice_reads_first_name(app, assert_parse_args):
+    """An App registered under several names by separate ``command`` calls reads config under the first name."""
+    app.config = Dict({"db": {"migrate": {"steps": 3}}, "legacy": {"migrate": {"steps": 9}}})
+    db = App(name="db")
+    app.command(db)
+    app.command(db, name="legacy")
+
+    @db.command
+    def migrate(*, steps: int = 0):
+        pass
+
+    assert_parse_args(migrate, "db migrate", steps=3)
+    assert_parse_args(migrate, "legacy migrate", steps=3)

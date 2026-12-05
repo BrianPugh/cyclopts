@@ -242,6 +242,10 @@ Finally, if you would like to register an **additional** name to the Cyclopts-de
     $ my-script bar
     Running bar.
 
+:ref:`Config files <Config Files>` and environment variables are looked up under the command's first name, no matter which name was typed.
+Above, ``my-script bar`` reads the same ``[foo]`` table and :class:`~cyclopts.config.Env` variables as ``my-script foo``.
+This also applies when the same :class:`.App` is registered under several names with separate :meth:`~.App.command` calls: the name registered first is used.
+
 .. _Synonyms:
 
 --------
