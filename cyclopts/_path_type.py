@@ -135,15 +135,9 @@ class StdioPath(Path):
                 newline=newline,
             )
             try:
-                wrapper.write(data)
+                characters_written = wrapper.write(data)
                 wrapper.flush()
-                # TextIOWrapper doesn't return bytes written, so calculate from encoded data
-                # Apply same newline translation that TextIOWrapper does
-                if newline is None or newline == "":
-                    encoded_data = data
-                else:
-                    encoded_data = data.replace("\n", newline)
-                return len(encoded_data.encode(encoding or "utf-8", errors or "strict"))
+                return characters_written
             finally:
                 wrapper.detach()  # Detach without closing stdout.buffer
         return super().write_text(data, encoding=encoding, errors=errors, newline=newline)
