@@ -199,6 +199,16 @@ html_css_files = [
     "custom.css",
 ]
 
+# custom sphinx_llms_txt options
+
+llms_txt_summary = """
+Build Python CLIs with Cyclopts using modern, idiomatic Python.
+Functions become commands and subcommands; type hints drive parsing and validation,
+while docstrings generate self-documenting help.
+Cyclopts handles the basics seamlessly and offers powerful customization for advanced use.
+Explore usage guides, recipes, integrations, migration notes, comparisons with other CLI
+libraries, and the API reference.
+"""
 
 # --- Other Custom Stuff
 
