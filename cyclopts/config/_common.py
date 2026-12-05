@@ -94,7 +94,8 @@ class ConfigBase(ABC):
             self.source,
             arguments,
             app.app_stack.stack[-1],
-            root_keys=self.root_keys,
+            # Every key descended through, command keys included, so messages name the full path.
+            root_keys=traversed,
             allow_unknown=self.allow_unknown,
         )
 
