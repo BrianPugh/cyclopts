@@ -254,12 +254,39 @@ def _canonical_command_chain(app: "App", command_chain: Sequence[str], recurse_p
     """
     canonical = []
     for token in command_chain:
-        command_mapping = _combined_meta_command_mapping(app, recurse_parent_meta=recurse_parent_meta)
-        target = command_mapping[token]
-        # The primary name is registered before any alias, so it is the first key for ``target``.
-        canonical.append(next(name for name, value in command_mapping.items() if value is target))
+        target = _combined_meta_command_mapping(app, recurse_parent_meta=recurse_parent_meta)[token]
+        name = _primary_command_name(app, token, target, recurse_parent_meta=recurse_parent_meta)
+        canonical.append(token if name is None else name)
         app = target.resolve(app) if isinstance(target, CommandSpec) else target
     return tuple(canonical)
+
+
+def _primary_command_name(
+    app: Optional["App"], token: str, target, recurse_meta=True, recurse_parent_meta=True
+) -> str | None:
+    """Return the name ``target`` was registered under in the app that owns ``token``.
+
+    Mirrors the precedence of :func:`_combined_meta_command_mapping`. The merged mapping
+    cannot be used for this: a name that one app overrides keeps the position it had
+    in the overridden app, so its order does not tell a primary name from an alias.
+    """
+    if app is None:
+        return None
+    if recurse_parent_meta and app._meta_parent:
+        name = _primary_command_name(app._meta_parent, token, target, recurse_meta=False)
+        if name is not None:
+            return name
+    if recurse_meta and app._meta:
+        name = _primary_command_name(app._meta, token, target, recurse_parent_meta=False)
+        if name is not None:
+            return name
+    for commands in (app._commands, *app._flattened_subapps):
+        if token in commands:
+            if commands[token] is not target:
+                return None
+            # The primary name is registered before any alias, so it is the first key for ``target``.
+            return next(name for name in commands if commands[name] is target)
+    return None
 
 
 def _walk_metas(app: "App"):

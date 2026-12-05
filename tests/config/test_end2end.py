@@ -124,6 +124,25 @@ def test_config_env_help_command_alias(app, console):
     assert "APP_D_REPLICAS" not in capture.get()
 
 
+def test_config_meta_alias_shadowing_local_command_reads_command_name(app, monkeypatch):
+    """A meta alias that shadows a local command does not change the name the meta command reads."""
+    monkeypatch.setenv("APP_DEPLOY_REPLICAS", "5")
+    monkeypatch.setenv("APP_D_REPLICAS", "9")
+    app.config = Env("APP_")
+    app.result_action = "return_value"
+
+    @app.meta.command(alias="d")
+    def deploy(*, replicas: int = 1):
+        return replicas
+
+    @app.command(name="d")
+    def local(*, replicas: int = 1):
+        return -replicas
+
+    assert app("deploy") == 5
+    assert app("d") == 5
+
+
 def test_config_app_registered_twice_reads_first_name(app, assert_parse_args):
     """An App registered under several names by separate ``command`` calls reads config under the first name."""
     app.config = Dict({"db": {"migrate": {"steps": 3}}, "legacy": {"migrate": {"steps": 9}}})
