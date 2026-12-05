@@ -5,6 +5,8 @@ from io import BytesIO, StringIO
 from pathlib import Path
 from typing import Annotated
 
+import pytest
+
 from cyclopts import Parameter
 from cyclopts.types import StdioPath
 
@@ -170,6 +172,13 @@ def test_stdio_path_write_text_to_stdout_with_encoding(capfdbinary):
     p = StdioPath("-")
     p.write_text("café", encoding="latin-1")
     assert capfdbinary.readouterr().out == "café".encode("latin-1")
+
+
+@pytest.mark.parametrize("newline", ["", "\r\n"])
+def test_stdio_path_write_text_returns_character_count(capfdbinary, newline):
+    data = "café\n"
+    assert StdioPath("-").write_text(data, newline=newline) == len(data)
+    assert capfdbinary.readouterr().out == data.replace("\n", newline or "\n").encode()
 
 
 def test_stdio_path_write_bytes_to_stdout(capfdbinary):
