@@ -35,6 +35,7 @@ from cyclopts.annotations import (
     resolve,
     resolve_new_type,
     resolve_optional,
+    resolve_type_var,
 )
 from cyclopts.exceptions import CoercionError, CycloptsError, ValidationError
 from cyclopts.field_info import FieldInfo, get_field_infos, is_structured_type
@@ -720,7 +721,8 @@ def _convert(
     converter_needs_token = getattr(converter, "_cyclopts_needs_token", False)
     # A ``NewType`` is an identity function at runtime; convert to its underlying type instead.
     # The top-level type is already resolved, but a nested one (e.g. ``list[UserId]``) is not.
-    type_ = resolve_new_type(type_)
+    # The same applies to a ``TypeVar`` such as ``list[T]``.
+    type_ = resolve_new_type(resolve_type_var(type_))
     if is_annotated(type_):
         from cyclopts.parameter import Parameter
 
