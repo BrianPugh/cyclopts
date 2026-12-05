@@ -12,7 +12,7 @@ from decimal import Decimal
 from enum import Enum, auto
 from fractions import Fraction
 from pathlib import Path
-from typing import Annotated, Any, Final, Literal, LiteralString, Optional, Union
+from typing import Annotated, Any, Final, Literal, LiteralString, Optional, TypeVar, Union
 from unittest.mock import Mock
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -971,6 +971,29 @@ def test_bare_final_dataclass_field(app, assert_parse_args):
         pass
 
     assert_parse_args(default, "--user.age 7 --user.name x --user.admin", User(age=7, name="x", admin=True))  # pyright: ignore[reportArgumentType]
+
+
+Bounded = TypeVar("Bounded", bound=int)
+Constrained = TypeVar("Constrained", int, str)
+Unbounded = TypeVar("Unbounded")
+
+
+@pytest.mark.parametrize(
+    "hint,token,expected",
+    [
+        (Bounded, "7", 7),
+        (Constrained, "7", 7),
+        (Constrained, "a", "a"),
+        (Unbounded, "7", "7"),
+        (list[Bounded], "7", [7]),  # pyright: ignore[reportGeneralTypeIssues]
+    ],
+)
+def test_type_var(app, assert_parse_args, hint, token, expected):
+    @app.default
+    def default(value: hint):  # pyright: ignore
+        pass
+
+    assert_parse_args(default, token, expected)
 
 
 def test_coerce_date_invalid_format():
