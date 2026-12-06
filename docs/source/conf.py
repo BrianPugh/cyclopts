@@ -202,19 +202,23 @@ html_css_files = [
 
 # custom sphinx_llms_txt options
 
-llms_txt_summary = """
+html_baseurl = os.environ.get("READTHEDOCS_CANONICAL_URL", "")
+html_extra_path = ["../llms"]
+
+llms_txt_summary = f"""
 Build Python CLIs with Cyclopts using modern, idiomatic Python.
 Functions become commands and subcommands; type hints drive parsing and validation,
 while docstrings generate self-documenting help.
-Cyclopts handles the basics seamlessly and offers powerful customization for advanced use.
-Before writing Cyclopts code, read the "Idiomatic Cyclopts" page: it lists the idioms
-and the Typer/Click habits to avoid.
-Explore usage guides, recipes, integrations, migration notes, and the API reference.
+Before writing Cyclopts code, read {html_baseurl or "/"}cyclopts-idioms.md. In short:
+- Commands are plain functions registered with bare `@app.command` / `@app.default`.
+- Help text goes in the docstring, never in `help=`.
+- Parameters after `*` are options; the rest are positional-or-keyword.
+- Use precise type hints (`bool`, `Literal`, `Path`, `cyclopts.types`) instead of manual parsing.
+- Use `Annotated[..., Parameter(...)]` only for aliases, env vars, counters, or validators.
+- Share options with a `@Parameter(name="*")` dataclass.
 """
 
 llms_txt_exclude = ["vs_*"]
-
-html_baseurl = os.environ.get("READTHEDOCS_CANONICAL_URL", "")
 
 # --- Other Custom Stuff
 

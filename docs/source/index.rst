@@ -14,7 +14,6 @@ For extensive documentation on all the features Cyclopts has to offer, checkout 
 
    Installation.rst
    getting_started.rst
-   idiomatic.rst
    commands.rst
    parameters.rst
    default_parameter.rst
