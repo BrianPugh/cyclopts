@@ -472,7 +472,7 @@ requires-dist = [
     { name = "sphinx", marker = "extra == 'docs'", specifier = ">=7.4.7,<10.0.0" },
     { name = "sphinx-autodoc-typehints", marker = "extra == 'docs'", specifier = ">=1.25.2,<4.0.0" },
     { name = "sphinx-copybutton", marker = "extra == 'docs'", specifier = ">=0.5,<1.0" },
-    { name = "sphinx-llms-txt", marker = "extra == 'docs'" },
+    { name = "sphinx-llms-txt", marker = "extra == 'docs'", specifier = ">=0.7.1,<1.0" },
     { name = "sphinx-rtd-dark-mode", marker = "extra == 'docs'", specifier = ">=1.3.0,<2.0.0" },
     { name = "sphinx-rtd-theme", marker = "extra == 'docs'", specifier = ">=3.0.0,<4.0.0" },
     { name = "syrupy", marker = "extra == 'dev'", specifier = ">=4.0.0" },
