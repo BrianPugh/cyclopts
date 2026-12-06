@@ -1,12 +1,12 @@
 import os
-from pathlib import Path
+from pathlib import PurePath
 from typing import Any, get_args
 
 from cyclopts._convert import resolve, token_count
 
 
 def _is_path(type_) -> bool:
-    if type_ is Path:
+    if isinstance(type_, type) and issubclass(type_, PurePath):
         return True
 
     for inner_type in get_args(type_):

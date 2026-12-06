@@ -1,5 +1,5 @@
 from collections.abc import Iterable
-from pathlib import Path
+from pathlib import Path, PosixPath, PurePosixPath
 from typing import Annotated, Optional
 
 import pytest
@@ -92,3 +92,10 @@ def test_env_var_split_path_general():
     assert ["foo", "bar"] == env_var_split(tuple[str, ...], "foo bar")
     assert ["foo", "bar"] == env_var_split(Iterable[str], "foo bar")
     assert ["1"] == env_var_split(int, "1")
+
+
+@pytest.mark.parametrize("type_", [list[PurePosixPath], list[PosixPath], tuple[PosixPath, ...]])
+def test_env_var_split_path_subclass(type_, monkeypatch):
+    """Subclasses of ``Path`` are split on ``os.pathsep`` like ``Path``."""
+    monkeypatch.setattr("os.pathsep", ":")
+    assert env_var_split(type_, "/a:/b") == ["/a", "/b"]
