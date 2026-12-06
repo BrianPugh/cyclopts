@@ -207,9 +207,12 @@ Build Python CLIs with Cyclopts using modern, idiomatic Python.
 Functions become commands and subcommands; type hints drive parsing and validation,
 while docstrings generate self-documenting help.
 Cyclopts handles the basics seamlessly and offers powerful customization for advanced use.
-Explore usage guides, recipes, integrations, migration notes, comparisons with other CLI
-libraries, and the API reference.
+Before writing Cyclopts code, read the "Idiomatic Cyclopts" page: it lists the idioms
+and the Typer/Click habits to avoid.
+Explore usage guides, recipes, integrations, migration notes, and the API reference.
 """
+
+llms_txt_exclude = ["vs_*"]
 
 html_baseurl = os.environ.get("READTHEDOCS_CANONICAL_URL", "")
 
