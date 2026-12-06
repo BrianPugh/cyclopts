@@ -15,7 +15,7 @@ from collections.abc import (
 from enum import Enum, Flag
 from functools import partial
 from types import UnionType
-from typing import Annotated, Any, Final, Literal, NotRequired, Required, Union, Unpack, get_args, get_origin
+from typing import Annotated, Any, Final, Literal, NotRequired, Required, TypeVar, Union, Unpack, get_args, get_origin
 
 import attrs
 
@@ -216,7 +216,17 @@ def resolve(
             type_ = resolve_qualifier(type_)
         if new_type:
             type_ = resolve_new_type(type_)
+        type_ = resolve_type_var(type_)
     return type_
+
+
+def resolve_type_var(type_: Any) -> Any:
+    """Replace a ``TypeVar`` with its bound, the union of its constraints, or ``Any``."""
+    if not isinstance(type_, TypeVar):
+        return type_
+    if type_.__constraints__:
+        return Union[type_.__constraints__]  # noqa: UP007
+    return type_.__bound__ or Any
 
 
 def resolve_optional(type_: Any) -> Any:
