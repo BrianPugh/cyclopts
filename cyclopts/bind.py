@@ -91,9 +91,12 @@ def expand_argfiles(tokens: list[str], prefix: str | None, end_of_options_delimi
             if resolved in parents:
                 raise TokenizationError(msg=f"Argument file {str(path)!r} is referenced recursively.")
             try:
-                lines = path.read_text(encoding="utf-8").splitlines()
+                # "utf-8-sig" also strips the BOM that some Windows tools write.
+                lines = path.read_text(encoding="utf-8-sig").splitlines()
             except OSError as e:
                 raise TokenizationError(msg=f"Cannot read argument file {str(path)!r}: {e.strerror}.") from e
+            except UnicodeDecodeError as e:
+                raise TokenizationError(msg=f"Cannot read argument file {str(path)!r}: not valid UTF-8 text.") from e
             expand(lines, (*parents, resolved))
 
     expand(tokens, ())
