@@ -7,6 +7,7 @@
 # -- Path setup --------------------------------------------------------------
 import importlib
 import inspect
+import os
 import sys
 from datetime import date
 from pathlib import Path
@@ -209,6 +210,8 @@ Cyclopts handles the basics seamlessly and offers powerful customization for adv
 Explore usage guides, recipes, integrations, migration notes, comparisons with other CLI
 libraries, and the API reference.
 """
+
+html_baseurl = os.environ.get("READTHEDOCS_CANONICAL_URL", "")
 
 # --- Other Custom Stuff
 
