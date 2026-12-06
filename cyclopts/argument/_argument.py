@@ -957,7 +957,8 @@ class Argument:
             if positional:
                 if self.field_info and self.field_info.kind is self.field_info.VAR_POSITIONAL:
                     hint = get_args(self.hint)[0]
-                    tokens_per_element, _ = self.token_count()
+                    # A bool consumes no token after its keyword, but a positional bool is one token.
+                    tokens_per_element = max(self.token_count()[0], 1)
                     out = tuple(safe_converter(hint, values) for values in grouper(positional, tokens_per_element))
                 else:
                     out = safe_converter(self.hint, tuple(positional))
