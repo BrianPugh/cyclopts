@@ -1086,6 +1086,21 @@ class App:
                 return True
         return False
 
+    def _raise_if_registered(self, name: str) -> None:
+        """Raise :exc:`CommandCollisionError` if ``name`` is taken here or by this app's meta.
+
+        ``__contains__`` skips the meta's own commands, which would otherwise shadow a later registration.
+        Help/version flags shared by this app and its meta are exempt, since the meta copies them.
+        """
+        meta = self._meta
+        in_meta = (
+            meta is not None
+            and name in meta
+            and name not in {*meta._help_flags, *meta._version_flags} & {*self._help_flags, *self._version_flags}
+        )
+        if name in self or in_meta:
+            raise CommandCollisionError(f'Command "{name}" already registered.')
+
     def __iter__(self) -> Iterator[str]:
         """Iterate over command & meta command names.
 
@@ -1546,8 +1561,7 @@ class App:
 
             # Register the CommandSpec
             for n in name + alias:
-                if n in self:
-                    raise CommandCollisionError(f'Command "{n}" already registered.')
+                self._raise_if_registered(n)
                 self._commands[n] = spec
 
             return None
@@ -1590,8 +1604,7 @@ class App:
             alias = to_tuple_converter(alias)
 
         for n in name + alias:  # pyright: ignore[reportOperatorIssue]
-            if n in self:
-                raise CommandCollisionError(f'Command "{n}" already registered.')
+            self._raise_if_registered(n)
             self._commands[n] = app
 
         return obj  # pyright: ignore[reportReturnType]
