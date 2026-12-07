@@ -85,3 +85,11 @@ def test_command_collision_meta_flags_reassigned(app):
 
     assert app.parse_commands(["-h"])[0] == ("-h",)
     assert app.parse_commands(["--version"])[0] == ("--version",)
+
+
+def test_command_collision_meta_only_help_flag(app):
+    """A help flag set only on the meta is a real command that a later registration would shadow."""
+    app.meta.help_flags = ["usage"]
+
+    with pytest.raises(CommandCollisionError):
+        app.command(lambda: None, name="usage")

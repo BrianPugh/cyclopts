@@ -1090,10 +1090,14 @@ class App:
         """Raise :exc:`CommandCollisionError` if ``name`` is taken here or by this app's meta.
 
         ``__contains__`` skips the meta's own commands, which would otherwise shadow a later registration.
-        The meta's copies of the help/version flags are exempt.
+        Help/version flags shared by this app and its meta are exempt, since the meta copies them.
         """
         meta = self._meta
-        in_meta = meta is not None and name in meta and name not in (*meta._help_flags, *meta._version_flags)
+        in_meta = (
+            meta is not None
+            and name in meta
+            and name not in {*meta._help_flags, *meta._version_flags} & {*self._help_flags, *self._version_flags}
+        )
         if name in self or in_meta:
             raise CommandCollisionError(f'Command "{name}" already registered.')
 
