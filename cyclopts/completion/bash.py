@@ -8,7 +8,6 @@ import re
 from collections.abc import Sequence
 from typing import TYPE_CHECKING
 
-from cyclopts.annotations import is_iterable_type
 from cyclopts.completion._base import (
     CompletionAction,
     CompletionData,
@@ -565,12 +564,14 @@ def _generate_positional_completion(
             break
     if rest_idx is None:
         for i, arg in enumerate(positional_args):
-            if is_iterable_type(arg.hint):
+            if arg.token_count()[1]:
                 rest_idx = i
                 break
 
     # Numbered cases only for positions strictly before the rest-owner.
     head = positional_args if rest_idx is None else positional_args[:rest_idx]
+    # A fixed multi-token positional (``tuple[int, int]``) takes one slot per value.
+    head = [arg for arg in head for _ in range(max(arg.token_count()[0], 1))]
     rest_owner = None if rest_idx is None else positional_args[rest_idx]
 
     if commands and not head and rest_owner is not None:
