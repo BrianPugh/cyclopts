@@ -24,7 +24,7 @@ def test_namedtuple_field_parameter_validator(app, assert_parse_args):
         width: Annotated[int, Parameter(validator=validator)] = 1280
 
     @app.default
-    def foo(options: Annotated[Options, Parameter(name="*")] = Options()):
+    def foo(options: Annotated[Options, Parameter(name="*")] = Options()):  # noqa: B008
         pass
 
     assert_parse_args(foo, "--width 10", options=Options(10))
@@ -36,7 +36,7 @@ def test_namedtuple_field_parameter_validator_rejects(app):
         width: Annotated[int, Parameter(validator=_positive)] = 1280
 
     @app.default
-    def foo(options: Annotated[Options, Parameter(name="*")] = Options()):
+    def foo(options: Annotated[Options, Parameter(name="*")] = Options()):  # noqa: B008
         pass
 
     with pytest.raises(ValidationError):
@@ -50,7 +50,7 @@ def test_namedtuple_field_parameter_group_and_help(app, console):
         width: Annotated[int, Parameter(group=output_group, help="Output width in pixels.")] = 1280
 
     @app.default
-    def foo(options: Annotated[Options, Parameter(name="*")] = Options()):
+    def foo(options: Annotated[Options, Parameter(name="*")] = Options()):  # noqa: B008
         pass
 
     with console.capture() as capture:
