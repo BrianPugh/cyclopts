@@ -1489,3 +1489,18 @@ def test_var_keyword_skipped(zsh_tester):
     assert "KEYWORD" not in tester.completion_script
     assert "--verbose" in tester.completion_script
     assert tester.validate_script_syntax()
+
+
+@pytest.mark.parametrize("choice", ["glob*", "what?", "brace{a,b}", "hash#tag", "a<b", "a>b", "caret^", "=lead"])
+def test_choice_with_pattern_or_redirection_chars(zsh_tester, choice):
+    """``_arguments`` evaluates the choice list, so glob, brace, comment and redirection characters must be escaped."""
+    app = App(name="pat")
+
+    @app.default
+    def m(pos: Literal[choice, "plain"] = "plain", /, *, opt: Literal[choice, "plain"] = "plain"):  # pyright: ignore
+        """Pattern characters in choices."""
+
+    tester = zsh_tester(app, "pat")
+    assert tester.validate_script_syntax()
+    assert sorted(tester.get_completions("pat --opt ")) == sorted([choice, "plain"])
+    assert sorted(tester.get_completions("pat ")) == sorted([choice, "plain"])

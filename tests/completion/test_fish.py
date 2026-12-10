@@ -643,3 +643,35 @@ def test_hidden_positional_occupies_a_slot():
     assert "s1" not in script
     assert "__fish_hidpos_positional_index 0) = 1' -f -a 'dev prod'" in script
     assert "__fish_hidpos_positional_index 0) = 2' -f -a 'us eu'" in script
+
+
+_SPECIAL_CHOICES = (
+    "with space",
+    "with'quote",
+    'with"dquote',
+    "with$dollar",
+    "back\\slash",
+    "semi;colon",
+    "glob*",
+    "brace{a,b}",
+    "paren(x)",
+    "a<b",
+    "hash#tag",
+    "pipe|x",
+    "what?",
+    "caf\u00e9",
+)
+
+
+@pytest.mark.parametrize("choice", _SPECIAL_CHOICES)
+def test_special_chars_in_choices_complete_verbatim(fish_tester, choice):
+    """Fish expands the ``-a`` word list, so each choice must reach the user as one literal value."""
+    app = App(name="spc")
+
+    @app.default
+    def main(pos: Literal[choice, "plain"] = "plain", /, *, opt: Literal[choice, "plain"] = "plain"):  # pyright: ignore
+        """Special characters in choices."""
+
+    tester = fish_tester(app, "spc")
+    assert sorted(tester.get_completions("spc --opt ")) == sorted([choice, "plain"])
+    assert sorted(tester.get_completions("spc ")) == sorted([choice, "plain"])

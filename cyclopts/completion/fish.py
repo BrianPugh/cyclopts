@@ -167,6 +167,18 @@ def _escape_fish_string(text: str) -> str:
     return text.replace("'", r"'\''")
 
 
+def _escape_fish_choice(text: str) -> str:
+    r"""Escape a choice value for a single-quoted ``complete -a`` word list.
+
+    Fish expands the ``-a`` argument like a command line (splitting on
+    whitespace and expanding variables, braces, wildcards and command
+    substitutions), so each choice is first backslash-escaped as one literal
+    word and then embedded in the outer single-quoted string.
+    """
+    word = re.sub(r"([^\w\-.,/+=@:])", r"\\\1", text)
+    return word.replace("\\", "\\\\").replace("'", "\\'")
+
+
 def _escape_fish_description(text: str) -> str:
     """Escape description text for fish."""
     text = text.replace("\n", " ")
@@ -533,7 +545,7 @@ def _generate_positional_completions(
         choices = argument.get_choices(force=True)
         if not choices:
             continue
-        escaped_choices = [_escape_fish_string(clean_choice_text(c)) for c in choices]
+        escaped_choices = [_escape_fish_choice(clean_choice_text(c)) for c in choices]
         choices_str = " ".join(escaped_choices)
         _ensure_header()
         lines.append(f"complete -c {prog_name} -n '{pos_cond}' -f -a '{choices_str}'")
@@ -550,7 +562,7 @@ def _generate_positional_completions(
         else:
             choices = rest_owner.get_choices(force=True)
             if choices:
-                escaped_choices = [_escape_fish_string(clean_choice_text(c)) for c in choices]
+                escaped_choices = [_escape_fish_choice(clean_choice_text(c)) for c in choices]
                 choices_str = " ".join(escaped_choices)
                 _ensure_header()
                 lines.append(f"complete -c {prog_name} -n '{pos_cond}' -f -a '{choices_str}'")
@@ -724,7 +736,7 @@ def _generate_keyword_arg_completions(
                 # Dynamic value completion: fish invokes the app at TAB time.
                 line_parts.append(f"-x -a '({_completer_substitution(prog_name)})' -d '{escaped_desc}'")
             elif choices:
-                escaped_choices = [_escape_fish_string(clean_choice_text(c)) for c in choices]
+                escaped_choices = [_escape_fish_choice(clean_choice_text(c)) for c in choices]
                 choices_str = " ".join(escaped_choices)
                 line_parts.append(f"-x -a '{choices_str}' -d '{escaped_desc}'")
             else:

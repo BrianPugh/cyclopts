@@ -741,13 +741,12 @@ def _escape_choice_for_dq_spec(value: str) -> str:
     quoted outer string and routed through this helper.
     """
     # Layer 1: choice-list parser escapes. The parser eval-style processes
-    # each token, so ``$`` and backtick must be escaped here even though
-    # they're DQ-specials too — DQ stripping happens *first* and would
-    # otherwise leave them bare for the parser. Backslash first to avoid
-    # double-escaping the slashes the loop introduces.
-    s = value.replace("\\", "\\\\")
-    for ch in " '\"()[]:;|&$`":
-        s = s.replace(ch, "\\" + ch)
+    # each token, so every character that is not plainly literal (whitespace,
+    # quotes, ``$``, backtick, glob/brace/comment/redirection characters, and
+    # backslash itself) is backslash-escaped. ``$`` and backtick must be
+    # escaped here even though they're DQ-specials too — DQ stripping happens
+    # *first* and would otherwise leave them bare for the parser.
+    s = re.sub(r"([^\w\-.,/+@%])", r"\\\1", value)
     # Layer 2: outer double-quote escapes. Re-escape backslashes (preserves
     # all the layer-1 ones) and re-escape DQ-specials so each one survives
     # to the choice-list parser as ``\X``.
