@@ -1574,3 +1574,18 @@ def test_mixed_arity_union_positional_takes_one_slot(zsh_tester):
 
     tester = zsh_tester(app, "unionpos")
     assert {"red", "blue"} <= set(tester.get_completions("unionpos foo "))
+
+
+@pytest.mark.parametrize("choice", ["glob*", "what?", "brace{a,b}", "hash#tag", "a<b", "a>b", "caret^", "=lead"])
+def test_choice_with_pattern_or_redirection_chars(zsh_tester, choice):
+    """``_arguments`` evaluates the choice list, so glob, brace, comment and redirection characters must be escaped."""
+    app = App(name="pat")
+
+    @app.default
+    def m(pos: Literal[choice, "plain"] = "plain", /, *, opt: Literal[choice, "plain"] = "plain"):  # pyright: ignore
+        """Pattern characters in choices."""
+
+    tester = zsh_tester(app, "pat")
+    assert tester.validate_script_syntax()
+    assert sorted(tester.get_completions("pat --opt ")) == sorted([choice, "plain"])
+    assert sorted(tester.get_completions("pat ")) == sorted([choice, "plain"])

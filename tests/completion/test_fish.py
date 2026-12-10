@@ -671,3 +671,35 @@ def test_mixed_arity_union_positional_takes_one_slot(fish_tester):
 
     tester = fish_tester(app, "unionpos")
     assert sorted(tester.get_completions("unionpos foo ")) == ["blue", "red"]
+
+
+_SPECIAL_CHOICES = (
+    "with space",
+    "with'quote",
+    'with"dquote',
+    "with$dollar",
+    "back\\slash",
+    "semi;colon",
+    "glob*",
+    "brace{a,b}",
+    "paren(x)",
+    "a<b",
+    "hash#tag",
+    "pipe|x",
+    "what?",
+    "café",
+)
+
+
+@pytest.mark.parametrize("choice", _SPECIAL_CHOICES)
+def test_special_chars_in_choices_complete_verbatim(fish_tester, choice):
+    """Fish expands the ``-a`` word list, so each choice must reach the user as one literal value."""
+    app = App(name="spc")
+
+    @app.default
+    def main(pos: Literal[choice, "plain"] = "plain", /, *, opt: Literal[choice, "plain"] = "plain"):  # pyright: ignore
+        """Special characters in choices."""
+
+    tester = fish_tester(app, "spc")
+    assert sorted(tester.get_completions("spc --opt ")) == sorted([choice, "plain"])
+    assert sorted(tester.get_completions("spc ")) == sorted([choice, "plain"])
