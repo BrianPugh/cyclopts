@@ -1,6 +1,7 @@
 """Markdown documentation formatter."""
 
 import io
+import re
 from typing import TYPE_CHECKING, Any, Optional
 
 from cyclopts._markup import extract_text
@@ -9,6 +10,22 @@ if TYPE_CHECKING:
     from rich.console import Console, ConsoleOptions
 
     from cyclopts.help import HelpEntry, HelpPanel
+
+
+# Characters that start inline markup (emphasis, code spans, links). ``_`` only
+# acts as emphasis next to a non-alphanumeric character, so underscores between
+# letters/digits (e.g. ``MY_APP_VAR``) are left alone, while ``__main__`` is
+# fully escaped. ``<``, ``>`` and ``&`` are written as HTML
+# entities instead: CommonMark and Python-Markdown (used by MkDocs) both decode
+# entities, but Python-Markdown does not treat ``\<`` as an escape.
+_MARKDOWN_INLINE_SPECIAL = re.compile(r"[\\`*\[\]]|(?<![^\W_])_|_(?![^\W_])")
+_HTML_ENTITIES = {"&": "&amp;", "<": "&lt;", ">": "&gt;"}
+
+
+def _escape_markdown_inline(text: str) -> str:
+    """Escape characters that markdown would interpret as inline markup or raw HTML."""
+    text = re.sub(r"[&<>]", lambda m: _HTML_ENTITIES[m.group(0)], text)
+    return _MARKDOWN_INLINE_SPECIAL.sub(lambda m: "\\" + m.group(0), text)
 
 
 class MarkdownFormatter:
@@ -178,15 +195,15 @@ class MarkdownFormatter:
                 # Handle required separately for bold formatting
                 metadata = []
                 if entry.choices:
-                    choices_str = ", ".join(entry.choices)
+                    choices_str = ", ".join(_escape_markdown_inline(c) for c in entry.choices)
                     metadata.append(f"choices: {choices_str}")
 
                 if entry.env_var:
-                    env_str = ", ".join(entry.env_var)
+                    env_str = ", ".join(_escape_markdown_inline(e) for e in entry.env_var)
                     metadata.append(f"env: {env_str}")
 
                 if entry.default is not None:
-                    default_str = extract_text(entry.default, console)
+                    default_str = _escape_markdown_inline(extract_text(entry.default, console))
                     metadata.append(f"default: {default_str}")
 
                 # Write required in bold and separate brackets first
