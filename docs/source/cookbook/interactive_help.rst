@@ -80,3 +80,39 @@ path) to persist command history between sessions.
 
 Tab completes command names, option names, static choices (``Literal``/``Enum``), paths, and any
 :attr:`.Parameter.completer` values, wherever the stdlib ``readline`` module is available (not Windows).
+
+Prevent a nested shell
+----------------------
+
+If a command launches the interactive shell, typing that command at the prompt starts
+another shell. To keep a single prompt, pass a custom ``dispatcher`` that checks the
+parsed command before calling it. Compare the callable so the same check covers
+the command name and its aliases.
+
+.. code-block:: python
+
+   from cyclopts import App
+
+   app = App()
+
+   @app.command
+   def greet(name: str):
+       print(f"Hello, {name}!")
+
+   def dispatch(command, bound, _ignored):
+       if command is shell:
+           print("A shell is already open.")
+           return
+       return command(*bound.args, **bound.kwargs)
+
+   @app.command(alias="sh")
+   def shell():
+       app.interactive_shell(dispatcher=dispatch, prompt="cyclopts> ")
+
+   if __name__ == "__main__":
+       app()
+
+Save the example as ``demo.py`` and run ``python demo.py shell``. At the prompt, try
+``sh`` and then ``greet Ada``. The launcher still appears in help and completion.
+The example runs synchronous commands. If your app uses async commands, your dispatcher
+must run them on the appropriate backend. See :meth:`.App.interactive_shell`.
