@@ -1162,3 +1162,15 @@ def test_tuple_positional_takes_one_slot_per_value(bash_tester):
     assert tester.get_completions("tuplepos ") == []
     assert tester.get_completions("tuplepos 1 ") == []
     assert sorted(tester.get_completions("tuplepos 1 2 ")) == ["blue", "red"]
+
+
+def test_mixed_arity_union_positional_takes_one_slot(bash_tester):
+    """The parser picks a union's member from the tokens, so a static script assumes one word."""
+    app = App(name="unionpos")
+
+    @app.default
+    def main(value: str | tuple[int, int], color: Literal["red", "blue"], /):
+        pass
+
+    tester = bash_tester(app, "unionpos")
+    assert sorted(tester.get_completions("unionpos foo ")) == ["blue", "red"]
