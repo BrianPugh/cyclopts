@@ -17,6 +17,7 @@ from cyclopts.completion._base import (
     escape_for_shell_pattern,
     extract_completion_data,
     get_completion_action,
+    positional_word_count,
     strip_markup,
 )
 
@@ -53,7 +54,7 @@ def _word_count(arg: "Argument") -> int:
     A fixed multi-token positional (``tuple[X, Y]``) takes one slot per value.
     A variadic positional counts as one; slots after it are not deterministic.
     """
-    return 1 if _is_variadic(arg) else max(arg.token_count()[0], 1)
+    return 1 if _is_variadic(arg) else positional_word_count(arg)
 
 
 def _word_slots(positional_args: list["Argument"]) -> dict[int, int]:

@@ -1562,3 +1562,15 @@ def test_default_tuple_positional_alongside_subcommands(zsh_tester):
     assert "sub" in tester.get_completions("tuplepos ")
     assert "red" not in tester.get_completions("tuplepos 1 ")
     assert {"red", "blue"} <= set(tester.get_completions("tuplepos 1 2 "))
+
+
+def test_mixed_arity_union_positional_takes_one_slot(zsh_tester):
+    """The parser picks a union's member from the tokens, so a static script assumes one word."""
+    app = App(name="unionpos")
+
+    @app.default
+    def main(value: str | tuple[int, int], color: Literal["red", "blue"], /):
+        pass
+
+    tester = zsh_tester(app, "unionpos")
+    assert {"red", "blue"} <= set(tester.get_completions("unionpos foo "))

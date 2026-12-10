@@ -12,8 +12,9 @@ from typing import TYPE_CHECKING, Any, get_args, get_origin
 
 from attrs import field
 
-from cyclopts.annotations import ITERABLE_TYPES, is_annotated, is_union
-from cyclopts.argument import ArgumentCollection
+from cyclopts._convert import token_count
+from cyclopts.annotations import ITERABLE_TYPES, is_annotated, is_nonetype, is_union, resolve
+from cyclopts.argument import Argument, ArgumentCollection
 from cyclopts.exceptions import CycloptsError
 from cyclopts.field_info import VAR_KEYWORD
 from cyclopts.group_extractors import RegisteredCommand, groups_from_app
@@ -184,6 +185,32 @@ def extract_completion_data(app: "App") -> dict[tuple[str, ...], CompletionData]
 
     _extract()
     return completion_data
+
+
+def positional_word_count(argument: Argument) -> int:
+    """Number of command-line words a positional occupies in a static script.
+
+    Parameters
+    ----------
+    argument : Argument
+        Positional argument to inspect.
+
+    Returns
+    -------
+    int
+        One word per value of a fixed multi-token positional (``tuple[X, Y]``).
+        ``1`` for an unbounded positional, and for a union whose members take
+        different numbers of words: the parser picks the member from the tokens
+        it sees, which a static script cannot know.
+    """
+    count, consume_all = argument.token_count()
+    if consume_all:
+        return 1
+    hint = resolve(argument.hint)
+    if argument.parameter.n_tokens is None and is_union(hint):
+        if len({token_count(member)[0] for member in get_args(hint) if not is_nonetype(member)}) > 1:
+            return 1
+    return max(count, 1)
 
 
 def get_completion_action(type_hint: Any) -> CompletionAction:
