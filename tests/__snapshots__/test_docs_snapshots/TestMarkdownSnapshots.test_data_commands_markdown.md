@@ -28,7 +28,7 @@ all fields from ProcessingConfig and PathConfig become CLI options.
 * `--num-workers INT|CHOICE`: Number of parallel workers. Use "auto" for automatic detection. *[choices: auto]* *[default: auto]*
 * `--quality-level INT|CHOICE`: Processing quality level. Higher values mean better quality but slower. *[choices: high, medium, low]* *[default: high]*
 * `--device CHOICE|INT`: Computing device to use. Can be "cuda", "cpu", "auto", or a GPU index. *[choices: cuda, cpu, auto]* *[default: auto]*
-* `--output-formats CHOICE..., --empty-output-formats`: List of output formats to generate. *[choices: json, yaml, table, csv]* *[default: [json]]*
+* `--output-formats CHOICE..., --empty-output-formats`: List of output formats to generate. *[choices: json, yaml, table, csv]* *[default: \[json\]]*
 * `--input-dir PATH`: Input data directory. *[default: data/input]*
 * `--output-dir PATH`: Output results directory. *[default: data/output]*
 * `--cache-dir PATH`: Cache directory for intermediate files.
@@ -56,7 +56,7 @@ PathConfig and ProcessingConfig).
 * `--num-workers INT|CHOICE`: Number of parallel workers. Use "auto" for automatic detection. *[choices: auto]* *[default: auto]*
 * `--quality-level INT|CHOICE`: Processing quality level. Higher values mean better quality but slower. *[choices: high, medium, low]* *[default: high]*
 * `--device CHOICE|INT`: Computing device to use. Can be "cuda", "cpu", "auto", or a GPU index. *[choices: cuda, cpu, auto]* *[default: auto]*
-* `--output-formats CHOICE..., --empty-output-formats`: List of output formats to generate. *[choices: json, yaml, table, csv]* *[default: [json]]*
+* `--output-formats CHOICE..., --empty-output-formats`: List of output formats to generate. *[choices: json, yaml, table, csv]* *[default: \[json\]]*
 * `--dry-run, --no-dry-run`: If True, simulate execution without making changes. *[default: False]*
 
 ### complex-cli data validate

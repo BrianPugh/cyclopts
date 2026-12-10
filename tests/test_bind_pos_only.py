@@ -1,6 +1,6 @@
 import pytest
 
-from cyclopts import MissingArgumentError, UnknownOptionError
+from cyclopts import CoercionError, MissingArgumentError, UnknownOptionError
 
 
 @pytest.mark.parametrize(
@@ -15,6 +15,31 @@ def test_star_args(app, cmd_str, assert_parse_args):
         pass
 
     assert_parse_args(foo, cmd_str, 1, 2, 3, 4, 5)
+
+
+@pytest.mark.parametrize(
+    "cmd_str, expected",
+    [
+        ("foo", ()),
+        ("foo yes", (True,)),
+        ("foo true no 1", (True, False, True)),
+    ],
+)
+def test_star_args_bool(app, cmd_str, expected, assert_parse_args):
+    @app.command
+    def foo(*args: bool):
+        pass
+
+    assert_parse_args(foo, cmd_str, *expected)
+
+
+def test_star_args_bool_invalid(app):
+    @app.command
+    def foo(*args: bool):
+        pass
+
+    with pytest.raises(CoercionError):
+        app.parse_args("foo true maybe", print_error=False, exit_on_error=False)
 
 
 @pytest.mark.parametrize(

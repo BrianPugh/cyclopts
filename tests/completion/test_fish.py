@@ -645,6 +645,22 @@ def test_hidden_positional_occupies_a_slot():
     assert "__fish_hidpos_positional_index 0) = 2' -f -a 'us eu'" in script
 
 
+def test_tuple_positional_takes_one_slot_per_value():
+    app = App(name="tuplepos")
+
+    @app.default
+    def main(
+        point: tuple[int, int],
+        color: Literal["red", "blue"],
+        tags: list[Literal["a", "b"]],
+    ):
+        pass
+
+    script = generate_completion_script(app, "tuplepos")
+    assert "__fish_tuplepos_positional_index 0) = 2' -f -a 'red blue'" in script
+    assert "__fish_tuplepos_positional_index 0) -ge 3' -f -a 'a b'" in script
+
+
 _SPECIAL_CHOICES = (
     "with space",
     "with'quote",
@@ -659,7 +675,7 @@ _SPECIAL_CHOICES = (
     "hash#tag",
     "pipe|x",
     "what?",
-    "caf\u00e9",
+    "café",
 )
 
 

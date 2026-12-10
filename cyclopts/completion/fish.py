@@ -7,7 +7,6 @@ Completions auto-load from ~/.config/fish/completions/PROGNAME.fish.
 import re
 from typing import TYPE_CHECKING
 
-from cyclopts.annotations import is_iterable_type
 from cyclopts.completion._base import (
     CompletionAction,
     CompletionData,
@@ -504,11 +503,13 @@ def _generate_positional_completions(
             break
     if rest_idx is None:
         for i, arg in enumerate(positional_args):
-            if is_iterable_type(arg.hint):
+            if arg.token_count()[1]:
                 rest_idx = i
                 break
 
     head = positional_args if rest_idx is None else positional_args[:rest_idx]
+    # A fixed multi-token positional (``tuple[int, int]``) takes one slot per value.
+    head = [arg for arg in head for _ in range(max(arg.token_count()[0], 1))]
     rest_owner = None if rest_idx is None else positional_args[rest_idx]
 
     helper_fn = f"__fish_{prog_name}_positional_index"
@@ -551,7 +552,7 @@ def _generate_positional_completions(
         lines.append(f"complete -c {prog_name} -n '{pos_cond}' -f -a '{choices_str}'")
 
     if rest_owner is not None and rest_owner.show:
-        rest_slot = rest_idx if rest_idx is not None else 0
+        rest_slot = len(head)
         pos_cond = f"{base_predicate}; and test ({helper_fn} {path_len}) -ge {rest_slot}"
         if rest_owner.parameter.completer is not None:
             _ensure_header()

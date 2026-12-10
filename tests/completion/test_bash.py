@@ -1149,3 +1149,16 @@ def test_hidden_positional_occupies_a_slot(bash_tester):
     assert tester.get_completions("hidpos ") == []
     assert sorted(tester.get_completions("hidpos tok ")) == ["dev", "prod"]
     assert sorted(tester.get_completions("hidpos tok dev ")) == ["eu", "us"]
+
+
+def test_tuple_positional_takes_one_slot_per_value(bash_tester):
+    app = App(name="tuplepos")
+
+    @app.default
+    def main(point: tuple[int, int], color: Literal["red", "blue"]):
+        pass
+
+    tester = bash_tester(app, "tuplepos")
+    assert tester.get_completions("tuplepos ") == []
+    assert tester.get_completions("tuplepos 1 ") == []
+    assert sorted(tester.get_completions("tuplepos 1 2 ")) == ["blue", "red"]
