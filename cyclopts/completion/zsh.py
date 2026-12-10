@@ -9,7 +9,6 @@ from textwrap import dedent
 from textwrap import indent as textwrap_indent
 from typing import TYPE_CHECKING
 
-from cyclopts.annotations import is_iterable_type
 from cyclopts.completion._base import (
     CompletionAction,
     CompletionData,
@@ -32,7 +31,8 @@ def _is_variadic(arg: "Argument") -> bool:
 
     Covers both ``*args`` var-positionals and collection-typed positionals
     (``list[X]``, ``set[X]``, ``tuple[X, ...]``, ...), which zsh must model with
-    a single rest-arg (``*:``) spec rather than a numbered position.
+    a single rest-arg (``*:``) spec rather than a numbered position. A
+    fixed-length ``tuple[X, Y]`` is not variadic; see :func:`_word_count`.
 
     Parameters
     ----------
@@ -44,7 +44,39 @@ def _is_variadic(arg: "Argument") -> bool:
     bool
         True if the argument is variadic/iterable.
     """
-    return arg.is_var_positional() or is_iterable_type(arg.hint)
+    return arg.is_var_positional() or arg.token_count()[1]
+
+
+def _word_count(arg: "Argument") -> int:
+    """Number of numbered word slots ``arg`` occupies positionally.
+
+    A fixed multi-token positional (``tuple[X, Y]``) takes one slot per value.
+    A variadic positional counts as one; slots after it are not deterministic.
+    """
+    return 1 if _is_variadic(arg) else max(arg.token_count()[0], 1)
+
+
+def _word_slots(positional_args: list["Argument"]) -> dict[int, int]:
+    """Map each positional's ``id`` to the 0-based word slot of its first value.
+
+    Parameters
+    ----------
+    positional_args : list[Argument]
+        Every positional of one provenance group, hidden ones included, since
+        a hidden positional still occupies its words on the command line.
+
+    Returns
+    -------
+    dict[int, int]
+        ``id(argument)`` to its first word slot: its index, shifted by the extra
+        words of the multi-token positionals before it.
+    """
+    slots: dict[int, int] = {}
+    extra = 0
+    for arg in sorted(positional_args, key=lambda a: a.index or 0):
+        slots[id(arg)] = (arg.index or 0) + extra
+        extra += _word_count(arg) - 1
+    return slots
 
 
 def _choose_rest_arg(positional_args: list["Argument"]) -> "Argument | None":
@@ -209,6 +241,7 @@ def _generate_run_command_completion(
 def _generate_nested_positional_specs(
     positional_args: list["Argument"],
     help_format: str,
+    slots: dict[int, int],
     offset: int = 0,
     prog_name: str = "",
 ) -> list[str]:
@@ -225,6 +258,8 @@ def _generate_nested_positional_specs(
         Positional arguments to generate specs for.
     help_format : str
         Help text format.
+    slots : dict[int, int]
+        First word slot of each argument, from :func:`_word_slots`.
     offset : int
         Number of preceding positional slots to skip (e.g. fixed launcher
         positionals that come before these arguments on the command line).
@@ -234,17 +269,19 @@ def _generate_nested_positional_specs(
     list[str]
         List of zsh positional argument specs.
     """
-    # Emit fixed positionals first (each at ``arg.index + 1 + offset``), then at
-    # most one rest-arg (``*:``) spec -- ``_generate_positional_spec`` computes
+    # Emit fixed positionals first (each at its word slot ``+ 1 + offset``), then
+    # at most one rest-arg (``*:``) spec -- ``_generate_positional_spec`` computes
     # both forms from the argument itself.
-    non_variadic_args = [arg for arg in positional_args if not _is_variadic(arg)]
     specs = [
-        _generate_positional_spec(arg, help_format, offset=offset, prog_name=prog_name) for arg in non_variadic_args
+        spec
+        for arg in positional_args
+        if not _is_variadic(arg)
+        for spec in _generate_positional_spec(arg, help_format, slots, offset=offset, prog_name=prog_name)
     ]
 
     chosen = _choose_rest_arg(positional_args)
     if chosen is not None:
-        specs.append(_generate_positional_spec(chosen, help_format, offset=offset, prog_name=prog_name))
+        specs.extend(_generate_positional_spec(chosen, help_format, slots, offset=offset, prog_name=prog_name))
 
     return specs
 
@@ -361,13 +398,14 @@ def _generate_describe_completion(
 def _generate_root_positional_specs(
     positional_args: list["Argument"],
     help_format: str,
+    slots: dict[int, int],
     offset: int = 0,
     prog_name: str = "",
 ) -> list[str]:
     """Generate positional specs for the root (non-nested) command context.
 
     Unlike the nested helper, at the root ``_arguments`` sees the real
-    command line, so positions are ``arg.index + 1`` (plus ``offset``). Only
+    command line, so positions are the word slot ``+ 1`` (plus ``offset``). Only
     one rest-arg (``*:``) spec is allowed, so multiple iterable positionals
     collapse to the first (var-positional preferred); the others remain
     reachable via their ``--name`` keyword specs.
@@ -378,6 +416,8 @@ def _generate_root_positional_specs(
         Positional arguments to generate specs for.
     help_format : str
         Help text format.
+    slots : dict[int, int]
+        First word slot of each argument, from :func:`_word_slots`.
     offset : int
         Number of preceding positional slots to skip.
 
@@ -392,7 +432,7 @@ def _generate_root_positional_specs(
         # Keep only the one chosen rest-arg; drop every other variadic positional.
         if _is_variadic(argument) and argument is not chosen_rest:
             continue
-        specs.append(_generate_positional_spec(argument, help_format, offset=offset, prog_name=prog_name))
+        specs.extend(_generate_positional_spec(argument, help_format, slots, offset=offset, prog_name=prog_name))
     return specs
 
 
@@ -400,15 +440,15 @@ def _generate_positional_specs(
     positional_args: list["Argument"],
     command_path: tuple[str, ...],
     help_format: str,
+    slots: dict[int, int],
     offset: int = 0,
     prog_name: str = "",
 ) -> list[str]:
     """Dispatch positional-spec generation to the root or nested helper."""
     if not positional_args:
         return []
-    if command_path:
-        return _generate_nested_positional_specs(positional_args, help_format, offset=offset, prog_name=prog_name)
-    return _generate_root_positional_specs(positional_args, help_format, offset=offset, prog_name=prog_name)
+    generate = _generate_nested_positional_specs if command_path else _generate_root_positional_specs
+    return generate(positional_args, help_format, slots, offset=offset, prog_name=prog_name)
 
 
 def _cap_rest_specs(specs: list[str]) -> list[str]:
@@ -486,10 +526,13 @@ def _generate_completion_for_path(
         (arg for arg in data.own_arguments if arg.index is not None and arg.show),
         key=lambda a: a.index or 0,
     )
-    # Fixed (non-variadic) launcher positionals each consume exactly one word.
-    # Count them regardless of ``show`` -- a hidden fixed positional still
-    # occupies a slot on the command line (so it still shifts the subcommand).
+    # Fixed (non-variadic) launcher positionals each consume a known number of
+    # words. Count them regardless of ``show`` -- a hidden fixed positional still
+    # occupies its words on the command line (so it still shifts the subcommand).
     fixed_launcher = [arg for arg in launcher_positionals if not _is_variadic(arg)]
+    fixed_launcher_words = sum(_word_count(arg) for arg in fixed_launcher)
+    slots = _word_slots(launcher_positionals)
+    slots.update(_word_slots([arg for arg in data.own_arguments if arg.index is not None]))
 
     keyword_args = [arg for arg in arguments if not arg.is_positional_only() and arg.show]
 
@@ -546,12 +589,12 @@ def _generate_completion_for_path(
         shift_deterministic = contiguous_prefix and all(arg.required for arg in fixed_launcher)
         if shift_deterministic and fixed_launcher:
             # ``contiguous_prefix`` guarantees indices are exactly ``0..k-1``, so
-            # the subcommand sits one slot past the last launcher positional.
-            command_position = len(fixed_launcher) + 1
+            # the subcommand sits one slot past the last launcher positional's words.
+            command_position = fixed_launcher_words + 1
             # Emit specs for the *shown* fixed launcher positionals only.
             shown_launcher = [arg for arg in fixed_launcher if arg.show]
             positional_specs = _generate_positional_specs(
-                shown_launcher, command_path, data.help_format, prog_name=prog_name
+                shown_launcher, command_path, data.help_format, slots, prog_name=prog_name
             )
         # Non-deterministic shift (some fixed launcher positional is optional)
         # or no launcher positionals: ``command_position`` stays 1 and own
@@ -559,15 +602,15 @@ def _generate_completion_for_path(
         # at the same slot (pre-PR rule).
     else:
         # No subcommands: launcher and own positionals both complete. Own
-        # indices are offset past the fixed launcher positionals that precede
+        # slots are offset past the fixed launcher positionals that precede
         # them on the command line. A single rest-arg (``*:``) cap holds across
         # both groups combined.
         launcher_shown = [arg for arg in launcher_positionals if arg.show]
         positional_specs = _generate_positional_specs(
-            launcher_shown, command_path, data.help_format, prog_name=prog_name
+            launcher_shown, command_path, data.help_format, slots, prog_name=prog_name
         )
         positional_specs += _generate_positional_specs(
-            own_positionals, command_path, data.help_format, offset=len(fixed_launcher), prog_name=prog_name
+            own_positionals, command_path, data.help_format, slots, offset=fixed_launcher_words, prog_name=prog_name
         )
         positional_specs = _cap_rest_specs(positional_specs)
 
@@ -629,7 +672,7 @@ def _generate_completion_for_path(
         # When ``command_position > 1`` the fixed launcher positionals occupy
         # ``$words[1..k]`` here (standard zsh precommand idiom); dropping them
         # lets the recursively-inlined child code use its own command name at
-        # ``$words[1]`` and its own ``pos = 1 + arg.index`` slots, unchanged at
+        # ``$words[1]`` and its own ``pos = 1 + slot`` positions, unchanged at
         # any nesting depth.
         k = command_position - 1
         if k >= 1:
@@ -653,13 +696,10 @@ def _generate_completion_for_path(
                     lines.append(f"{indent_str}        ;;")
 
         if shares_first_slot:
-            # ``$words[1]`` is the default command's first positional here, so
-            # ``_arguments`` slot N is its positional index N.
+            # ``$words[1]`` is the default command's first word here, so
+            # ``_arguments`` position N is its word slot N; slot 0 is dropped.
             later_specs = _generate_nested_positional_specs(
-                [arg for arg in own_positionals if _is_variadic(arg) or (arg.index or 0) >= 1],
-                data.help_format,
-                offset=-1,
-                prog_name=prog_name,
+                own_positionals, data.help_format, slots, offset=-1, prog_name=prog_name
             )
             fallback_specs = later_specs + keyword_specs
             lines.append(f"{indent_str}      *)")
@@ -995,8 +1035,10 @@ def _generate_keyword_specs(argument: "Argument", help_format: str, prog_name: s
     return specs
 
 
-def _generate_positional_spec(argument: "Argument", help_format: str, offset: int = 0, prog_name: str = "") -> str:
-    """Generate zsh _arguments spec for a positional argument.
+def _generate_positional_spec(
+    argument: "Argument", help_format: str, slots: dict[int, int], offset: int = 0, prog_name: str = ""
+) -> list[str]:
+    """Generate zsh _arguments specs for a positional argument.
 
     Parameters
     ----------
@@ -1004,13 +1046,16 @@ def _generate_positional_spec(argument: "Argument", help_format: str, offset: in
         Positional argument object.
     help_format : str
         Help text format.
+    slots : dict[int, int]
+        First word slot of each argument, from :func:`_word_slots`.
     offset : int
         Number of preceding positional slots to skip.
 
     Returns
     -------
-    str
-        Zsh positional argument spec.
+    list[str]
+        One rest-arg spec for a variadic positional; otherwise one numbered spec
+        per word the argument occupies, leaving out positions before the first word.
     """
     # Check for choices first (Literal/Enum types). Choice-bearing specs use
     # double-quoted outer to allow embedding a literal ``'`` in a choice.
@@ -1033,13 +1078,17 @@ def _generate_positional_spec(argument: "Argument", help_format: str, offset: in
 
     if _is_variadic(argument):
         # Variadic positional (*args) or collection type (list[X], set[X], etc.)
-        return f"{quote}*:{desc}:{action}{quote}" if action else f"{quote}*:{desc}{quote}"
+        return [f"{quote}*:{desc}:{action}{quote}" if action else f"{quote}*:{desc}{quote}"]
 
     # Regular positional - zsh uses 1-based indexing
     if argument.index is None:
         raise ValueError(f"Positional-only argument {argument.names} missing index")
-    pos = argument.index + 1 + offset
-    return f"{quote}{pos}:{desc}:{action}{quote}" if action else f"{quote}{pos}:{desc}{quote}"
+    first = slots[id(argument)] + 1 + offset
+    return [
+        f"{quote}{pos}:{desc}:{action}{quote}" if action else f"{quote}{pos}:{desc}{quote}"
+        for pos in range(first, first + _word_count(argument))
+        if pos >= 1
+    ]
 
 
 def _generate_keyword_specs_for_command(

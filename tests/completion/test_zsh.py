@@ -1489,3 +1489,76 @@ def test_var_keyword_skipped(zsh_tester):
     assert "KEYWORD" not in tester.completion_script
     assert "--verbose" in tester.completion_script
     assert tester.validate_script_syntax()
+
+
+def test_tuple_positional_takes_one_slot_per_value(zsh_tester):
+    app = App(name="tuplepos")
+
+    @app.default
+    def main(
+        point: tuple[int, int],
+        color: Literal["red", "blue"],
+        tags: list[Literal["a", "b"]],
+    ):
+        pass
+
+    tester = zsh_tester(app, "tuplepos")
+    assert "red" not in tester.get_completions("tuplepos ")
+    assert "red" not in tester.get_completions("tuplepos 1 ")
+    assert {"red", "blue"} <= set(tester.get_completions("tuplepos 1 2 "))
+    assert {"a", "b"} <= set(tester.get_completions("tuplepos 1 2 red "))
+    assert {"a", "b"} <= set(tester.get_completions("tuplepos 1 2 red a "))
+
+
+def test_tuple_positional_in_subcommand(zsh_tester):
+    app = App(name="tuplepos")
+
+    @app.command
+    def sub(point: tuple[int, int], color: Literal["red", "blue"], /):
+        pass
+
+    tester = zsh_tester(app, "tuplepos")
+    assert "red" not in tester.get_completions("tuplepos sub 1 ")
+    assert {"red", "blue"} <= set(tester.get_completions("tuplepos sub 1 2 "))
+
+
+def test_meta_tuple_positional_before_subcommand(zsh_tester):
+    """The subcommand slot sits past every word of a launcher's tuple positional."""
+    root = App(name="tuplepos")
+    strip = App(name="strip")
+    root.command(strip.meta, name="strip")
+
+    @strip.meta.default
+    def strip_launcher(
+        point: tuple[int, int],
+        /,
+        *tokens: Annotated[str, Parameter(show=False, allow_leading_hyphen=True)],
+    ):
+        pass
+
+    @strip.command
+    def mute(color: Literal["red", "blue"], /):
+        pass
+
+    tester = zsh_tester(root, "tuplepos")
+    assert "mute" not in tester.get_completions("tuplepos strip 1 ")
+    assert "mute" in tester.get_completions("tuplepos strip 1 2 ")
+    assert {"red", "blue"} <= set(tester.get_completions("tuplepos strip 1 2 mute "))
+
+
+def test_default_tuple_positional_alongside_subcommands(zsh_tester):
+    """A default command's tuple positional shares the first word with the subcommands."""
+    app = App(name="tuplepos")
+
+    @app.default
+    def main(point: tuple[int, int], color: Literal["red", "blue"], /):
+        pass
+
+    @app.command
+    def sub():
+        pass
+
+    tester = zsh_tester(app, "tuplepos")
+    assert "sub" in tester.get_completions("tuplepos ")
+    assert "red" not in tester.get_completions("tuplepos 1 ")
+    assert {"red", "blue"} <= set(tester.get_completions("tuplepos 1 2 "))
