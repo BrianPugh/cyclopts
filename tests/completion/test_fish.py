@@ -661,6 +661,18 @@ def test_tuple_positional_takes_one_slot_per_value():
     assert "__fish_tuplepos_positional_index 0) -ge 3' -f -a 'a b'" in script
 
 
+def test_mixed_arity_union_positional_takes_one_slot(fish_tester):
+    """The parser picks a union's member from the tokens, so a static script assumes one word."""
+    app = App(name="unionpos")
+
+    @app.default
+    def main(value: str | tuple[int, int], color: Literal["red", "blue"], /):
+        pass
+
+    tester = fish_tester(app, "unionpos")
+    assert sorted(tester.get_completions("unionpos foo ")) == ["blue", "red"]
+
+
 _SPECIAL_CHOICES = (
     "with space",
     "with'quote",

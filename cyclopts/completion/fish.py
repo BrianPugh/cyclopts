@@ -14,6 +14,7 @@ from cyclopts.completion._base import (
     clean_choice_text,
     extract_completion_data,
     get_completion_action,
+    positional_word_count,
     strip_markup,
 )
 
@@ -509,7 +510,7 @@ def _generate_positional_completions(
 
     head = positional_args if rest_idx is None else positional_args[:rest_idx]
     # A fixed multi-token positional (``tuple[int, int]``) takes one slot per value.
-    head = [arg for arg in head for _ in range(max(arg.token_count()[0], 1))]
+    head = [arg for arg in head for _ in range(positional_word_count(arg))]
     rest_owner = None if rest_idx is None else positional_args[rest_idx]
 
     helper_fn = f"__fish_{prog_name}_positional_index"
