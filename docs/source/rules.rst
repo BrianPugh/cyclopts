@@ -293,19 +293,19 @@ Bool
 
 3. If specified as a keyword with a value attached with an ``=``, then the provided value will be parsed according to positional argument rules above (2).
 
-  .. code-block:: python
+   .. code-block:: python
 
-     from cyclopts import App
+      from cyclopts import App
 
-     app = App()
+      app = App()
 
-     @app.command
-     def foo(my_flag: bool):
-         print(my_flag)
+      @app.command
+      def foo(my_flag: bool):
+          print(my_flag)
 
       app()
 
-  .. code-block:: console
+   .. code-block:: console
 
       $ my-program foo --my-flag=true
       True
