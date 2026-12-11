@@ -78,7 +78,7 @@ Use one of these instead of parsing or validating a `str` inside the command.
 ## Help lives in the docstring
 
 - The first line is the short description; each parameter's description is its help text.
-- Parameter names are enough (`src`, not `src: Path`); the type is already in the hint.
+- The type after a parameter's name (`src: Path`) is optional; the type hint already provides it.
 - NumPy, Google, Sphinx and Epydoc styles all work.
 - Dataclass and attrs fields take help from a string literal directly below the field.
 - Don't pass `help=` to a command function or a `Parameter`; it duplicates the docstring. Sub-apps and lazy commands have no docstring to read, so give them `help=`.

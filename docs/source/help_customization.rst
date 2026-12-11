@@ -803,14 +803,21 @@ A custom column can instead render the metavar next to *every* option, positiona
    @app.default
    def main(
        *,
-       config: Annotated[
-           Path | None,
-           Parameter(name=["--config", "-c"], metavar="FILE", group=options, help="Configuration file."),
-       ] = None,
-       output_directory: Annotated[Path, Parameter(group=options, help="Where to write results.")] = Path(),
-       verbose: Annotated[bool, Parameter(name=["--verbose", "-v"], group=options, help="Increase output.")] = False,
+       config: Annotated[Path | None, Parameter(alias="-c", metavar="FILE", group=options)] = None,
+       output_directory: Annotated[Path, Parameter(group=options)] = Path(),
+       verbose: Annotated[bool, Parameter(alias="-v", group=options)] = False,
    ):
-       pass
+       """Process files.
+
+       Parameters
+       ----------
+       config
+           Configuration file.
+       output_directory
+           Where to write results.
+       verbose
+           Increase output.
+       """
 
 
    if __name__ == "__main__":
@@ -822,6 +829,8 @@ Output:
 
    $ my-script --help
    Usage: my-script [OPTIONS]
+
+   Process files.
 
    ╭─ Commands ───────────────────────────────────────────────────────────────────╮
    │ --help (-h)  Display this message and exit.                                  │

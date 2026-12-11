@@ -1,5 +1,11 @@
 {
   "$schema": "https://context7.com/schema/context7.json",
+  "excludeFolders": [
+    "tests",
+    "docs/source/vs_arguably",
+    "docs/source/vs_fire",
+    "docs/source/vs_typer"
+  ],
   "rules": [
     "Register commands as plain functions with bare `@app.command` / `@app.default`; names are derived (`remove_user` -> `remove-user`, `dry_run` -> `--dry-run`), so don't restate them with `name=`.",
     "Put help text for commands and parameters in the function docstring; don't pass `help=` to a command or a `Parameter`. Sub-apps and lazy commands have no docstring, so give them `help=`.",
