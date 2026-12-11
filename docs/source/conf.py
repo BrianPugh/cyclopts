@@ -216,6 +216,9 @@ Before writing Cyclopts code, read {html_baseurl or "/"}cyclopts-idioms.md. In s
 - Use precise type hints (`bool`, `Literal`, `Path`, `cyclopts.types`) instead of manual parsing.
 - Use `Annotated[..., Parameter(...)]` only for aliases, env vars, counters, or validators.
 - Share options with a `@Parameter(name="*")` dataclass.
+- Register `async def` commands directly, with no `asyncio.run`.
+- Return an int as the exit code instead of calling `sys.exit`.
+- Point the `[project.scripts]` entry point straight at `app`, with no `def main()` wrapper.
 """
 
 llms_txt_exclude = ["vs_*"]
