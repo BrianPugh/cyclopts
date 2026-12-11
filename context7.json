@@ -1,0 +1,22 @@
+{
+  "$schema": "https://context7.com/schema/context7.json",
+  "excludeFolders": [
+    "tests",
+    "docs/source/vs_arguably",
+    "docs/source/vs_fire",
+    "docs/source/vs_typer"
+  ],
+  "rules": [
+    "Register commands as plain functions with bare `@app.command` / `@app.default`; names are derived (`remove_user` -> `remove-user`, `dry_run` -> `--dry-run`), so don't restate them with `name=`.",
+    "Put help text for commands and parameters in the function docstring; don't pass `help=` to a command or a `Parameter`. Sub-apps and lazy commands have no docstring, so give them `help=`.",
+    "Parameters after `*` are options; the rest accept a positional value or their keyword.",
+    "Use precise type hints (`bool`, `Literal`, `Enum`, `Path`, `cyclopts.types`) instead of parsing or validating a `str` inside the command. `bool` gets an automatic `--no-` flag.",
+    "Use `Annotated[..., Parameter(...)]` only for what a hint can't express: aliases, env vars, counters (`count=True`), validators. Keep every other parameter bare.",
+    "Share options across commands with a `@Parameter(name=\"*\")` dataclass parameter; use a meta app only for setup that must run before every command.",
+    "Register `async def` commands directly, with no `asyncio.run`.",
+    "Return an int as the exit code instead of calling `sys.exit`; `--version` is automatic.",
+    "Point the `[project.scripts]` entry point straight at `app` (`my_pkg.cli:app`), with no `def main()` wrapper.",
+    "Cyclopts `Enum` choices match member names (`JSON_LINES` is typed `json-lines`), unlike Typer; use `Literal` for plain string choices.",
+    "Test a CLI by calling `app([...tokens], result_action=\"return_value\")`."
+  ]
+}

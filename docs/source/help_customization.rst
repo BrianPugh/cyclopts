@@ -609,11 +609,21 @@ using :class:`~cyclopts.help.ColumnSpec`:
 
    @app.default
    def main(
-       input_path: Annotated[str, Parameter(group=custom_group, help="Input file path")],
-       output_path: Annotated[str, Parameter(group=custom_group, help="Output file path")],
-       count: Annotated[int, Parameter(group=custom_group, help="Number of iterations")] = 1,
+       input_path: Annotated[str, Parameter(group=custom_group)],
+       output_path: Annotated[str, Parameter(group=custom_group)],
+       count: Annotated[int, Parameter(group=custom_group)] = 1,
    ):
-       """Demo custom column layout."""
+       """Demo custom column layout.
+
+       Parameters
+       ----------
+       input_path: str
+           Input file path
+       output_path: str
+           Output file path
+       count: int
+           Number of iterations
+       """
        print(f"Processing {input_path} -> {output_path} ({count} times)")
 
    if __name__ == "__main__":
@@ -793,14 +803,21 @@ A custom column can instead render the metavar next to *every* option, positiona
    @app.default
    def main(
        *,
-       config: Annotated[
-           Path | None,
-           Parameter(name=["--config", "-c"], metavar="FILE", group=options, help="Configuration file."),
-       ] = None,
-       output_directory: Annotated[Path, Parameter(group=options, help="Where to write results.")] = Path(),
-       verbose: Annotated[bool, Parameter(name=["--verbose", "-v"], group=options, help="Increase output.")] = False,
+       config: Annotated[Path | None, Parameter(alias="-c", metavar="FILE", group=options)] = None,
+       output_directory: Annotated[Path, Parameter(group=options)] = Path(),
+       verbose: Annotated[bool, Parameter(alias="-v", group=options)] = False,
    ):
-       pass
+       """Process files.
+
+       Parameters
+       ----------
+       config
+           Configuration file.
+       output_directory
+           Where to write results.
+       verbose
+           Increase output.
+       """
 
 
    if __name__ == "__main__":
@@ -812,6 +829,8 @@ Output:
 
    $ my-script --help
    Usage: my-script [OPTIONS]
+
+   Process files.
 
    ╭─ Commands ───────────────────────────────────────────────────────────────────╮
    │ --help (-h)  Display this message and exit.                                  │
