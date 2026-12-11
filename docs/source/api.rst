@@ -1466,7 +1466,7 @@ API
 
       .. code-block:: python
 
-         def hex_formatter(value: int) -> str
+         def hex_formatter(value: int) -> str:
             """Will result in something like "[default: 0xFF]" instead of "[default: 255]"."""
             return f"0x{value:X}"
 
