@@ -186,7 +186,23 @@ def test_coerce_int_decimal_keeps_precision(value, expected):
     assert expected == convert(int, [value])
 
 
-@pytest.mark.parametrize("value", ["1.0.0", "a.b", "inf.", "nan.", "1.0e999999999999"])
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("1e3", 1000),
+        ("1E6", 1000000),
+        ("-2e2", -200),
+        ("+5e0", 5),
+        ("15e-1", 2),
+        ("12345678901234567890e0", 12345678901234567890),
+    ],
+)
+def test_coerce_int_scientific_notation(value, expected):
+    """An exponent without a decimal point is read like one with it ("1e3" like "1.0e3")."""
+    assert expected == convert(int, [value])
+
+
+@pytest.mark.parametrize("value", ["1.0.0", "a.b", "inf.", "nan.", "1.0e999999999999", "1e999999999999", "e", "1e"])
 def test_coerce_int_invalid_decimal(value):
     with pytest.raises(CoercionError):
         convert(int, [value])
