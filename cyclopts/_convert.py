@@ -145,6 +145,19 @@ def _int(type_: type[int], s: str) -> int:
     return type_(value)
 
 
+def _has_fraction(token: Union["Token", Sequence["Token"]]) -> bool:
+    """Whether ``token`` is a single decimal string with a non-zero fractional part, like ``"1.5"``."""
+    if isinstance(token, Sequence):
+        if len(token) != 1:
+            return False
+        token = token[0]
+    try:
+        value = Decimal(token.value)
+    except (ArithmeticError, ValueError):
+        return False
+    return value.is_finite() and value != value.to_integral_value()
+
+
 def _bytes(type_: type[bytes], s: str) -> bytes:
     return type_(s.encode("utf8"))
 
@@ -782,6 +795,9 @@ def _convert(
     elif is_union(origin_type):
         value_member = _sole_value_member(inner_types)
         value_member_error = None
+        if _has_fraction(token):
+            # ``int`` would silently round the fraction; give the other members a chance to take it exactly first.
+            inner_types = sorted(inner_types, key=lambda t: resolve(t, optional=False) is int)
         for t in inner_types:
             try:
                 # When token is a sequence (e.g., list of Token objects), we may need
