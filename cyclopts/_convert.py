@@ -477,8 +477,9 @@ def _validate_json_extra_keys(
     if extra_keys:
         extra_key = sorted(extra_keys)[0]  # Report first extra key alphabetically for determinism
         valid_fields = ", ".join(sorted(field_infos.keys()))
+        suffix = f" Valid fields: {valid_fields}" if valid_fields else ""
         raise CoercionError(
-            msg=f'Unknown field "{extra_key}" in JSON for {get_hint_name(type_)}. Valid fields: {valid_fields}',
+            msg=f'Unknown field "{extra_key}" in JSON for {get_hint_name(type_)}.{suffix}',
             target_type=type_,
             token=token,
         )
@@ -917,7 +918,7 @@ def _convert(
         # Hope that if there is no field_info, that it takes `*args` and would be happy with a single ``str`` input.
         # This is common for many types, such as libraries that try to mimic pathlib.Path interface.
         # TODO: This doesn't respect the type-annotation of ``*args``.
-        if is_builtin(type_) or not field_infos:
+        if is_builtin(type_) or (not field_infos and not is_structured_type(type_)):
             assert isinstance(token, Token)
             try:
                 if token.implicit_value is not UNSET:
@@ -961,7 +962,15 @@ def _convert(
                     msg = _create_json_decode_error_message(token, type_, e)
                     raise CoercionError(msg=msg, token=token, target_type=type_) from e
                 assert isinstance(data, dict)
-                out = _convert_json_dict(type_, token, name_transform, name)
+                if not field_infos:
+                    # A structured type with no init fields (e.g. all fields ``init=False``) has no child
+                    # arguments for ``_convert_json_dict`` to expand into; validate and instantiate directly.
+                    _validate_json_extra_keys(data, type_, token)
+                    out = instantiate_from_dict(type_, data)
+                else:
+                    out = _convert_json_dict(type_, token, name_transform, name)
+            elif not field_infos:
+                raise CoercionError(token=token if isinstance(token, Token) else None, target_type=type_)
             else:
                 # Standard positional argument parsing
                 if not isinstance(token, Sequence):
