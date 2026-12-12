@@ -134,7 +134,7 @@ def _int(type_: type[int], s: str) -> int:
         value = int(s, 8)
     elif unsigned.startswith("0b"):
         value = int(s, 2)
-    elif "." in s:
+    elif "." in s or "e" in s:
         # Decimal keeps large values exact. The float check keeps the accepted range bounded: an unbounded
         # exponent like "1.0e999999999999" would otherwise build an enormous int.
         if math.isinf(float(s)):
