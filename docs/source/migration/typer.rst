@@ -76,10 +76,12 @@ The left column is the Typer habit; the right column is the idiomatic Cyclopts r
      - ``Parameter(validator=validators.Path(exists=True, dir_okay=False))``
 
    * - ``Option(callback=check)``
-     - ``Parameter(validator=check)`` for validation; ``Parameter(converter=parse)`` for parsing. See :ref:`Parameter Validators`.
+     - ``Parameter(validator=check)``, where ``check(type_, value)`` raises on a bad value; its return value is ignored.
+       Move any transformation the callback did into a converter. See :ref:`Parameter Validators`.
 
    * - ``Option(parser=parse)``
-     - ``Parameter(converter=parse)``
+     - ``Parameter(converter=lambda type_, tokens: parse(tokens[0].value))``.
+       A converter receives the type hint and a list of :class:`.Token`, not a single string.
 
    * - ``Option(count=True)``
      - ``Parameter(count=True)``
@@ -87,7 +89,7 @@ The left column is the Typer habit; the right column is the idiomatic Cyclopts r
    * - ``Option("--flag/--no-flag")``
      - Nothing; ``--no-flag`` is generated for every :class:`bool`. Customize with :attr:`~.Parameter.negative`.
 
-   * - ``Option(is_flag=False)`` / ``Argument(...)`` to control positional vs keyword
+   * - ``Argument(...)`` vs ``Option(...)`` to control positional vs keyword
      - The function signature decides: parameters before ``/`` are positional-only, after ``*`` are keyword-only, otherwise both.
        See :ref:`Typer Argument vs Option`.
 

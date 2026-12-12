@@ -9,7 +9,7 @@
   "rules": [
     "Register commands as plain functions with bare `@app.command` / `@app.default`; names are derived (`remove_user` -> `remove-user`, `dry_run` -> `--dry-run`), so don't restate them with `name=`.",
     "Put help text for commands and parameters in the function docstring; don't pass `help=` to a command or a `Parameter`. Sub-apps and lazy commands have no docstring, so give them `help=`.",
-    "Parameters after `*` are options; the rest accept a positional value or their keyword.",
+    "Parameters after `*` are options and those before `/` are positional-only; the rest accept a positional value or their keyword.",
     "Use precise type hints (`bool`, `Literal`, `Enum`, `Path`, `cyclopts.types`) instead of parsing or validating a `str` inside the command. `bool` gets an automatic `--no-` flag.",
     "Use `Annotated[..., Parameter(...)]` only for what a hint can't express: aliases, env vars, counters (`count=True`), validators. Keep every other parameter bare.",
     "Share options across commands with a `@Parameter(name=\"*\")` dataclass parameter; use a meta app only for setup that must run before every command.",

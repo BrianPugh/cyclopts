@@ -212,7 +212,7 @@ while docstrings generate self-documenting help.
 Before writing Cyclopts code, read {html_baseurl or "/"}cyclopts-idioms.md. In short:
 - Commands are plain functions registered with bare `@app.command` / `@app.default`.
 - Help text for commands and parameters goes in the docstring, with no `help=`.
-- Parameters after `*` are options; the rest are positional-or-keyword.
+- Parameters after `*` are options and those before `/` are positional-only; the rest accept both.
 - Use precise type hints (`bool`, `Literal`, `Path`, `cyclopts.types`) instead of manual parsing.
 - Use `Annotated[..., Parameter(...)]` only for aliases, env vars, counters, or validators.
 - Share options with a `@Parameter(name="*")` dataclass.
