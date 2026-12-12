@@ -663,6 +663,8 @@ Union
 *****
 
 The unioned types will be iterated **left-to-right** until a successful coercion is performed.
+The one exception is ``int``: a value with a fractional part (e.g. ``1.5``) is offered to the other members first, so ``int | float`` yields ``1.5`` rather than a rounded ``2``.
+If no other member accepts it, ``int`` still rounds the value.
 
 .. code-block:: python
 

@@ -176,6 +176,29 @@ def test_coerce_int_rounds_a_decimal(value, expected):
 
 
 @pytest.mark.parametrize(
+    ("hint", "value", "expected"),
+    [
+        (int | float, "1.5", 1.5),
+        (int | float, "0.5", 0.5),
+        (float | int, "1.5", 1.5),
+        (int | str, "3.10", "3.10"),
+        (Annotated[int, Parameter(name="x")] | float, "1.5", 1.5),
+        (Literal["auto"] | int | float, "1.5", 1.5),
+        (int | float, "2", 2),
+        (int | float, "2.0", 2),
+        (int | str, "3", 3),
+        # Bare ``int`` and ``int | None`` have no other member that could take the value; they round.
+        (int, "1.5", 2),
+        (int | None, "1.5", 2),
+    ],
+)
+def test_coerce_union_int_does_not_round_a_fraction(hint, value, expected):
+    result = convert(hint, [value])
+    assert expected == result
+    assert type(expected) is type(result)
+
+
+@pytest.mark.parametrize(
     ("value", "expected"),
     [
         ("12345678901234567890.0", 12345678901234567890),
