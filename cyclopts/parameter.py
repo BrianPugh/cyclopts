@@ -497,6 +497,9 @@ class Parameter:
                 negative_prefixes = self.negative_bool
             elif is_nonetype(type_) or type_ is None:
                 negative_prefixes = self.negative_none
+            elif origin is tuple and get_args(type_) and ... not in get_args(type_):
+                # A fixed-length tuple (e.g. ``tuple[int, str]``) can never be empty.
+                negative_prefixes = ()
             else:
                 negative_prefixes = self.negative_iterable
             name_prefix = ".".join(name_components[:-1])

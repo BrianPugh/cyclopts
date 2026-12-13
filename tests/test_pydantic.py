@@ -549,8 +549,6 @@ def test_pydantic_annotated_field_discriminator(app, assert_parse_args, console)
         │   --dataset.path                                                   │
         │ DATASET.RESOLUTION                                                 │
         │   --dataset.resolution                                             │
-        │   --dataset                                                        │
-        │   .empty-resolution                                                │
         │ DATASET.FPS --dataset.fps                                          │
         ╰────────────────────────────────────────────────────────────────────╯
         """
