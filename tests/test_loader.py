@@ -347,6 +347,28 @@ app = App()
         load_app_from_script(script)
 
 
+def test_script_imports_sibling_module(tmp_path, monkeypatch):
+    """A script can import modules next to it, as it can under ``python script.py``."""
+    monkeypatch.setattr(sys, "path", list(sys.path))
+    monkeypatch.chdir(tmp_path.parent)
+    (tmp_path / "sibling_helper.py").write_text('GREETING = "hello"\n')
+    script = tmp_path / "uses_sibling.py"
+    script.write_text(
+        """\
+from cyclopts import App
+from sibling_helper import GREETING
+
+app = App(name=GREETING)
+"""
+    )
+    try:
+        app, name = load_app_from_script(script)
+    finally:
+        sys.modules.pop("sibling_helper", None)
+    assert name == "app"
+    assert app.name == ("hello",)
+
+
 def test_unicode_in_path(tmp_path):
     """Test loading script from path with Unicode characters."""
     subdir = tmp_path / "ディレクトリ"
