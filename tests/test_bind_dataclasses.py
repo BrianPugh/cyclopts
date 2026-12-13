@@ -1,5 +1,5 @@
 import sys
-from dataclasses import dataclass, field
+from dataclasses import InitVar, dataclass, field
 from textwrap import dedent
 from typing import Annotated
 
@@ -9,7 +9,9 @@ import cyclopts
 from cyclopts import Parameter
 from cyclopts.exceptions import (
     ArgumentOrderError,
+    CoercionError,
     MissingArgumentError,
+    UnknownOptionError,
     UnusedCliTokensError,
 )
 
@@ -875,3 +877,349 @@ def test_bind_dataclass_accepts_keys_default_factory(app, assert_parse_args):
 
     assert_parse_args(cmd, "cmd")
     assert_parse_args(cmd, "cmd --config.numbers=5", Config(numbers=[5]))
+
+
+def test_bind_dataclass_init_false(app, assert_parse_args, console):
+    """Fields with ``init=False`` must not be exposed on the CLI or invoke their factory at introspection."""
+    factory_calls = 0
+
+    def make_cache() -> list[int]:
+        nonlocal factory_calls
+        factory_calls += 1
+        return []
+
+    @dataclass
+    class Config:
+        host: str
+        port: int = 8080
+        url: str = field(init=False)
+        tag: str = field(init=False, default="v1")
+        cache: list[int] = field(init=False, default_factory=make_cache)
+
+        def __post_init__(self):
+            self.url = f"http://{self.host}:{self.port}"
+
+    @app.default
+    def main(cfg: Config):
+        return cfg
+
+    with console.capture() as capture:
+        app("--help", console=console)
+    help_text = capture.get()
+    assert "--cfg.url" not in help_text
+    assert "--cfg.tag" not in help_text
+    assert "--cfg.cache" not in help_text
+    assert factory_calls == 0
+
+    expected = Config(host="localhost", port=8080)
+    assert_parse_args(main, "--cfg.host localhost", cfg=expected)
+    assert_parse_args(main, "localhost", cfg=expected)
+
+    with pytest.raises(UnknownOptionError):
+        app("--cfg.host localhost --cfg.url http://override", exit_on_error=False)
+    with pytest.raises(UnknownOptionError):
+        app("--cfg.host localhost --cfg.tag v2", exit_on_error=False)
+
+    @dataclass
+    class WithCustomNew:
+        host: str
+        cache: int = field(init=False, default=1)
+
+        def __new__(cls, *args, **kwargs):
+            return super().__new__(cls)
+
+    new_app = cyclopts.App(result_action="return_value")
+
+    @new_app.default
+    def new_main(cfg: WithCustomNew):
+        return cfg
+
+    assert new_app("--cfg.host localhost", exit_on_error=False) == WithCustomNew(host="localhost")
+    with pytest.raises(UnknownOptionError):
+        new_app("--cfg.host localhost --cfg.cache 2", exit_on_error=False)
+
+
+def test_bind_dataclass_init_false_collections_and_config(app, assert_parse_args):
+    """``init=False`` fields must not count toward ``token_count`` or be required/accepted by config sources."""
+
+    @dataclass
+    class Pair:
+        a: int
+        b: int
+        total: int = field(init=False)
+
+        def __post_init__(self):
+            self.total = self.a + self.b
+
+    @app.command
+    def items_cmd(items: list[Pair]):
+        return items
+
+    @app.command
+    def pair_cmd(pair: Annotated[Pair, Parameter(accepts_keys=False)]):
+        return pair
+
+    assert_parse_args(items_cmd, "items-cmd --items 1 2 --items 3 4", items=[Pair(1, 2), Pair(3, 4)])
+    assert_parse_args(items_cmd, 'items-cmd --items \'{"a": 1, "b": 2}\'', items=[Pair(1, 2)])
+    assert_parse_args(pair_cmd, "pair-cmd --pair 1 2", pair=Pair(1, 2))
+
+    def cfg_cmd(pair: Pair):
+        return pair
+
+    cfg_app = cyclopts.App(config=cyclopts.config.Dict({"pair": {"a": 1, "b": 2}}), result_action="return_value")
+    cfg_app.default(cfg_cmd)
+    assert cfg_app([], exit_on_error=False) == Pair(1, 2)
+
+    bad_cfg_app = cyclopts.App(
+        config=cyclopts.config.Dict({"pair": {"a": 1, "b": 2, "total": 9}}),
+        result_action="return_value",
+    )
+    bad_cfg_app.default(cfg_cmd)
+    with pytest.raises(UnknownOptionError):
+        bad_cfg_app([], exit_on_error=False)
+
+
+def test_bind_pydantic_dataclass_init_false(app, console):
+    """Pydantic dataclasses route through ``_dataclass_field_infos`` and must also skip ``init=False`` fields."""
+    pydantic = pytest.importorskip("pydantic")
+
+    @pydantic.dataclasses.dataclass
+    class Config:
+        a: int
+        b: int = field(init=False)
+
+        def __post_init__(self):
+            self.b = self.a * 10
+
+    @app.default
+    def main(cfg: Config):
+        return cfg
+
+    with console.capture() as capture:
+        app("--help", console=console)
+    assert "--cfg.b" not in capture.get()
+
+    result = app("--cfg.a 5", exit_on_error=False)
+    assert result == Config(a=5)
+    assert result.b == 50
+
+    with pytest.raises(UnknownOptionError):
+        app("--cfg.a 5 --cfg.b 99", exit_on_error=False)
+
+    @pydantic.dataclasses.dataclass
+    class State:
+        cache: int = field(init=False, default=7)
+
+    state_app = cyclopts.App(result_action="return_value")
+
+    @state_app.default
+    def state_main(cfg: State):
+        return cfg
+
+    assert state_app("--cfg={}", exit_on_error=False) == State()
+    with pytest.raises(CoercionError):
+        state_app("--cfg='{\"cache\": 9}'", exit_on_error=False)
+
+
+def test_bind_dataclass_all_init_false_empty_object(app, assert_parse_args):
+    """A dataclass whose fields are all ``init=False`` remains a structured type for ``{}`` and union/config binding."""
+
+    @dataclass
+    class State:
+        cache: int = field(init=False, default=7)
+
+    @dataclass
+    class DefaultedInitVarState:
+        seed: InitVar[str] = "def"
+        cache: int = field(init=False, default=7)
+
+        def __post_init__(self, seed: str):
+            self.seen = seed
+
+    @dataclass
+    class CustomInitOtherArg:
+        cache: int = field(init=False, default=7)
+
+        def __init__(self, x: str):
+            self.x = x
+
+        def __eq__(self, other: object) -> bool:
+            return isinstance(other, CustomInitOtherArg) and self.x == other.x
+
+    @dataclass
+    class CustomInitWithDefault:
+        cache: int = field(init=False, default=7)
+
+        def __init__(self, x: str = "def"):
+            self.x = x
+
+        def __eq__(self, other: object) -> bool:
+            return isinstance(other, CustomInitWithDefault) and self.x == other.x
+
+    @app.command
+    def single(cfg: State):
+        return cfg
+
+    @app.command
+    def defaulted_initvar(cfg: DefaultedInitVarState):
+        return cfg
+
+    @app.command
+    def custom_other_arg(cfg: CustomInitOtherArg):
+        return cfg
+
+    @app.command
+    def custom_with_default(cfg: CustomInitWithDefault):
+        return cfg
+
+    @app.command
+    def union_str(cfg: State | str):
+        return cfg
+
+    @app.command
+    def union_dict(cfg: State | dict[str, int]):
+        return cfg
+
+    assert_parse_args(single, "single --cfg={}", cfg=State())
+    initvar_res = app("defaulted-initvar --cfg={}", exit_on_error=False)
+    assert initvar_res == DefaultedInitVarState()
+    assert initvar_res.seen == "def"
+    with pytest.raises(CoercionError):
+        app("defaulted-initvar --cfg='{\"cache\": 1}'", exit_on_error=False)
+    cfg_initvar = cyclopts.App(config=cyclopts.config.Dict({"cfg": {}}), result_action="return_value")
+    cfg_initvar.default(defaulted_initvar)
+    cfg_initvar_res = cfg_initvar([], exit_on_error=False)
+    assert cfg_initvar_res == DefaultedInitVarState()
+    assert cfg_initvar_res.seen == "def"
+    assert_parse_args(custom_other_arg, "custom-other-arg --cfg=hello", cfg=CustomInitOtherArg("hello"))
+    assert_parse_args(custom_with_default, "custom-with-default --cfg=hello", cfg=CustomInitWithDefault("hello"))
+    with pytest.raises(CoercionError):
+        app("single --cfg='{\"cache\": 9}'", exit_on_error=False)
+    with pytest.raises(CoercionError) as exc_info:
+        app("single --cfg=bogus", exit_on_error=False)
+    assert exc_info.value.target_type is State
+
+    assert_parse_args(union_str, "union-str --cfg={}", cfg=State())
+    assert_parse_args(union_dict, "union-dict --cfg={}", cfg=State())
+    assert_parse_args(union_dict, "union-dict --cfg.a=1", cfg={"a": 1})
+    assert_parse_args(union_dict, "union-dict --cfg='{\"a\": 1}'", cfg={"a": 1})
+
+    cfg_single = cyclopts.App(config=cyclopts.config.Dict({"cfg": {}}), result_action="return_value")
+    cfg_single.default(single)
+    assert cfg_single([], exit_on_error=False) == State()
+
+    cfg_list = cyclopts.App(config=cyclopts.config.Dict({"items": [{}]}), result_action="return_value")
+
+    @cfg_list.default
+    def list_cmd(items: list[State]):
+        return items
+
+    assert cfg_list([], exit_on_error=False) == [State()]
+
+    for target in (union_str, union_dict):
+        cfg_union = cyclopts.App(config=cyclopts.config.Dict({"cfg": {}}), result_action="return_value")
+        cfg_union.default(target)
+        assert cfg_union([], exit_on_error=False) == State()
+
+
+def test_bind_dataclass_fieldless_and_custom_init_unchanged(app, assert_parse_args):
+    """Fieldless dataclasses and ``@dataclass(init=False)`` with custom ``__init__`` preserve existing behavior."""
+
+    @dataclass
+    class Empty:
+        pass
+
+    @dataclass(init=False)
+    class CustomInit:
+        def __init__(self, value: str):
+            self.value = value
+
+        def __eq__(self, other: object) -> bool:
+            return isinstance(other, CustomInit) and self.value == other.value
+
+    @dataclass(init=False)
+    class CustomInitWithField:
+        value: str = field(init=False)
+
+        def __init__(self, value: str):
+            self.value = value
+
+        def __eq__(self, other: object) -> bool:
+            return isinstance(other, CustomInitWithField) and self.value == other.value
+
+    @dataclass
+    class PlainCustomInit:
+        value: str = field(init=False)
+
+        def __init__(self, value: str):
+            self.value = value
+
+        def __eq__(self, other: object) -> bool:
+            return isinstance(other, PlainCustomInit) and self.value == other.value
+
+    class InheritedCustomInit(PlainCustomInit):
+        pass
+
+    @dataclass(init=False)
+    class InheritedInitFalseCustom(PlainCustomInit):
+        pass
+
+    @dataclass
+    class CustomInitKwargs:
+        value: str = field(init=False)
+
+        def __init__(self, **kwargs: str):
+            self.value = kwargs["value"]
+
+        def __eq__(self, other: object) -> bool:
+            return isinstance(other, CustomInitKwargs) and self.value == other.value
+
+    @app.command
+    def empty_list(cfg: Empty | list[int]):
+        return cfg
+
+    @app.command
+    def custom_cmd(cfg: CustomInit):
+        return cfg
+
+    @app.command
+    def custom_field_cmd(cfg: CustomInitWithField):
+        return cfg
+
+    @app.command
+    def plain_custom_cmd(cfg: PlainCustomInit):
+        return cfg
+
+    @app.command
+    def inherited_custom_cmd(cfg: InheritedCustomInit):
+        return cfg
+
+    @app.command
+    def inherited_init_false_cmd(cfg: InheritedInitFalseCustom):
+        return cfg
+
+    @app.command
+    def custom_kwargs_cmd(cfg: CustomInitKwargs):
+        return cfg
+
+    assert_parse_args(empty_list, "empty-list --cfg=[1,2]", cfg=[1, 2])
+    assert_parse_args(custom_cmd, "custom-cmd --cfg=abc", cfg=CustomInit("abc"))
+    for cmd_fn, cmd_name, cls in (
+        (custom_field_cmd, "custom-field-cmd", CustomInitWithField),
+        (plain_custom_cmd, "plain-custom-cmd", PlainCustomInit),
+        (inherited_custom_cmd, "inherited-custom-cmd", InheritedCustomInit),
+        (inherited_init_false_cmd, "inherited-init-false-cmd", InheritedInitFalseCustom),
+        (custom_kwargs_cmd, "custom-kwargs-cmd", CustomInitKwargs),
+    ):
+        assert_parse_args(cmd_fn, f"{cmd_name} --cfg=abc", cfg=cls(value="abc"))
+        assert_parse_args(cmd_fn, f'{cmd_name} --cfg=\'{{"value": "abc"}}\'', cfg=cls(value="abc"))
+        assert_parse_args(cmd_fn, f"{cmd_name} --cfg.value=abc", cfg=cls(value="abc"))
+
+    cfg_app = cyclopts.App(config=cyclopts.config.Dict({"cfg": [1, 2]}), result_action="return_value")
+
+    @cfg_app.default
+    def empty_int(cfg: Empty | int):
+        return cfg
+
+    with pytest.raises(CoercionError):
+        cfg_app([], exit_on_error=False)

@@ -56,6 +56,7 @@ from cyclopts.field_info import (
     _pydantic_field_infos,
     _typed_dict_field_infos,
     get_field_infos,
+    is_structured_type,
     signature_parameters,
 )
 from cyclopts.parameter import ITERATIVE_BOOL_IMPLICIT_VALUE, Parameter
@@ -320,7 +321,9 @@ class Argument:
         if self._accepts_keywords and len(hints) > 1:
             # e.g. ``Foo | Bar`` or ``Foo | bool``; see ``_union_branches``.
             self._keyless_members = tuple(keyless_members)
-            branches = [(member, fis) for member in hints if (fis := get_field_infos(member))]
+            branches = [
+                (member, fis) for member in hints if (fis := get_field_infos(member)) or is_structured_type(member)
+            ]
             if branches:
                 self._union_branches = branches
                 self._mapping_member = next(iter(mapping_members), None)
@@ -798,7 +801,7 @@ class Argument:
         """Expand keyless JSON-object tokens into the fields they set; return whether one was an empty ``{}``."""
         from cyclopts.argument._collection import ArgumentCollection, _decodes_json_object, update_argument_collection
 
-        if not self.children:
+        if not self.children and not self._union_branches:
             return False
         json_tokens, other_tokens = [], []
         for token in self.tokens:
@@ -926,10 +929,10 @@ class Argument:
             for child in self.children_recursive:
                 child._marked = True
             return None
-        elif self._lone_null and self.children:
+        elif self._lone_null and (self.children or self._union_branches):
             # A ``null`` for a non-nullable class; its fields would otherwise each report missing.
             raise CoercionError(token=self.tokens[0].evolve(value="null"), argument=self, target_type=self.hint)
-        elif not self.children:
+        elif not self.children and not self._union_branches:
             positional: list[Token] = []
             keyword = {}
 
