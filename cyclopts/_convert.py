@@ -435,9 +435,7 @@ def _convert_tuple(
             raise CoercionError(
                 msg=f"Incorrect number of arguments: expected {inner_token_count} but got {len(tokens)}."
             )
-        # A bool element consumes no token as a standalone flag, but inside a
-        # fixed-length tuple it is one positional value.
-        args_per_convert = [max(token_count(x)[0], 1) for x in inner_types]
+        args_per_convert = [_element_token_count(x) for x in inner_types]
         it = iter(tokens)
         batched = [[next(it) for _ in range(size)] for size in args_per_convert]
         batched = [elem[0] if len(elem) == 1 else elem for elem in batched]
@@ -680,6 +678,7 @@ def _convert_structured_type(
             should_break = False
         else:
             tokens_per_element, consume_all = token_count(hint)
+            tokens_per_element = max(tokens_per_element, 1)  # A bool field is one token here.
             if tokens_per_element == 1:
                 value = convert(hint, token[i])
                 i += 1
@@ -1521,6 +1520,14 @@ def takes_scalar(hint: Any) -> bool:
     return not (hint is Any or is_structured_type(hint) or (get_origin(hint) or hint) is tuple)
 
 
+def _element_token_count(type_: Any) -> int:
+    """Number of tokens one element of a composite value (a tuple item or a class field) consumes.
+
+    A bool consumes no token after its own keyword (it's a flag), but as an element of a larger value it's one token.
+    """
+    return max(token_count(type_)[0], 1)
+
+
 def token_count(
     type_: Any,
     skip_converter_params: bool = False,
@@ -1615,9 +1622,7 @@ def token_count(
         if args:
             if ... in args:
                 return sum(token_count(x)[0] for x in args if x is not ...), True
-            # A bool is a flag (zero tokens) at the parameter level, but inside a
-            # fixed-length tuple it is one positional element, so it consumes a token.
-            return sum(max(token_count(x)[0], 1) for x in args), False
+            return sum(_element_token_count(x) for x in args), False
         else:
             return 1, True
     elif (origin_type or type_) is bool:
@@ -1692,7 +1697,7 @@ def token_count(
             elif not value.required:
                 continue
             elem_count, elem_consume_all = token_count(value.hint)
-            count += elem_count
+            count += max(elem_count, 1)  # A bool field is one token here; see ``_element_token_count``.
             consume_all |= elem_consume_all
 
         # classes like ``enum.Enum`` can slip through here with a 0 count.
