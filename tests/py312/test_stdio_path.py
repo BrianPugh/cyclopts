@@ -1,7 +1,7 @@
 """Tests for StdioPath, a Path subclass that treats "-" as stdin/stdout."""
 
 import sys
-from io import BytesIO, StringIO
+from io import BytesIO
 from pathlib import Path
 from typing import Annotated
 
@@ -9,7 +9,6 @@ import pytest
 
 from cyclopts import Parameter
 from cyclopts.types import StdioPath
-
 
 # Basic StdioPath construction and properties
 
@@ -192,6 +191,19 @@ def test_stdio_path_read_text_regular_file(tmp_path):
     f.write_text("file content")
     p = StdioPath(f)
     assert p.read_text() == "file content"
+
+
+@pytest.mark.parametrize(
+    ("newline", "expected"),
+    [
+        (None, "one\ntwo\nthree\n"),
+        ("", "one\r\ntwo\rthree\n"),
+    ],
+)
+def test_stdio_path_read_text_regular_file_with_newline(tmp_path, newline, expected):
+    f = tmp_path / "lines.txt"
+    f.write_bytes(b"one\r\ntwo\rthree\n")
+    assert StdioPath(f).read_text(encoding="utf-8", newline=newline) == expected
 
 
 def test_stdio_path_read_bytes_regular_file(tmp_path):
