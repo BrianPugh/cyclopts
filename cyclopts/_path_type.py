@@ -110,8 +110,8 @@ class StdioPath(Path):
         # newline parameter added in Python 3.13
         if sys.version_info >= (3, 13):
             return super().read_text(encoding=encoding, errors=errors, newline=newline)
-        else:
-            return super().read_text(encoding=encoding, errors=errors)
+        with super().open("r", encoding=encoding, errors=errors, newline=newline) as stream:
+            return stream.read()
 
     def read_bytes(self) -> bytes:
         """Read entire contents as bytes."""
