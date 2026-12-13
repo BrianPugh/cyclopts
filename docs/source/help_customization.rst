@@ -232,6 +232,7 @@ The :class:`~cyclopts.help.TableSpec` controls the table styling within panels:
 
    from cyclopts import App
    from cyclopts.help import DefaultFormatter, TableSpec
+   from rich.box import SQUARE
 
    app = App(
        help_formatter=DefaultFormatter(
