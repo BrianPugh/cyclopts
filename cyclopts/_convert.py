@@ -435,7 +435,9 @@ def _convert_tuple(
             raise CoercionError(
                 msg=f"Incorrect number of arguments: expected {inner_token_count} but got {len(tokens)}."
             )
-        args_per_convert = [token_count(x)[0] for x in inner_types]
+        # A bool element consumes no token as a standalone flag, but inside a
+        # fixed-length tuple it is one positional value.
+        args_per_convert = [max(token_count(x)[0], 1) for x in inner_types]
         it = iter(tokens)
         batched = [[next(it) for _ in range(size)] for size in args_per_convert]
         batched = [elem[0] if len(elem) == 1 else elem for elem in batched]
@@ -1611,7 +1613,11 @@ def token_count(
     if (origin_type or type_) is tuple:
         args = get_args(type_)
         if args:
-            return sum(token_count(x)[0] for x in args if x is not ...), ... in args
+            if ... in args:
+                return sum(token_count(x)[0] for x in args if x is not ...), True
+            # A bool is a flag (zero tokens) at the parameter level, but inside a
+            # fixed-length tuple it is one positional element, so it consumes a token.
+            return sum(max(token_count(x)[0], 1) for x in args), False
         else:
             return 1, True
     elif (origin_type or type_) is bool:
