@@ -41,7 +41,7 @@ def test_generate_completion_script_creates_script():
     script = generate_completion_script(app_basic, "basic")
     assert script
     assert "# Bash completion for basic" in script
-    assert "complete -F _basic basic" in script
+    assert "complete -o filenames -F _basic basic" in script
 
 
 def test_basic_option_completion(bash_tester):
@@ -123,7 +123,7 @@ def test_completion_function_naming(bash_tester):
     tester = bash_tester(app_basic, "myapp")
 
     assert "_myapp" in tester.completion_script or "_myapp_completion" in tester.completion_script
-    assert "complete -F" in tester.completion_script
+    assert "complete -o filenames -F" in tester.completion_script
 
 
 def test_special_characters_in_choices(bash_tester):
@@ -833,8 +833,9 @@ def test_choice_with_whitespace(bash_tester):
     tester = bash_tester(app, "ws")
     assert tester.validate_script_syntax()
     completions = tester.get_completions("ws ")
-    # ``%q``-escaped so readline inserts it as one word.
-    assert "hello\\ world" in completions
+    # Raw in COMPREPLY: ``-o filenames`` makes readline quote it on insert.
+    assert "hello world" in completions
+    assert "hello\\ world" not in completions
     assert "hello" not in completions
     assert "world" not in completions
 
@@ -850,7 +851,7 @@ def test_choice_with_single_quote(bash_tester):
     tester = bash_tester(app, "sq")
     assert tester.validate_script_syntax()
     completions = tester.get_completions("sq ")
-    assert "a\\'b" in completions
+    assert "a'b" in completions
 
 
 def test_choice_with_backtick(bash_tester):
@@ -869,7 +870,7 @@ def test_choice_with_backtick(bash_tester):
     tester = bash_tester(app, "btk")
     assert tester.validate_script_syntax()
     completions = tester.get_completions("btk ")
-    assert "a\\`b" in completions
+    assert "a`b" in completions
 
 
 def test_choice_with_dollar(bash_tester):
@@ -883,7 +884,7 @@ def test_choice_with_dollar(bash_tester):
     tester = bash_tester(app, "dol")
     assert tester.validate_script_syntax()
     completions = tester.get_completions("dol ")
-    assert "\\$home" in completions
+    assert "$home" in completions
 
 
 def test_choice_value_after_option(bash_tester):
@@ -897,7 +898,7 @@ def test_choice_value_after_option(bash_tester):
     tester = bash_tester(app, "optchoice")
     assert tester.validate_script_syntax()
     completions = tester.get_completions("optchoice --env ")
-    assert {"a\\ b", "c\\'d", "e\\`f"} <= set(completions)
+    assert {"a b", "c'd", "e`f"} <= set(completions)
 
 
 # --- --opt=value form -------------------------------------------------------
@@ -1174,3 +1175,62 @@ def test_mixed_arity_union_positional_takes_one_slot(bash_tester):
 
     tester = bash_tester(app, "unionpos")
     assert sorted(tester.get_completions("unionpos foo ")) == ["blue", "red"]
+
+
+# --- Path segment completion: ``-o filenames`` registration (#1146) ---------
+#
+# Without ``-o filenames`` readline treats path candidates as ordinary
+# words and appends a space after a completed directory, so the next path
+# segment cannot be completed. With it, readline appends a slash after a
+# directory and quotes special characters itself, which is why choice and
+# completer candidates now reach COMPREPLY raw instead of %q-escaped. The
+# non-interactive harness cannot observe readline's slash-versus-space
+# choice, so these tests pin the registration line, the candidate output
+# for a nested path, and the absence of double escaping.
+
+
+def test_path_completion_registered_with_filenames_option(bash_tester):
+    """A Path parameter completes nested segments and registers -o filenames."""
+    import os
+    import tempfile
+    from pathlib import Path as _Path
+
+    tester = bash_tester(app_positional_path, "pathpos")
+    script = tester.completion_script
+    assert "complete -o filenames -F _pathpos pathpos" in script
+    assert "compgen -f" in script
+    assert tester.validate_script_syntax()
+
+    with tempfile.TemporaryDirectory() as td:
+        (_Path(td) / "subdir").mkdir()
+        (_Path(td) / "subdir" / "inner.txt").write_text("x")
+        cwd = _Path.cwd()
+        try:
+            os.chdir(td)
+            first_segment = tester.get_completions("pathpos process sub")
+            second_segment = tester.get_completions("pathpos process subdir/inn")
+        finally:
+            os.chdir(cwd)
+
+    assert "subdir" in first_segment
+    assert second_segment == ["subdir/inner.txt"]
+
+
+def test_choices_with_spaces_not_double_escaped(bash_tester):
+    """Choices reach COMPREPLY raw so readline quoting is not doubled."""
+    app = App(name="rawchoice")
+
+    @app.default
+    def m(
+        x: Literal["hello world", "a'b", "$home", "normal"] = "normal",
+        /,
+    ):
+        """Choices with spaces and special characters."""
+
+    tester = bash_tester(app, "rawchoice")
+    assert "%q" not in tester.completion_script
+    assert tester.validate_script_syntax()
+    completions = tester.get_completions("rawchoice ")
+    assert {"hello world", "a'b", "$home", "normal"} <= set(completions)
+    assert "hello\\ world" not in completions
+    assert "\\$home" not in completions

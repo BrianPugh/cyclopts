@@ -52,7 +52,7 @@ class CompletionTesterBase(ABC):
 # --- Bash --------------------------------------------------------------------
 
 
-_BASH_FUNC_RE = re.compile(r"^complete -F (\S+) ", re.MULTILINE)
+_BASH_FUNC_RE = re.compile(r"^complete -o filenames -F (\S+) ", re.MULTILINE)
 
 
 class BashCompletionTester(CompletionTesterBase):
@@ -73,7 +73,7 @@ class BashCompletionTester(CompletionTesterBase):
     def get_completions(self, partial_command: str) -> list[str]:
         match = _BASH_FUNC_RE.search(self.completion_script)
         if not match:
-            raise RuntimeError("Could not locate 'complete -F <fn>' line in generated bash script")
+            raise RuntimeError("Could not locate 'complete -o filenames -F <fn>' line in generated bash script")
         func_name = match.group(1)
 
         with tempfile.TemporaryDirectory() as tmpdir:
