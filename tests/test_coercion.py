@@ -1,4 +1,5 @@
 import inspect
+import re
 from collections.abc import Collection as AbcCollection
 from collections.abc import Container as AbcContainer
 from collections.abc import Iterable, Sequence
@@ -285,6 +286,45 @@ def test_coerce_unknown_zoneinfo_key_cli(app):
 
     with pytest.raises(SystemExit) as exc:
         app(["--tz=Not/AZone"], print_error=False)
+
+    assert exc.value.code == 2
+
+
+@pytest.mark.parametrize("hint", [re.Pattern, re.Pattern[str]])
+def test_coerce_re_pattern(hint):
+    out = convert(hint, [r"v\d+"])
+    assert out == re.compile(r"v\d+")
+
+
+def test_coerce_re_pattern_bytes():
+    assert convert(re.Pattern[bytes], ["ab+"]) == re.compile(b"ab+")
+
+
+def test_coerce_re_pattern_invalid():
+    with pytest.raises(CoercionError) as exc:
+        convert(re.Pattern, ["a("])
+
+    assert exc.value.token is not None
+    assert exc.value.token.value == "a("
+
+
+def test_coerce_re_pattern_cli(app, assert_parse_args):
+    @app.default
+    def main(pattern: re.Pattern, *, exclude: list[re.Pattern] | None = None):
+        pass
+
+    assert_parse_args(
+        main, "^a.*z$ --exclude=b+ --exclude=c?", re.compile("^a.*z$"), exclude=[re.compile("b+"), re.compile("c?")]
+    )
+
+
+def test_coerce_re_pattern_invalid_cli(app):
+    @app.default
+    def main(pattern: re.Pattern):
+        pytest.fail("An invalid regex must not reach the command.")
+
+    with pytest.raises(SystemExit) as exc:
+        app(["a("], print_error=False)
 
     assert exc.value.code == 2
 

@@ -1057,6 +1057,13 @@ A step of ``0`` is rejected, since every use of such a slice raises :class:`Valu
 
 To reject empty slices, use the :class:`~cyclopts.validators.Slice` validator or the :obj:`~cyclopts.types.NonEmptySlice` convenience type.
 
+**********
+re.Pattern
+**********
+Cyclopts compiles the supplied value with :func:`re.compile` into a :class:`re.Pattern`.
+An invalid regular expression (e.g. ``a(``) is reported as a coercion error.
+``re.Pattern[bytes]`` compiles the UTF-8 encoded value.
+
 ***********************
 Subclasses of the Above
 ***********************
