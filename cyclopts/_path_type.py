@@ -73,40 +73,33 @@ class StdioPath(Path):
 
         For stdio paths, returns a wrapper around the appropriate stream
         (stdin for reading, stdout for writing) that doesn't close on context exit.
+        For redirected text-only streams, omit encoding, errors, and newline.
         For regular paths, behaves like the standard Path.open().
         """
-        if self.is_stdio:
-            is_binary = "b" in mode
-            is_write = "w" in mode or "a" in mode
-            # Always get the buffer stream
-            buffer_stream = sys.stdout.buffer if is_write else sys.stdin.buffer
-            if is_binary:
-                stream = _NonClosingIOWrapper(buffer_stream)
-            else:
-                # For text mode, wrap the binary stream with TextIOWrapper
-                text_stream = io.TextIOWrapper(
-                    buffer_stream,
-                    encoding=encoding or "utf-8",
-                    errors=errors or "strict",
-                    newline=newline,
-                )
-                stream = _NonClosingIOWrapper(text_stream, detach_on_exit=True)
-            return stream
-        return super().open(mode, buffering, encoding, errors, newline)
+        if not self.is_stdio:
+            return super().open(mode, buffering, encoding, errors, newline)
+
+        stdio = sys.stdout if "w" in mode or "a" in mode else sys.stdin
+        if "b" in mode:
+            return _NonClosingIOWrapper(stdio.buffer)
+        if not hasattr(stdio, "buffer"):
+            if encoding is not None or errors is not None or newline is not None:
+                raise ValueError("Encoding, errors, and newline cannot be set on a text-only standard stream.")
+            return _NonClosingIOWrapper(stdio)
+
+        text_stream = io.TextIOWrapper(
+            stdio.buffer,
+            encoding=encoding or "utf-8",
+            errors=errors or "strict",
+            newline=newline,
+        )
+        return _NonClosingIOWrapper(text_stream, detach_on_exit=True)
 
     def read_text(self, encoding: str | None = None, errors: str | None = None, newline: str | None = None) -> str:
         """Read entire contents as text."""
         if self.is_stdio:
-            wrapper = io.TextIOWrapper(
-                sys.stdin.buffer,
-                encoding=encoding or "utf-8",
-                errors=errors or "strict",
-                newline=newline,
-            )
-            try:
-                return wrapper.read()
-            finally:
-                wrapper.detach()  # Detach without closing stdin.buffer
+            with self.open("r", encoding=encoding, errors=errors, newline=newline) as stream:
+                return stream.read()
         # newline parameter added in Python 3.13
         if sys.version_info >= (3, 13):
             return super().read_text(encoding=encoding, errors=errors, newline=newline)
@@ -128,18 +121,8 @@ class StdioPath(Path):
     ) -> int:
         """Write text data."""
         if self.is_stdio:
-            wrapper = io.TextIOWrapper(
-                sys.stdout.buffer,
-                encoding=encoding or "utf-8",
-                errors=errors or "strict",
-                newline=newline,
-            )
-            try:
-                characters_written = wrapper.write(data)
-                wrapper.flush()
-                return characters_written
-            finally:
-                wrapper.detach()  # Detach without closing stdout.buffer
+            with self.open("w", encoding=encoding, errors=errors, newline=newline) as stream:
+                return stream.write(data)
         return super().write_text(data, encoding=encoding, errors=errors, newline=newline)
 
     def write_bytes(self, data: "Buffer") -> int:
