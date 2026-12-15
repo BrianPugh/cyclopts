@@ -360,6 +360,15 @@ def _zoneinfo(type_: Any, s: str):
         raise ValueError(str(e)) from e
 
 
+def _pattern(type_: Any, s: str) -> re.Pattern:
+    """Compile a regular expression; ``re.Pattern[bytes]`` compiles the UTF-8 encoded value."""
+    try:
+        return re.compile(s.encode("utf8") if get_args(type_) == (bytes,) else s)
+    except re.error as e:
+        # ``re.error`` doesn't subclass ``ValueError``; bad input is reported via ``ValueError``.
+        raise ValueError(str(e)) from e
+
+
 def _any(type_: Any, s: str) -> Any:
     return s if type_ is Any else type_(s)
 
@@ -384,6 +393,7 @@ _converters: dict[Any, Callable] = {
     timedelta: _timedelta,
     NoneType: _none,
     slice: _slice,
+    re.Pattern: _pattern,
     Any: _any,
     # Keyed by ``"module.qualname"`` to avoid importing the module at cyclopts import time.
     "zoneinfo.ZoneInfo": _zoneinfo,
