@@ -703,3 +703,22 @@ def test_special_chars_in_choices_complete_verbatim(fish_tester, choice):
     tester = fish_tester(app, "spc")
     assert sorted(tester.get_completions("spc --opt ")) == sorted([choice, "plain"])
     assert sorted(tester.get_completions("spc ")) == sorted([choice, "plain"])
+
+
+def test_multi_word_option_value_is_not_a_positional(fish_tester):
+    app = App(name="tupleopt")
+
+    @app.default
+    def main(
+        color: Literal["red", "blue"],
+        shape: Literal["box", "ball"] = "box",
+        *,
+        point: tuple[int, int] = (0, 0),
+        label: str = "",
+    ):
+        pass
+
+    tester = fish_tester(app, "tupleopt")
+    assert sorted(tester.get_completions("tupleopt --point 1 2 ")) == ["blue", "red"]
+    assert sorted(tester.get_completions("tupleopt --point 1 2 red ")) == ["ball", "box"]
+    assert sorted(tester.get_completions("tupleopt --label x red ")) == ["ball", "box"]

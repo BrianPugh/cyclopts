@@ -15,6 +15,7 @@ from cyclopts.completion._base import (
     escape_for_shell_pattern,
     extract_completion_data,
     get_completion_action,
+    multi_word_option_counts,
     positional_word_count,
 )
 
@@ -272,6 +273,10 @@ def _generate_command_path_detection(completion_data: dict[tuple[str, ...], Comp
         lines.append(f"  local options_with_values='{opts_str}'")
     else:
         lines.append("  local options_with_values=''")
+    # ``--name:N`` for options whose value takes N words (``tuple[int, int]``).
+    multi_word = multi_word_option_counts(completion_data)
+    counts_str = " ".join(f"{name}:{n}" for name, n in sorted(multi_word.items()))
+    lines.append(f"  local option_word_counts='{counts_str}'")
 
     lines.append("")
     lines.append("  # Build list of all valid command names (to distinguish from positionals)")
@@ -287,14 +292,15 @@ def _generate_command_path_detection(completion_data: dict[tuple[str, ...], Comp
     lines.append("  local i skip_next=0")
     lines.append("  for ((i=1; i<COMP_CWORD; i++)); do")
     lines.append('    local word="${COMP_WORDS[i]}"')
-    lines.append("    if [[ $skip_next -eq 1 ]]; then")
-    lines.append("      skip_next=0")
+    lines.append("    if [[ $skip_next -gt 0 ]]; then")
+    lines.append("      ((skip_next--))")
     lines.append("      continue")
     lines.append("    fi")
     lines.append("    if [[ $word =~ ^- ]]; then")
     lines.append("      # Check if this option takes a value")
     lines.append('      if [[ " $options_with_values " =~ " $word " ]]; then')
     lines.append("        skip_next=1")
+    lines.append('        [[ " $option_word_counts " =~ " $word:"([0-9]+)" " ]] && skip_next=${BASH_REMATCH[1]}')
     lines.append("      fi")
     lines.append("    else")
     lines.append("      # Non-option word - only add to cmd_path if it's a valid command")
@@ -311,13 +317,14 @@ def _generate_command_path_detection(completion_data: dict[tuple[str, ...], Comp
     lines.append("  local cmd_depth=0")
     lines.append("  for ((i=1; i<COMP_CWORD; i++)); do")
     lines.append('    local word="${COMP_WORDS[i]}"')
-    lines.append("    if [[ $skip_next -eq 1 ]]; then")
-    lines.append("      skip_next=0")
+    lines.append("    if [[ $skip_next -gt 0 ]]; then")
+    lines.append("      ((skip_next--))")
     lines.append("      continue")
     lines.append("    fi")
     lines.append("    if [[ $word =~ ^- ]]; then")
     lines.append('      if [[ " $options_with_values " =~ " $word " ]]; then')
     lines.append("        skip_next=1")
+    lines.append('        [[ " $option_word_counts " =~ " $word:"([0-9]+)" " ]] && skip_next=${BASH_REMATCH[1]}')
     lines.append("      fi")
     lines.append("    else")
     lines.append("      # Non-option word")

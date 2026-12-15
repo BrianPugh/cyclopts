@@ -14,6 +14,7 @@ from cyclopts.completion._base import (
     clean_choice_text,
     extract_completion_data,
     get_completion_action,
+    multi_word_option_counts,
     positional_word_count,
     strip_markup,
 )
@@ -243,6 +244,9 @@ def _generate_helper_functions(
         lines.append(f"    set -l options_with_values '{escaped_opts}'")
     else:
         lines.append("    set -l options_with_values ''")
+    # ``--name:N`` for options whose value takes N words (``tuple[int, int]``).
+    counts_str = " ".join(f"{name}:{n}" for name, n in sorted(multi_word_option_counts(completion_data).items()))
+    lines.append(f"    set -l option_word_counts '{_escape_fish_string(counts_str)}'")
 
     if all_commands:
         escaped_cmds = " ".join(_escape_fish_string(cmd) for cmd in sorted(all_commands))
@@ -256,14 +260,18 @@ def _generate_helper_functions(
             "    # Extract command words (only real subcommand names) from command line",
             "    set -e cmd[1]",
             "    for word in $cmd",
-            "        if test $skip_next -eq 1",
-            "            set skip_next 0",
+            "        if test $skip_next -gt 0",
+            "            set skip_next (math $skip_next - 1)",
             "            continue",
             "        end",
             "        if string match -qr -- '^-' $word",
             "            # Check if this option takes a value (exact match)",
             '            if string match -q -- "* $word *" " $options_with_values "',
             "                set skip_next 1",
+            "                for entry in (string split ' ' -- $option_word_counts)",
+            "                    set -l pair (string split ':' -- $entry)",
+            '                    test "$pair[1]" = "$word"; and set skip_next $pair[2]',
+            "                end",
             "            end",
             "        else",
             "            # Only add to subcommands if word is a registered command name",
@@ -323,6 +331,9 @@ def _generate_positional_index_helper(
         lines.append(f"    set -l options_with_values '{escaped_opts}'")
     else:
         lines.append("    set -l options_with_values ''")
+    # ``--name:N`` for options whose value takes N words (``tuple[int, int]``).
+    counts_str = " ".join(f"{name}:{n}" for name, n in sorted(multi_word_option_counts(completion_data).items()))
+    lines.append(f"    set -l option_word_counts '{_escape_fish_string(counts_str)}'")
 
     lines.extend(
         [
@@ -331,13 +342,17 @@ def _generate_positional_index_helper(
             "    set -l count 0",
             "    set -e cmd[1]",
             "    for word in $cmd",
-            "        if test $skip_next -eq 1",
-            "            set skip_next 0",
+            "        if test $skip_next -gt 0",
+            "            set skip_next (math $skip_next - 1)",
             "            continue",
             "        end",
             "        if string match -qr -- '^-' $word",
             '            if string match -q -- "* $word *" " $options_with_values "',
             "                set skip_next 1",
+            "                for entry in (string split ' ' -- $option_word_counts)",
+            "                    set -l pair (string split ':' -- $entry)",
+            '                    test "$pair[1]" = "$word"; and set skip_next $pair[2]',
+            "                end",
             "            end",
             "        else",
             "            if test $consumed_path -lt $path_len",

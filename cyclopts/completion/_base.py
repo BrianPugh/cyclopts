@@ -213,6 +213,24 @@ def positional_word_count(argument: Argument) -> int:
     return max(count, 1)
 
 
+def multi_word_option_counts(completion_data: dict[tuple[str, ...], CompletionData]) -> dict[str, int]:
+    """Options whose value spans several words (``--point 1 2``), by name.
+
+    Static scripts walk the command line with one option list for every
+    command, so a name whose word count differs between commands is left out
+    (those scripts then skip one word, as for any other option).
+    """
+    counts: dict[str, set[int]] = {}
+    for data in completion_data.values():
+        for argument in data.arguments:
+            if argument.is_flag():
+                continue
+            for name in argument.parameter.name or ():
+                if name.startswith("-"):
+                    counts.setdefault(name, set()).add(positional_word_count(argument))
+    return {name: min(v) for name, v in counts.items() if len(v) == 1 and min(v) > 1}
+
+
 def get_completion_action(type_hint: Any) -> CompletionAction:
     """Get completion action from type hint.
 
