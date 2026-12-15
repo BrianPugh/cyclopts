@@ -1,7 +1,8 @@
 """Tests for StdioPath, a Path subclass that treats "-" as stdin/stdout."""
 
 import sys
-from io import BytesIO
+from contextlib import redirect_stdout
+from io import BytesIO, StringIO
 from pathlib import Path
 from typing import Annotated
 
@@ -104,6 +105,40 @@ def test_stdio_path_open_write_text_to_stdout(capfdbinary):
     with p.open("w") as f:
         f.write("hello world")
     assert capfdbinary.readouterr().out == b"hello world"
+
+
+@pytest.mark.parametrize("use_open", [False, True])
+def test_stdio_path_reads_text_only_stdin(monkeypatch, use_open):
+    stdin = StringIO("café\n")
+    monkeypatch.setattr(sys, "stdin", stdin)
+    path = StdioPath("-")
+
+    if use_open:
+        with path.open("r") as stream:
+            assert stream.read() == "café\n"
+    else:
+        assert path.read_text() == "café\n"
+    assert not stdin.closed
+
+
+@pytest.mark.parametrize("use_open", [False, True])
+def test_stdio_path_writes_text_only_stdout(use_open):
+    stdout = StringIO()
+    path = StdioPath("-")
+
+    with redirect_stdout(stdout):
+        if use_open:
+            with path.open("w") as stream:
+                assert stream.write("café\n") == 5
+        else:
+            assert path.write_text("café\n") == 5
+    assert stdout.getvalue() == "café\n"
+
+
+@pytest.mark.parametrize("options", [{"encoding": "utf-8"}, {"errors": "strict"}, {"newline": ""}])
+def test_stdio_path_cannot_reconfigure_text_only_stdout(options):
+    with redirect_stdout(StringIO()), pytest.raises(ValueError, match="text-only standard stream"):
+        StdioPath("-").write_text("café", **options)
 
 
 def test_stdio_path_open_read_binary_from_stdin(monkeypatch):
