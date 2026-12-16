@@ -272,7 +272,12 @@ def bash_interactive(bash_available):
                 child.sendline("printf 'RES%s:%s\\n' 1 \"$(fc -ln -1)\"")
                 child.expect(_BASH_LINE_RE)
                 line = child.match.group(1)  # pyright: ignore[reportAttributeAccessIssue,reportOptionalMemberAccess]
+                child.sendline("exit")
+                child.expect(pexpect.EOF)
             finally:
+                # ptyprocess allows only 0.1s per signal for the child to be
+                # reaped, which a loaded CI runner can exceed even after SIGKILL;
+                # the clean ``exit`` above avoids relying on it.
                 child.close(force=True)
         return line.lstrip().removeprefix("#")
 
