@@ -52,11 +52,19 @@ class CompletionTesterBase(ABC):
 # --- Bash --------------------------------------------------------------------
 
 
-_BASH_FUNC_RE = re.compile(r"^complete -F (\S+) ", re.MULTILINE)
+_BASH_FUNC_RE = re.compile(r"^\s*complete -F (\S+) ", re.MULTILINE)
 
 
 class BashCompletionTester(CompletionTesterBase):
-    """Bash completion tester using a non-interactive ``bash -c`` driver."""
+    """Bash completion tester using a non-interactive ``bash -c`` driver.
+
+    The generated script picks its quoting mode from the running bash's
+    version. ``filenames_mode`` pins it instead, so results don't depend on
+    which bash runs the tests: ``False`` is the bash 4+ mode, ``True`` the
+    bash 3.2 ``complete -o filenames`` mode.
+    """
+
+    filenames_mode: bool = False
 
     def validate_script_syntax(self) -> bool:
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -82,11 +90,12 @@ class BashCompletionTester(CompletionTesterBase):
 
             # Tokenize the line the way real interactive bash does: split on
             # whitespace AND on every char in ``COMP_WORDBREAKS`` (default:
-            # space tab newline " ' < > = ; | & ( :). Each break char becomes
+            # space tab newline " ' < > = ; | & ( :). Each break char outside quotes becomes
             # its own word. Without this the driver can't probe ``--opt=value``
             # or ``host:port`` style completions.
             driver = (
                 'source "$1"\n'
+                f"{func_name}_filenames={int(self.filenames_mode)}\n"
                 'COMP_LINE="$2"\n'
                 "COMP_POINT=${#COMP_LINE}\n"
                 "COMP_WORDS=()\n"
@@ -98,7 +107,20 @@ class BashCompletionTester(CompletionTesterBase):
                 "    ' '|$'\\t'|$'\\n')\n"
                 '      [[ -n "$_word" ]] && { COMP_WORDS+=("$_word"); _word=""; }\n'
                 "      ;;\n"
-                "    '\"'|\"'\"|'<'|'>'|'='|';'|'|'|'&'|'('|':')\n"
+                # A backslash escape or a quoted run stays inside the current
+                # word, as in bash's own COMP_WORDS split; an unclosed quote
+                # runs to the end of the line.
+                "    \\\\)\n"
+                '      _word+="$_ch${COMP_LINE:$((_k+1)):1}"; ((_k++))\n'
+                "      ;;\n"
+                "    '\"'|\"'\")\n"
+                '      _word+="$_ch"; _qc="$_ch"\n'
+                "      for ((_k=_k+1; _k<${#COMP_LINE}; _k++)); do\n"
+                '        _ch="${COMP_LINE:$_k:1}"; _word+="$_ch"\n'
+                '        [[ "$_ch" == "$_qc" ]] && break\n'
+                "      done\n"
+                "      ;;\n"
+                "    '<'|'>'|'='|';'|'|'|'&'|'('|':')\n"
                 '      [[ -n "$_word" ]] && { COMP_WORDS+=("$_word"); _word=""; }\n'
                 '      COMP_WORDS+=("$_ch")\n'
                 "      ;;\n"
@@ -148,9 +170,29 @@ def _check_bash_available() -> bool:
         return False
 
 
+def _bash_major_version() -> int:
+    """Major version of the ``bash`` found on PATH."""
+    result = subprocess.run(["bash", "-c", "echo ${BASH_VERSINFO[0]}"], capture_output=True, text=True, timeout=2)
+    return int(result.stdout.strip())
+
+
 @pytest.fixture(scope="session")
 def bash_available():
-    return _check_bash_available()
+    """Whether ``bash`` is on PATH, enforcing ``CYCLOPTS_TEST_BASH_MAJOR`` when it is set.
+
+    Generated scripts behave differently on bash 3.2 and 4+, and the live
+    tests expect whichever one runs. CI sets ``CYCLOPTS_TEST_BASH_MAJOR`` per
+    runner so that a missing bash, or a different one earlier on PATH, fails
+    every bash test instead of skipping them or silently testing the other
+    version.
+    """
+    available = _check_bash_available()
+    if expected := os.environ.get("CYCLOPTS_TEST_BASH_MAJOR"):
+        if not available:
+            pytest.fail(f"CYCLOPTS_TEST_BASH_MAJOR={expected} but bash is not available")
+        if (actual := _bash_major_version()) != int(expected):
+            pytest.fail(f"CYCLOPTS_TEST_BASH_MAJOR={expected} but bash on PATH is major version {actual}")
+    return available
 
 
 @pytest.fixture
@@ -163,6 +205,78 @@ def bash_tester(bash_available):
         return BashCompletionTester(script, prog_name)
 
     return _make_tester
+
+
+_BASH_LINE_RE = re.compile(r"RES1:(.*?)\r?\n")
+
+
+@pytest.fixture(scope="session")
+def bash_major_version(bash_available) -> int:
+    """Major version of the ``bash`` on PATH; skips when bash is unavailable."""
+    if not bash_available:
+        pytest.skip("bash not available")
+    return _bash_major_version()
+
+
+@pytest.fixture
+def bash_interactive(bash_available):
+    r"""Press TAB in a real interactive bash and return the resulting command line.
+
+    The non-interactive ``bash_tester`` driver only reads ``COMPREPLY``. What
+    readline then inserts (a trailing ``/`` versus a space, its own filename
+    quoting) depends on ``-o filenames``/``compopt``, which only take effect
+    in a live completion, so this spawns ``bash -i`` in a pty.
+
+    The partial line is followed by a single TAB. The result is read back
+    by commenting the line out (``C-a #``), submitting it, and printing the
+    last history entry, which is the line exactly as readline left it.
+    """
+    if not bash_available:
+        pytest.skip("bash not available")
+    try:
+        import pexpect
+    except ImportError:
+        pytest.skip("pexpect not available")
+
+    def _complete(app, prog_name: str, partial_command: str) -> str:
+        script = app.generate_completion(prog_name=prog_name, shell="bash")
+        with tempfile.TemporaryDirectory() as tmpdir:
+            td = Path(tmpdir)
+            comp_file = td / "completion.bash"
+            comp_file.write_text(script)
+            inputrc = td / "inputrc"
+            inputrc.write_text("set bell-style none\n")
+            env_vars = {
+                "HOME": str(td),
+                "INPUTRC": str(inputrc),
+                "PATH": os.environ.get("PATH", "/usr/bin:/bin:/usr/local/bin"),
+                "PS1": "BTEST> ",
+                "TERM": "dumb",
+            }
+            child = pexpect.spawn(
+                "bash --norc --noprofile -i",
+                cwd=str(Path.cwd()),
+                encoding="utf-8",
+                env=env_vars,  # pyright: ignore[reportArgumentType]
+                timeout=5,
+                dimensions=(40, 400),
+            )
+            try:
+                child.expect("BTEST> ")
+                child.sendline(f"source {comp_file}")
+                child.expect("BTEST> ")
+                child.send(partial_command + "\t")
+                child.send("\x01#\r")
+                child.expect("BTEST> ")
+                # ``RES%s`` keeps the echoed command itself from matching ``RES1:``.
+                child.sendline("printf 'RES%s:%s\\n' 1 \"$(fc -ln -1)\"")
+                child.expect(_BASH_LINE_RE)
+                line = child.match.group(1)  # pyright: ignore[reportAttributeAccessIssue,reportOptionalMemberAccess]
+            finally:
+                child.close(force=True)
+        return line.lstrip().removeprefix("#")
+
+    return _complete
 
 
 # --- Fish --------------------------------------------------------------------
@@ -580,7 +694,7 @@ _AVAILABLE_CHECK_BY_SHELL = {
 
 
 @pytest.fixture
-def dynamic_completion_tester(tmp_path, monkeypatch):
+def dynamic_completion_tester(tmp_path, monkeypatch, request):
     """Build a real-shell tester for an app that uses ``Parameter.completer``.
 
     Usage::
@@ -597,7 +711,9 @@ def dynamic_completion_tester(tmp_path, monkeypatch):
     def _make(app_source: str, *, prog_name: str = "deployer", shell: str = "bash"):
         if shell not in _TESTER_BY_SHELL:
             raise ValueError(f"unknown shell {shell!r}")
-        if not _AVAILABLE_CHECK_BY_SHELL[shell]():
+        # bash goes through the fixture so ``CYCLOPTS_TEST_BASH_MAJOR`` is enforced.
+        available = request.getfixturevalue("bash_available") if shell == "bash" else _AVAILABLE_CHECK_BY_SHELL[shell]()
+        if not available:
             pytest.skip(f"{shell} not available")
 
         # 1. Write and import the app module (guarded ``app()`` won't run on import).
