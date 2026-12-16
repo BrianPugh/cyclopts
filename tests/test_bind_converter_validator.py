@@ -477,3 +477,32 @@ def test_custom_converter_can_log_coercion_error(app):
 
     assert app(["abc"]) == 0
     assert messages == ['Unable to convert "abc" into int.']
+
+
+def test_convert_var_positional_annotated():
+    class CustomIntArgs:
+        def __init__(self, *args: int):
+            self.args = args
+
+    res = convert(CustomIntArgs, ["42"])
+    assert isinstance(res, CustomIntArgs)
+    assert res.args == (42,)
+
+
+def test_convert_var_positional_unannotated():
+    class CustomRawArgs:
+        def __init__(self, *args):
+            self.args = args
+
+    res = convert(CustomRawArgs, ["42"])
+    assert isinstance(res, CustomRawArgs)
+    assert res.args == ("42",)
+
+
+def test_convert_var_positional_invalid():
+    class CustomIntArgs:
+        def __init__(self, *args: int):
+            self.args = args
+
+    with pytest.raises(CoercionError):
+        convert(CustomIntArgs, ["not_an_int"])

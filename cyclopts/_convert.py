@@ -20,6 +20,7 @@ from typing import (
     Union,
     get_args,
     get_origin,
+    get_type_hints,
 )
 
 from cyclopts.annotations import (
@@ -294,6 +295,23 @@ def _slice(type_: type[slice], s: str) -> slice:
         target_type=slice,
         msg=f'Unable to interpret "{s}" as a slice; expected "start:stop" or "start:stop:step" with integer or empty fields (e.g. "0:3", ":10", "0:100:5").',
     )
+
+
+def _get_var_positional_annotation(type_: type) -> Any:
+    """Return the resolved type annotation for ``*args`` on ``type_``, if any."""
+    try:
+        sig = inspect.signature(type_)
+        hints = get_type_hints(type_.__init__, include_extras=True)
+    except (ValueError, TypeError, NameError):
+        return None
+
+    for param in sig.parameters.values():
+        if param.kind == inspect.Parameter.VAR_POSITIONAL:
+            annotation = hints.get(param.name, param.annotation)
+            if annotation is not inspect.Parameter.empty:
+                return annotation
+            return None
+    return None
 
 
 def get_enum_member(
@@ -927,7 +945,6 @@ def _convert(
         field_infos = get_field_infos(type_)
         # Hope that if there is no field_info, that it takes `*args` and would be happy with a single ``str`` input.
         # This is common for many types, such as libraries that try to mimic pathlib.Path interface.
-        # TODO: This doesn't respect the type-annotation of ``*args``.
         if is_builtin(type_) or not field_infos:
             assert isinstance(token, Token)
             try:
@@ -944,7 +961,12 @@ def _convert(
                         # ``CoercionError`` appends the pydantic reason from ``__cause__``.
                         raise CoercionError(token=token, target_type=type_) from e
                 elif converter is None:
-                    out = _get_converter(type_)(type_, token.value)
+                    var_arg_type = None if is_builtin(type_) else _get_var_positional_annotation(type_)
+                    if var_arg_type is not None and var_arg_type not in (str, Any):
+                        converted = _convert(var_arg_type, token, converter=converter, name_transform=name_transform)
+                        out = type_(converted)
+                    else:
+                        out = _get_converter(type_)(type_, token.value)
                 elif converter_needs_token:
                     out = converter(type_, token)  # pyright: ignore[reportArgumentType]
                 else:
