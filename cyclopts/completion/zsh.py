@@ -17,6 +17,8 @@ from cyclopts.completion._base import (
     escape_for_shell_pattern,
     extract_completion_data,
     get_completion_action,
+    multi_word_option_counts,
+    option_word_count,
     positional_word_count,
     strip_markup,
 )
@@ -158,6 +160,8 @@ def generate_completion_script(app: "App", prog_name: str) -> str:
         lines.append("  local _cyc_current=$CURRENT")
         lines.extend(f"  {line}" if line else "" for line in _generate_dynamic_helper(prog_name))
 
+    lines.extend(_generate_json_value_padding(completion_data))
+
     lines.extend(
         _generate_completion_for_path(
             completion_data,
@@ -176,6 +180,51 @@ def generate_completion_script(app: "App", prog_name: str) -> str:
     )
 
     return "\n".join(lines) + "\n"
+
+
+def _generate_json_value_padding(completion_data: dict[tuple[str, ...], CompletionData]) -> list[str]:
+    """Emit code that pads a one-word JSON value out to its option's word count.
+
+    An option spec declares one ``:message:action`` per value word, but some
+    of those options also accept their whole value as a single JSON word.
+    ``_arguments`` can't pick a spec per occurrence, so before it runs, every
+    JSON value word before the cursor is followed by empty placeholder words
+    that fill the option's remaining value slots.
+
+    Parameters
+    ----------
+    completion_data : dict[tuple[str, ...], CompletionData]
+        Extracted completion data.
+
+    Returns
+    -------
+    list[str]
+        Zsh code lines (empty if no option accepts a JSON word).
+    """
+    by_padding: dict[int, list[str]] = {}
+    for name, (count, json_word) in sorted(multi_word_option_counts(completion_data).items()):
+        if json_word:
+            by_padding.setdefault(count - 1, []).append(name)
+    if not by_padding:
+        return []
+
+    lines = [
+        "  local -i _cyc_i",
+        "  for (( _cyc_i = 2; _cyc_i + 1 < CURRENT; _cyc_i++ )); do",
+        "    case $words[_cyc_i+1] in",
+        r"      ([{[]*|[\"\'][{[]*) ;;",
+        "      (*) continue ;;",
+        "    esac",
+        "    case $words[_cyc_i] in",
+    ]
+    for padding, names in sorted(by_padding.items()):
+        placeholders = " ".join(["''"] * padding)
+        lines.append(f"      ({'|'.join(names)})")
+        lines.append(f"        words[_cyc_i+2,_cyc_i+1]=({placeholders})")
+        lines.append(f"        (( CURRENT += {padding} ))")
+        lines.append("        ;;")
+    lines.extend(["    esac", "  done", ""])
+    return lines
 
 
 def _generate_run_command_completion(
@@ -541,6 +590,15 @@ def _generate_completion_for_path(
     for argument in keyword_args:
         specs = _generate_keyword_specs(argument, data.help_format, prog_name=prog_name)
         args_specs.extend(specs)
+
+    # A hidden option (e.g. the parent of ``--name.field`` options) still takes
+    # its value words; a leading ``!`` lets ``_arguments`` skip them without
+    # offering the option.
+    for argument in arguments:
+        if argument.show or not argument.parse or argument.is_positional_only() or not argument.parameter.name:
+            continue
+        for spec in _generate_keyword_specs(argument, data.help_format, prog_name=prog_name):
+            args_specs.append(f"{spec[0]}!{spec[1:]}")
 
     # Check for flag commands (commands that look like options)
     flag_command_names = set()
@@ -1008,18 +1066,25 @@ def _generate_keyword_specs(argument: "Argument", help_format: str, prog_name: s
     # ``list[int]`` have no action (``get_completion_action`` only knows FILES /
     # DIRECTORIES) but still need ``*`` so ``_arguments`` allows repetition.
     takes_value = not flag
+    # One ``:message:action`` per value word. An action of a single space shows
+    # the message without offering completions.
+    word_count = option_word_count(argument) if takes_value else 0
     for name in argument.parameter.name:  # pyright: ignore[reportOptionalIterable]
         if not name.startswith("-"):
             continue
         accepts_eq = requires_eq and name.startswith("--") and takes_value
         spec_name = f"{name}=" if accepts_eq else name
         repeat_prefix = "*" if takes_value else ""
+        message = name.lstrip("-")
         if flag and not action:
             spec = f"{quote}{repeat_prefix}{spec_name}[{desc}]{quote}"
+        elif word_count > 1 and not accepts_eq:
+            value_specs = f":{message}:{action or ' '}" * word_count
+            spec = f"{quote}{repeat_prefix}{spec_name}[{desc}]{value_specs}{quote}"
         elif action:
-            spec = f"{quote}{repeat_prefix}{spec_name}[{desc}]:{name.lstrip('-')}:{action}{quote}"
+            spec = f"{quote}{repeat_prefix}{spec_name}[{desc}]:{message}:{action}{quote}"
         else:
-            spec = f"{quote}{repeat_prefix}{spec_name}[{desc}]:{name.lstrip('-')}{quote}"
+            spec = f"{quote}{repeat_prefix}{spec_name}[{desc}]:{message}{quote}"
         specs.append(spec)
 
     # Generate specs for negative names (always flags, consume no tokens).

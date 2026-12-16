@@ -204,13 +204,89 @@ def positional_word_count(argument: Argument) -> int:
         it sees, which a static script cannot know.
     """
     count, consume_all = argument.token_count()
-    if consume_all:
+    if consume_all or _is_mixed_arity_union(argument):
         return 1
-    hint = resolve(argument.hint)
-    if argument.parameter.n_tokens is None and is_union(hint):
-        if len({token_count(member)[0] for member in get_args(hint) if not is_nonetype(member)}) > 1:
-            return 1
     return max(count, 1)
+
+
+def _is_mixed_arity_union(argument: Argument) -> bool:
+    hint = resolve(argument.hint)
+    if argument.parameter.n_tokens is not None or not is_union(hint):
+        return False
+    return len({token_count(member)[0] for member in get_args(hint) if not is_nonetype(member)}) > 1
+
+
+def option_word_count(argument: Argument) -> int:
+    """Number of command-line words an option's value occupies in a static script.
+
+    Parameters
+    ----------
+    argument : Argument
+        Keyword argument to inspect.
+
+    Returns
+    -------
+    int
+        ``0`` for a flag. One word per value of a fixed multi-token option
+        (``--name V1 V2``). ``1`` where the count depends on what is typed:
+        ``consume_multiple``, a pydantic-validated type, and a union whose
+        members take different numbers of words.
+    """
+    if argument.is_flag():
+        return 0
+    count, consume_all = argument.token_count()
+    if consume_all and argument.parameter.consume_multiple:
+        return 1
+    if argument._use_pydantic_type_adapter or _is_mixed_arity_union(argument):
+        return 1
+    return max(count, 1)
+
+
+def option_accepts_json_word(argument: Argument) -> bool:
+    """Whether a single JSON word (``{...}`` or ``[...]``) can be an option's whole value.
+
+    Parameters
+    ----------
+    argument : Argument
+        Keyword argument to inspect.
+
+    Returns
+    -------
+    bool
+        True if the parser reads a value word starting with ``{`` or ``[`` as
+        JSON for the entire value instead of as its first word.
+    """
+    return argument._should_attempt_json_dict(["{"]) or argument._should_attempt_json_list(["["])
+
+
+def multi_word_option_counts(
+    completion_data: dict[tuple[str, ...], CompletionData],
+) -> dict[str, tuple[int, bool]]:
+    """Options whose value spans several words (``--name V1 V2``), by name.
+
+    Parameters
+    ----------
+    completion_data : dict[tuple[str, ...], CompletionData]
+        Extracted completion data for every command path.
+
+    Returns
+    -------
+    dict[str, tuple[int, bool]]
+        Option name to its word count and whether a single JSON word
+        (see :func:`option_accepts_json_word`) can stand in for all of them.
+        Static scripts walk the command line with one option list for every
+        command, so a name that differs between commands (or that is a flag
+        in one of them) is left out; those scripts then skip one word.
+    """
+    counts: dict[str, set[tuple[int, bool]]] = {}
+    for data in completion_data.values():
+        for argument in data.arguments:
+            count = option_word_count(argument)
+            json_word = count > 1 and option_accepts_json_word(argument)
+            for name in argument.parameter.name or ():
+                if name.startswith("-"):
+                    counts.setdefault(name, set()).add((count, json_word))
+    return {name: next(iter(v)) for name, v in counts.items() if len(v) == 1 and next(iter(v))[0] > 1}
 
 
 def get_completion_action(type_hint: Any) -> CompletionAction:

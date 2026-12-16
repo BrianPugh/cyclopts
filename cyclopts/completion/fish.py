@@ -14,6 +14,7 @@ from cyclopts.completion._base import (
     clean_choice_text,
     extract_completion_data,
     get_completion_action,
+    multi_word_option_counts,
     positional_word_count,
     strip_markup,
 )
@@ -186,6 +187,37 @@ def _escape_fish_description(text: str) -> str:
     return _escape_fish_string(text)
 
 
+# Loop-body fragments for walking ``commandline -opc``: skip the words of an option's
+# value, stopping after the first when it is a JSON word holding the whole value.
+_SKIP_OPTION_VALUE_WORD = [
+    "        if test $skip_next -gt 0",
+    "            set skip_next (math $skip_next - 1)",
+    "            if test $json_value -eq 1",
+    "                set json_value 0",
+    "                string match -qr -- '^[{[]' $word; and set skip_next 0",
+    "            end",
+    "            continue",
+    "        end",
+]
+_START_OPTION_VALUE = [
+    "                set skip_next 1",
+    "                for entry in (string split ' ' -- $option_word_counts)",
+    "                    set -l fields (string split ':' -- $entry)",
+    '                    if test "$fields[1]" = "$word"',
+    "                        set skip_next $fields[2]",
+    "                        set json_value $fields[3]",
+    "                    end",
+    "                end",
+]
+
+
+def _option_word_counts_line(completion_data: dict[tuple[str, ...], CompletionData]) -> str:
+    """``--name:N:J`` entries: the option's value takes N words, or one JSON word when J is 1."""
+    multi_word = multi_word_option_counts(completion_data)
+    counts_str = " ".join(f"{name}:{n}:{int(json)}" for name, (n, json) in sorted(multi_word.items()))
+    return f"    set -l option_word_counts '{_escape_fish_string(counts_str)}'"
+
+
 def _generate_helper_functions(
     prog_name: str,
     completion_data: dict[tuple[str, ...], CompletionData],
@@ -243,6 +275,7 @@ def _generate_helper_functions(
         lines.append(f"    set -l options_with_values '{escaped_opts}'")
     else:
         lines.append("    set -l options_with_values ''")
+    lines.append(_option_word_counts_line(completion_data))
 
     if all_commands:
         escaped_cmds = " ".join(_escape_fish_string(cmd) for cmd in sorted(all_commands))
@@ -253,17 +286,15 @@ def _generate_helper_functions(
     lines.extend(
         [
             "    set -l skip_next 0",
+            "    set -l json_value 0",
             "    # Extract command words (only real subcommand names) from command line",
             "    set -e cmd[1]",
             "    for word in $cmd",
-            "        if test $skip_next -eq 1",
-            "            set skip_next 0",
-            "            continue",
-            "        end",
+            *_SKIP_OPTION_VALUE_WORD,
             "        if string match -qr -- '^-' $word",
             "            # Check if this option takes a value (exact match)",
             '            if string match -q -- "* $word *" " $options_with_values "',
-            "                set skip_next 1",
+            *_START_OPTION_VALUE,
             "            end",
             "        else",
             "            # Only add to subcommands if word is a registered command name",
@@ -323,21 +354,20 @@ def _generate_positional_index_helper(
         lines.append(f"    set -l options_with_values '{escaped_opts}'")
     else:
         lines.append("    set -l options_with_values ''")
+    lines.append(_option_word_counts_line(completion_data))
 
     lines.extend(
         [
             "    set -l skip_next 0",
+            "    set -l json_value 0",
             "    set -l consumed_path 0",
             "    set -l count 0",
             "    set -e cmd[1]",
             "    for word in $cmd",
-            "        if test $skip_next -eq 1",
-            "            set skip_next 0",
-            "            continue",
-            "        end",
+            *_SKIP_OPTION_VALUE_WORD,
             "        if string match -qr -- '^-' $word",
             '            if string match -q -- "* $word *" " $options_with_values "',
-            "                set skip_next 1",
+            *_START_OPTION_VALUE,
             "            end",
             "        else",
             "            if test $consumed_path -lt $path_len",

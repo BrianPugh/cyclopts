@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Annotated, Literal
 
 import pytest
+from attrs import define
 
 from cyclopts import App, Parameter
 from cyclopts.completion.bash import generate_completion_script
@@ -1177,6 +1178,102 @@ def test_mixed_arity_union_positional_takes_one_slot(bash_tester):
 
     tester = bash_tester(app, "unionpos")
     assert sorted(tester.get_completions("unionpos foo ")) == ["blue", "red"]
+
+
+def test_multi_word_option_value_is_not_a_positional(bash_tester):
+    app = App(name="tupleopt")
+
+    @app.default
+    def main(
+        color: Literal["red", "blue"],
+        shape: Literal["box", "ball"] = "box",
+        *,
+        point: tuple[int, int] = (0, 0),
+        label: str = "",
+    ):
+        pass
+
+    tester = bash_tester(app, "tupleopt")
+    assert sorted(tester.get_completions("tupleopt --point 1 2 ")) == ["blue", "red"]
+    assert sorted(tester.get_completions("tupleopt --point 1 2 red ")) == ["ball", "box"]
+    assert sorted(tester.get_completions("tupleopt --label x red ")) == ["ball", "box"]
+
+
+def test_option_name_that_is_a_flag_elsewhere_skips_one_word(bash_tester):
+    app = App(name="shared")
+
+    @app.command
+    def a(*, point: tuple[int, int] = (0, 0)):
+        pass
+
+    @app.command
+    def b(
+        color: Literal["red", "blue"],
+        shape: Literal["box", "ball"] = "box",
+        *,
+        point: bool = False,
+        quiet: bool = False,
+    ):
+        pass
+
+    tester = bash_tester(app, "shared")
+    assert sorted(tester.get_completions("shared b --point --quiet red ")) == ["ball", "box"]
+
+
+def test_list_of_tuples_option_skips_one_tuple(bash_tester):
+    app = App(name="pairs")
+
+    @app.default
+    def main(
+        color: Literal["red", "blue"],
+        shape: Literal["box", "ball"] = "box",
+        *,
+        pair: list[tuple[int, str]] | None = None,
+    ):
+        pass
+
+    tester = bash_tester(app, "pairs")
+    assert sorted(tester.get_completions("pairs --pair 1 one ")) == ["blue", "red"]
+    assert sorted(tester.get_completions("pairs --pair 1 one red ")) == ["ball", "box"]
+
+
+@define
+class _Point:
+    x: int
+    y: int
+
+
+def test_class_option_value_is_one_word_per_field_or_one_json_word(bash_tester):
+    app = App(name="classopt")
+
+    @app.default
+    def main(color: Literal["red", "blue"], shape: Literal["box", "ball"] = "box", *, point: _Point | None = None):
+        pass
+
+    tester = bash_tester(app, "classopt")
+    value = '{"x":1,"y":2}'
+    assert sorted(tester.get_completions("classopt --point 1 2 ")) == ["blue", "red"]
+    assert sorted(tester.get_completions("classopt --point 1 2 red ")) == ["ball", "box"]
+    assert sorted(tester.get_completions(f"classopt --point '{value}' ")) == ["blue", "red"]
+    assert sorted(tester.get_completions(f"classopt --point '{value}' red ")) == ["ball", "box"]
+
+
+def test_list_of_tuples_option_as_one_json_word(bash_tester):
+    app = App(name="jsonpairs")
+
+    @app.default
+    def main(
+        color: Literal["red", "blue"],
+        shape: Literal["box", "ball"] = "box",
+        *,
+        pair: list[tuple[int, int]] | None = None,
+    ):
+        pass
+
+    tester = bash_tester(app, "jsonpairs")
+    assert sorted(tester.get_completions("jsonpairs --pair '[1,2]' ")) == ["blue", "red"]
+    assert sorted(tester.get_completions("jsonpairs --pair '[1,2]' red ")) == ["ball", "box"]
+    assert sorted(tester.get_completions("jsonpairs --pair 1 2 red ")) == ["ball", "box"]
 
 
 # --- Path segment completion (#1146) -----------------------------------------
