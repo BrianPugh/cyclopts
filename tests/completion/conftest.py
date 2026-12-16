@@ -171,6 +171,7 @@ def _check_bash_available() -> bool:
 
 
 def _bash_major_version() -> int:
+    """Major version of the ``bash`` found on PATH."""
     result = subprocess.run(["bash", "-c", "echo ${BASH_VERSINFO[0]}"], capture_output=True, text=True, timeout=2)
     return int(result.stdout.strip())
 
@@ -211,6 +212,7 @@ _BASH_LINE_RE = re.compile(r"RES1:(.*?)\r?\n")
 
 @pytest.fixture(scope="session")
 def bash_major_version(bash_available) -> int:
+    """Major version of the ``bash`` on PATH; skips when bash is unavailable."""
     if not bash_available:
         pytest.skip("bash not available")
     return _bash_major_version()

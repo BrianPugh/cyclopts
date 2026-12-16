@@ -1,5 +1,6 @@
 """Tests for bash completion script generation."""
 
+import subprocess
 import textwrap
 from pathlib import Path
 from typing import Annotated, Literal
@@ -1314,6 +1315,66 @@ def live_tree(tmp_path):
 def test_live_path_and_choice_insertion(bash_interactive, typed, expected):
     """Directories get a trailing slash and values are quoted exactly once."""
     assert bash_interactive(app_live, "live", typed) == expected
+
+
+app_live_mixed = App(name="mixed")
+
+
+@app_live_mixed.default
+def mixed_root(path: Path | None = None, /):
+    pass
+
+
+@app_live_mixed.command(name="docs")
+def mixed_docs():
+    pass
+
+
+@pytest.mark.slow
+def test_live_mixed_slot_directory_does_not_hijack_command(bash_interactive, bash_major_version, tmp_path):
+    """A slot taking a path or a subcommand keeps filename handling off while a subcommand matches."""
+    (tmp_path / "docs").mkdir()
+    (tmp_path / "src").mkdir()
+    expected = "mixed docs " if bash_major_version >= 4 else "mixed docs/"
+    assert bash_interactive(app_live_mixed, "mixed", "mixed do") == expected
+    assert bash_interactive(app_live_mixed, "mixed", "mixed sr") == "mixed src/"
+
+
+@pytest.mark.slow
+@pytest.mark.usefixtures("live_tree")
+def test_live_escaped_choice_prefix_narrows(bash_interactive):
+    assert bash_interactive(app_live, "live", "live pick hello\\ w") == "live pick hello\\ world "
+
+
+@pytest.mark.parametrize("typed", ["hello\\ w", "'hello w", '"hello w'])
+def test_choice_matches_escaped_or_quoted_prefix(bash_tester, typed):
+    app = App(name="escchoice")
+
+    @app.default
+    def m(x: Literal["hello world", "hello there"] = "hello there", /):
+        """Choices sharing a prefix."""
+
+    tester = bash_tester(app, "escchoice")
+    assert tester.get_completions(f"escchoice {typed}") == ["hello\\ world"]
+
+
+def test_completion_helpers_do_not_leak_into_shell(bash_available, tmp_path):
+    """Helper variables are function-local, so TAB leaves the user's shell untouched."""
+    if not bash_available:
+        pytest.skip("bash not available")
+    script = tmp_path / "live.bash"
+    script.write_text(generate_completion_script(app_live, "live"))
+    driver = textwrap.dedent(
+        """\
+        source "$1"
+        COMP_WORDS=(live pick h)
+        COMP_CWORD=2
+        _live
+        echo "${_cur-unset} ${_x-unset} ${_q-unset} ${_rl_raw-unset} ${_line-unset}"
+        """
+    )
+    result = subprocess.run(["bash", "-c", driver, "_", str(script)], capture_output=True, text=True, timeout=5)
+    assert result.stdout.split() == ["unset"] * 5
 
 
 @pytest.mark.slow
