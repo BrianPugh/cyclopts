@@ -285,11 +285,24 @@ def _generate_completion_function_body(
     # ``$cur`` is the word as typed, so a value readline inserted escaped
     # (``my\ dir/``) or one the user started with a quote has to be dequoted
     # before prefix matching: one leading quote, then backslash escapes.
+    # Inside double quotes bash only treats a backslash before another
+    # backslash, a double quote, a dollar sign or a backtick as an escape,
+    # so a backslash before any other character is kept as typed.
     lines.extend(
         [
             '  _cur="$cur"',
             '  if [[ "$_cur" == \\\'* ]]; then',
             '    _cur="${_cur#\\\'}"',
+            '  elif [[ "$_cur" == \\"* ]]; then',
+            '    _cur="${_cur#\\"}"',
+            "    _cur=\"${_cur//\\\\\\\\/$'\\x01'}\"",
+            '    _cur="${_cur//\\\\\\"/$\'\\x02\'}"',
+            "    _cur=\"${_cur//\\\\\\$/$'\\x03'}\"",
+            "    _cur=\"${_cur//\\\\\\`/$'\\x04'}\"",
+            "    _cur=\"${_cur//$'\\x01'/\\\\}\"",
+            '    _cur="${_cur//$\'\\x02\'/\\"}"',
+            "    _cur=\"${_cur//$'\\x03'/\\$}\"",
+            "    _cur=\"${_cur//$'\\x04'/\\`}\"",
             "  else",
             '    _cur="${_cur#\\"}"',
             "    _cur=\"${_cur//\\\\\\\\/$'\\x01'}\"",
