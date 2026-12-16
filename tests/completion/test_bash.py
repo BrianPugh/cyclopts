@@ -1236,6 +1236,22 @@ def test_choice_escaping_follows_mode(bash_tester, filenames_mode, expected):
     assert set(tester.get_completions("rawchoice ")) == expected
 
 
+@pytest.mark.parametrize(
+    ("typed", "expected"),
+    [
+        ('"a\\b', ["a\\\\b.txt"]),  # double quotes keep a backslash before an ordinary char
+        ('"a\\\\b', ["a\\\\b.txt"]),
+        ("'a\\b", ["a\\\\b.txt"]),
+        ("a\\b", ["ab.txt"]),  # unquoted, the backslash only escapes the ``b``
+    ],
+)
+def test_path_prefix_backslash_follows_quoting(bash_tester, tmp_path, typed, expected):
+    (tmp_path / "a\\b.txt").write_text("x")
+    (tmp_path / "ab.txt").write_text("x")
+    tester = bash_tester(app_positional_path, "pathpos")
+    assert tester.get_completions(f"pathpos process {typed}") == expected
+
+
 def test_path_with_space_is_raw_in_filenames_mode(bash_tester, tmp_path):
     (tmp_path / "a b.txt").write_text("x")
     tester = bash_tester(app_positional_path, "pathpos")

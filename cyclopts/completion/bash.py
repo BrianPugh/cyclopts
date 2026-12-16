@@ -304,7 +304,6 @@ def _generate_completion_function_body(
             "    _cur=\"${_cur//$'\\x03'/\\$}\"",
             "    _cur=\"${_cur//$'\\x04'/\\`}\"",
             "  else",
-            '    _cur="${_cur#\\"}"',
             "    _cur=\"${_cur//\\\\\\\\/$'\\x01'}\"",
             '    _cur="${_cur//\\\\/}"',
             "    _cur=\"${_cur//$'\\x01'/\\\\}\"",
