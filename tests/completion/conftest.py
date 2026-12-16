@@ -84,7 +84,8 @@ class BashCompletionTester(CompletionTesterBase):
             # whitespace AND on every char in ``COMP_WORDBREAKS`` (default:
             # space tab newline " ' < > = ; | & ( :). Each break char becomes
             # its own word. Without this the driver can't probe ``--opt=value``
-            # or ``host:port`` style completions.
+            # or ``host:port`` style completions. A quoted span stays in one
+            # word, quotes included, as in real bash.
             driver = (
                 'source "$1"\n'
                 'COMP_LINE="$2"\n'
@@ -92,13 +93,23 @@ class BashCompletionTester(CompletionTesterBase):
                 "COMP_WORDS=()\n"
                 "COMPREPLY=()\n"
                 "_word=''\n"
+                "_quote=''\n"
                 "for ((_k=0; _k<${#COMP_LINE}; _k++)); do\n"
                 '  _ch="${COMP_LINE:$_k:1}"\n'
+                '  if [[ -n "$_quote" ]]; then\n'
+                '    _word+="$_ch"\n'
+                '    [[ "$_ch" == "$_quote" ]] && _quote=""\n'
+                "    continue\n"
+                "  fi\n"
                 '  case "$_ch" in\n'
                 "    ' '|$'\\t'|$'\\n')\n"
                 '      [[ -n "$_word" ]] && { COMP_WORDS+=("$_word"); _word=""; }\n'
                 "      ;;\n"
-                "    '\"'|\"'\"|'<'|'>'|'='|';'|'|'|'&'|'('|':')\n"
+                "    '\"'|\"'\")\n"
+                '      _quote="$_ch"\n'
+                '      _word+="$_ch"\n'
+                "      ;;\n"
+                "    '<'|'>'|'='|';'|'|'|'&'|'('|':')\n"
                 '      [[ -n "$_word" ]] && { COMP_WORDS+=("$_word"); _word=""; }\n'
                 '      COMP_WORDS+=("$_ch")\n'
                 "      ;;\n"

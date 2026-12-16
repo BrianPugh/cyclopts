@@ -225,6 +225,27 @@ def _generate_completion_function_body(
     return lines
 
 
+# Loop-body fragments for walking ``COMP_WORDS``: skip the words of an option's
+# value, stopping after the first when it is a JSON word holding the whole value.
+_SKIP_OPTION_VALUE_WORD = [
+    "    if [[ $skip_next -gt 0 ]]; then",
+    "      ((skip_next--))",
+    "      if [[ $json_value -eq 1 ]]; then",
+    "        json_value=0",
+    r"""        case $word in [{[]* | [\"\'][{[]*) skip_next=0 ;; esac""",
+    "      fi",
+    "      continue",
+    "    fi",
+]
+_START_OPTION_VALUE = [
+    "        skip_next=1",
+    '        if [[ " $option_word_counts " =~ " $word:"([0-9]+):([01])" " ]]; then',
+    "          skip_next=${BASH_REMATCH[1]}",
+    "          json_value=${BASH_REMATCH[2]}",
+    "        fi",
+]
+
+
 def _generate_command_path_detection(completion_data: dict[tuple[str, ...], CompletionData]) -> list[str]:
     """Generate bash code to detect the current command path.
 
@@ -273,9 +294,9 @@ def _generate_command_path_detection(completion_data: dict[tuple[str, ...], Comp
         lines.append(f"  local options_with_values='{opts_str}'")
     else:
         lines.append("  local options_with_values=''")
-    # ``--name:N`` for options whose value takes N words (``tuple[int, int]``).
+    # ``--name:N:J``: the option's value takes N words, or one JSON word when J is 1.
     multi_word = multi_word_option_counts(completion_data)
-    counts_str = " ".join(f"{name}:{n}" for name, n in sorted(multi_word.items()))
+    counts_str = " ".join(f"{name}:{n}:{int(json)}" for name, (n, json) in sorted(multi_word.items()))
     lines.append(f"  local option_word_counts='{counts_str}'")
 
     lines.append("")
@@ -289,18 +310,14 @@ def _generate_command_path_detection(completion_data: dict[tuple[str, ...], Comp
     lines.append("")
     lines.append("  # Detect command path by collecting valid command words only")
     lines.append("  local -a cmd_path=()")
-    lines.append("  local i skip_next=0")
+    lines.append("  local i skip_next=0 json_value=0")
     lines.append("  for ((i=1; i<COMP_CWORD; i++)); do")
     lines.append('    local word="${COMP_WORDS[i]}"')
-    lines.append("    if [[ $skip_next -gt 0 ]]; then")
-    lines.append("      ((skip_next--))")
-    lines.append("      continue")
-    lines.append("    fi")
+    lines.extend(_SKIP_OPTION_VALUE_WORD)
     lines.append("    if [[ $word =~ ^- ]]; then")
     lines.append("      # Check if this option takes a value")
     lines.append('      if [[ " $options_with_values " =~ " $word " ]]; then')
-    lines.append("        skip_next=1")
-    lines.append('        [[ " $option_word_counts " =~ " $word:"([0-9]+)" " ]] && skip_next=${BASH_REMATCH[1]}')
+    lines.extend(_START_OPTION_VALUE)
     lines.append("      fi")
     lines.append("    else")
     lines.append("      # Non-option word - only add to cmd_path if it's a valid command")
@@ -313,18 +330,14 @@ def _generate_command_path_detection(completion_data: dict[tuple[str, ...], Comp
     lines.append("  # Count positionals (non-option words after command path)")
     lines.append("  local positional_count=0")
     lines.append("  local cmd_path_len=${#cmd_path[@]}")
-    lines.append("  skip_next=0")
+    lines.append("  skip_next=0 json_value=0")
     lines.append("  local cmd_depth=0")
     lines.append("  for ((i=1; i<COMP_CWORD; i++)); do")
     lines.append('    local word="${COMP_WORDS[i]}"')
-    lines.append("    if [[ $skip_next -gt 0 ]]; then")
-    lines.append("      ((skip_next--))")
-    lines.append("      continue")
-    lines.append("    fi")
+    lines.extend(_SKIP_OPTION_VALUE_WORD)
     lines.append("    if [[ $word =~ ^- ]]; then")
     lines.append('      if [[ " $options_with_values " =~ " $word " ]]; then')
-    lines.append("        skip_next=1")
-    lines.append('        [[ " $option_word_counts " =~ " $word:"([0-9]+)" " ]] && skip_next=${BASH_REMATCH[1]}')
+    lines.extend(_START_OPTION_VALUE)
     lines.append("      fi")
     lines.append("    else")
     lines.append("      # Non-option word")

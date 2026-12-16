@@ -3,6 +3,7 @@
 from typing import Annotated, Literal
 
 import pytest
+from attrs import define
 
 from cyclopts import App, Parameter
 from cyclopts.completion.bash import generate_completion_script
@@ -1231,3 +1232,42 @@ def test_list_of_tuples_option_skips_one_tuple(bash_tester):
     tester = bash_tester(app, "pairs")
     assert sorted(tester.get_completions("pairs --pair 1 one ")) == ["blue", "red"]
     assert sorted(tester.get_completions("pairs --pair 1 one red ")) == ["ball", "box"]
+
+
+@define
+class _Point:
+    x: int
+    y: int
+
+
+def test_class_option_value_is_one_word_per_field_or_one_json_word(bash_tester):
+    app = App(name="classopt")
+
+    @app.default
+    def main(color: Literal["red", "blue"], shape: Literal["box", "ball"] = "box", *, point: _Point | None = None):
+        pass
+
+    tester = bash_tester(app, "classopt")
+    value = '{"x":1,"y":2}'
+    assert sorted(tester.get_completions("classopt --point 1 2 ")) == ["blue", "red"]
+    assert sorted(tester.get_completions("classopt --point 1 2 red ")) == ["ball", "box"]
+    assert sorted(tester.get_completions(f"classopt --point '{value}' ")) == ["blue", "red"]
+    assert sorted(tester.get_completions(f"classopt --point '{value}' red ")) == ["ball", "box"]
+
+
+def test_list_of_tuples_option_as_one_json_word(bash_tester):
+    app = App(name="jsonpairs")
+
+    @app.default
+    def main(
+        color: Literal["red", "blue"],
+        shape: Literal["box", "ball"] = "box",
+        *,
+        pair: list[tuple[int, int]] | None = None,
+    ):
+        pass
+
+    tester = bash_tester(app, "jsonpairs")
+    assert sorted(tester.get_completions("jsonpairs --pair '[1,2]' ")) == ["blue", "red"]
+    assert sorted(tester.get_completions("jsonpairs --pair '[1,2]' red ")) == ["ball", "box"]
+    assert sorted(tester.get_completions("jsonpairs --pair 1 2 red ")) == ["ball", "box"]

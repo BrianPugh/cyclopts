@@ -1,9 +1,9 @@
 """Tests for fish completion script generation."""
 
-from dataclasses import dataclass
 from typing import Annotated, Literal
 
 import pytest
+from attrs import define
 
 from cyclopts import App, Parameter
 from cyclopts.completion.fish import generate_completion_script
@@ -763,19 +763,40 @@ def test_list_of_tuples_option_skips_one_tuple(fish_tester):
     assert sorted(tester.get_completions("pairs --pair 1 one red ")) == ["ball", "box"]
 
 
-@dataclass
+@define
 class _Point:
     x: int
     y: int
 
 
-def test_json_object_option_value_is_one_word(fish_tester):
-    app = App(name="jsonopt")
+def test_class_option_value_is_one_word_per_field_or_one_json_word(fish_tester):
+    app = App(name="classopt")
 
     @app.default
     def main(color: Literal["red", "blue"], shape: Literal["box", "ball"] = "box", *, point: _Point | None = None):
         pass
 
-    tester = fish_tester(app, "jsonopt")
+    tester = fish_tester(app, "classopt")
     value = '{"x":1,"y":2}'
-    assert sorted(tester.get_completions(f"jsonopt --point '{value}' red ")) == ["ball", "box"]
+    assert sorted(tester.get_completions("classopt --point 1 2 ")) == ["blue", "red"]
+    assert sorted(tester.get_completions("classopt --point 1 2 red ")) == ["ball", "box"]
+    assert sorted(tester.get_completions(f"classopt --point '{value}' ")) == ["blue", "red"]
+    assert sorted(tester.get_completions(f"classopt --point '{value}' red ")) == ["ball", "box"]
+
+
+def test_list_of_tuples_option_as_one_json_word(fish_tester):
+    app = App(name="jsonpairs")
+
+    @app.default
+    def main(
+        color: Literal["red", "blue"],
+        shape: Literal["box", "ball"] = "box",
+        *,
+        pair: list[tuple[int, int]] | None = None,
+    ):
+        pass
+
+    tester = fish_tester(app, "jsonpairs")
+    assert sorted(tester.get_completions("jsonpairs --pair '[1,2]' ")) == ["blue", "red"]
+    assert sorted(tester.get_completions("jsonpairs --pair '[1,2]' red ")) == ["ball", "box"]
+    assert sorted(tester.get_completions("jsonpairs --pair 1 2 red ")) == ["ball", "box"]
