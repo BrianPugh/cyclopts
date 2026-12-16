@@ -1,5 +1,7 @@
 """Tests for bash completion script generation."""
 
+import textwrap
+from pathlib import Path
 from typing import Annotated, Literal
 
 import pytest
@@ -41,7 +43,7 @@ def test_generate_completion_script_creates_script():
     script = generate_completion_script(app_basic, "basic")
     assert script
     assert "# Bash completion for basic" in script
-    assert "complete -o filenames -F _basic basic" in script
+    assert "complete -F _basic basic" in script
 
 
 def test_basic_option_completion(bash_tester):
@@ -123,7 +125,7 @@ def test_completion_function_naming(bash_tester):
     tester = bash_tester(app_basic, "myapp")
 
     assert "_myapp" in tester.completion_script or "_myapp_completion" in tester.completion_script
-    assert "complete -o filenames -F" in tester.completion_script
+    assert "complete -F" in tester.completion_script
 
 
 def test_special_characters_in_choices(bash_tester):
@@ -833,9 +835,8 @@ def test_choice_with_whitespace(bash_tester):
     tester = bash_tester(app, "ws")
     assert tester.validate_script_syntax()
     completions = tester.get_completions("ws ")
-    # Raw in COMPREPLY: ``-o filenames`` makes readline quote it on insert.
-    assert "hello world" in completions
-    assert "hello\\ world" not in completions
+    # ``%q``-escaped so readline inserts it as one word.
+    assert "hello\\ world" in completions
     assert "hello" not in completions
     assert "world" not in completions
 
@@ -851,7 +852,7 @@ def test_choice_with_single_quote(bash_tester):
     tester = bash_tester(app, "sq")
     assert tester.validate_script_syntax()
     completions = tester.get_completions("sq ")
-    assert "a'b" in completions
+    assert "a\\'b" in completions
 
 
 def test_choice_with_backtick(bash_tester):
@@ -870,7 +871,7 @@ def test_choice_with_backtick(bash_tester):
     tester = bash_tester(app, "btk")
     assert tester.validate_script_syntax()
     completions = tester.get_completions("btk ")
-    assert "a`b" in completions
+    assert "a\\`b" in completions
 
 
 def test_choice_with_dollar(bash_tester):
@@ -884,7 +885,7 @@ def test_choice_with_dollar(bash_tester):
     tester = bash_tester(app, "dol")
     assert tester.validate_script_syntax()
     completions = tester.get_completions("dol ")
-    assert "$home" in completions
+    assert "\\$home" in completions
 
 
 def test_choice_value_after_option(bash_tester):
@@ -898,7 +899,7 @@ def test_choice_value_after_option(bash_tester):
     tester = bash_tester(app, "optchoice")
     assert tester.validate_script_syntax()
     completions = tester.get_completions("optchoice --env ")
-    assert {"a b", "c'd", "e`f"} <= set(completions)
+    assert {"a\\ b", "c\\'d", "e\\`f"} <= set(completions)
 
 
 # --- --opt=value form -------------------------------------------------------
@@ -1177,60 +1178,147 @@ def test_mixed_arity_union_positional_takes_one_slot(bash_tester):
     assert sorted(tester.get_completions("unionpos foo ")) == ["blue", "red"]
 
 
-# --- Path segment completion: ``-o filenames`` registration (#1146) ---------
+# --- Path segment completion (#1146) -----------------------------------------
 #
-# Without ``-o filenames`` readline treats path candidates as ordinary
-# words and appends a space after a completed directory, so the next path
-# segment cannot be completed. With it, readline appends a slash after a
-# directory and quotes special characters itself, which is why choice and
-# completer candidates now reach COMPREPLY raw instead of %q-escaped. The
-# non-interactive harness cannot observe readline's slash-versus-space
-# choice, so these tests pin the registration line, the candidate output
-# for a nested path, and the absence of double escaping.
+# Bash 4+ switches on ``compopt -o filenames`` only in path slots; a global
+# ``complete -o filenames`` would make readline treat command names and
+# choices as filenames too. Bash 3.2 has no ``compopt`` and falls back to the
+# global registration, with candidates added raw since readline then quotes
+# them itself. The non-interactive harness can't observe readline's
+# slash-versus-space choice, so these tests pin the registration and the
+# candidates each mode produces.
 
 
-def test_path_completion_registered_with_filenames_option(bash_tester):
-    """A Path parameter completes nested segments and registers -o filenames."""
-    import os
-    import tempfile
-    from pathlib import Path as _Path
-
+def test_registration_gated_on_bash_version(bash_tester):
     tester = bash_tester(app_positional_path, "pathpos")
     script = tester.completion_script
-    assert "complete -o filenames -F _pathpos pathpos" in script
-    assert "compgen -f" in script
+    assert (
+        textwrap.dedent(
+            """\
+        if (( BASH_VERSINFO[0] >= 4 )); then
+          complete -F _pathpos pathpos
+        else
+          _pathpos_filenames=1
+          complete -o filenames -F _pathpos pathpos
+        fi
+        """
+        )
+        in script
+    )
+    assert script.count("compopt -o filenames") == 1
     assert tester.validate_script_syntax()
 
-    with tempfile.TemporaryDirectory() as td:
-        (_Path(td) / "subdir").mkdir()
-        (_Path(td) / "subdir" / "inner.txt").write_text("x")
-        cwd = _Path.cwd()
-        try:
-            os.chdir(td)
-            first_segment = tester.get_completions("pathpos process sub")
-            second_segment = tester.get_completions("pathpos process subdir/inn")
-        finally:
-            os.chdir(cwd)
 
-    assert "subdir" in first_segment
-    assert second_segment == ["subdir/inner.txt"]
+def test_choice_slot_does_not_enable_filenames(bash_tester):
+    """A slot offering only choices leaves readline's filename handling off."""
+    tester = bash_tester(app_positional_literal, "poslit")
+    assert "compopt" not in tester.completion_script
 
 
-def test_choices_with_spaces_not_double_escaped(bash_tester):
-    """Choices reach COMPREPLY raw so readline quoting is not doubled."""
+@pytest.mark.parametrize(
+    ("filenames_mode", "expected"),
+    [
+        (False, {"hello\\ world", "a\\'b", "\\$home", "normal"}),
+        (True, {"hello world", "a'b", "$home", "normal"}),
+    ],
+)
+def test_choice_escaping_follows_mode(bash_tester, filenames_mode, expected):
+    """Choices are %q-escaped, or raw when readline quotes them (bash 3.2)."""
     app = App(name="rawchoice")
 
     @app.default
-    def m(
-        x: Literal["hello world", "a'b", "$home", "normal"] = "normal",
-        /,
-    ):
+    def m(x: Literal["hello world", "a'b", "$home", "normal"] = "normal", /):
         """Choices with spaces and special characters."""
 
     tester = bash_tester(app, "rawchoice")
-    assert "%q" not in tester.completion_script
-    assert tester.validate_script_syntax()
-    completions = tester.get_completions("rawchoice ")
-    assert {"hello world", "a'b", "$home", "normal"} <= set(completions)
-    assert "hello\\ world" not in completions
-    assert "\\$home" not in completions
+    tester.filenames_mode = filenames_mode
+    assert set(tester.get_completions("rawchoice ")) == expected
+
+
+def test_path_with_space_is_raw_in_filenames_mode(bash_tester, tmp_path):
+    (tmp_path / "a b.txt").write_text("x")
+    tester = bash_tester(app_positional_path, "pathpos")
+    tester.filenames_mode = True
+    assert tester.get_completions("pathpos process a") == ["a b.txt"]
+
+
+def test_path_completes_nested_segment(bash_tester, tmp_path):
+    (tmp_path / "subdir").mkdir()
+    (tmp_path / "subdir" / "inner.txt").write_text("x")
+    tester = bash_tester(app_positional_path, "pathpos")
+    assert "subdir" in tester.get_completions("pathpos process sub")
+    assert tester.get_completions("pathpos process subdir/inn") == ["subdir/inner.txt"]
+
+
+@pytest.mark.parametrize("typed", ["my\\ dir/", "'my dir/", '"my dir/'])
+def test_path_completes_inside_quoted_directory(bash_tester, tmp_path, typed):
+    """An escaped or quoted prefix is dequoted before it reaches compgen."""
+    (tmp_path / "my dir").mkdir()
+    (tmp_path / "my dir" / "a b.txt").write_text("x")
+    tester = bash_tester(app_positional_path, "pathpos")
+    assert tester.get_completions(f"pathpos process {typed}") == ["my\\ dir/a\\ b.txt"]
+
+
+def test_path_with_space_is_one_candidate(bash_tester, tmp_path):
+    (tmp_path / "a b.txt").write_text("x")
+    tester = bash_tester(app_positional_path, "pathpos")
+    assert tester.get_completions("pathpos process a") == ["a\\ b.txt"]
+
+
+# --- Readline insertion in a live interactive bash ----------------------------
+#
+# Bash 4+ takes the ``compopt`` path and bash 3.2 (macOS's /bin/bash) the
+# ``complete -o filenames`` fallback; CI covers both through its Linux and
+# macOS runners.
+
+app_live = App(name="live")
+
+
+@app_live.command
+def sign(apk: Path):
+    pass
+
+
+@app_live.command
+def docs():
+    pass
+
+
+@app_live.command
+def pick(value: Literal["hello world", "normal"]):
+    pass
+
+
+@pytest.fixture
+def live_tree(tmp_path):
+    (tmp_path / "src" / "inner").mkdir(parents=True)
+    (tmp_path / "src" / "inner" / "file.txt").write_text("x")
+    (tmp_path / "my dir").mkdir()
+    (tmp_path / "my dir" / "a b.txt").write_text("x")
+
+
+@pytest.mark.slow
+@pytest.mark.usefixtures("live_tree")
+@pytest.mark.parametrize(
+    ("typed", "expected"),
+    [
+        ("live sign ./sr", "live sign ./src/"),
+        ("live sign ./src/in", "live sign ./src/inner/"),
+        ("live sign ./src/inner/", "live sign ./src/inner/file.txt "),
+        ("live sign my", "live sign my\\ dir/"),
+        ("live sign my\\ dir/a", "live sign my\\ dir/a\\ b.txt "),
+        ("live sign 'my dir/a", "live sign 'my dir/a b.txt' "),
+        ("live pick hello", "live pick hello\\ world "),
+    ],
+)
+def test_live_path_and_choice_insertion(bash_interactive, typed, expected):
+    """Directories get a trailing slash and values are quoted exactly once."""
+    assert bash_interactive(app_live, "live", typed) == expected
+
+
+@pytest.mark.slow
+def test_live_directory_does_not_hijack_command(bash_interactive, bash_major_version, tmp_path):
+    """Bash 4+ limits filename handling to path slots; 3.2 can only register it globally."""
+    (tmp_path / "docs").mkdir()
+    expected = "live docs " if bash_major_version >= 4 else "live docs/"
+    assert bash_interactive(app_live, "live", "live do") == expected
