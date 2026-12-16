@@ -1193,3 +1193,41 @@ def test_multi_word_option_value_is_not_a_positional(bash_tester):
     assert sorted(tester.get_completions("tupleopt --point 1 2 ")) == ["blue", "red"]
     assert sorted(tester.get_completions("tupleopt --point 1 2 red ")) == ["ball", "box"]
     assert sorted(tester.get_completions("tupleopt --label x red ")) == ["ball", "box"]
+
+
+def test_option_name_that_is_a_flag_elsewhere_skips_one_word(bash_tester):
+    app = App(name="shared")
+
+    @app.command
+    def a(*, point: tuple[int, int] = (0, 0)):
+        pass
+
+    @app.command
+    def b(
+        color: Literal["red", "blue"],
+        shape: Literal["box", "ball"] = "box",
+        *,
+        point: bool = False,
+        quiet: bool = False,
+    ):
+        pass
+
+    tester = bash_tester(app, "shared")
+    assert sorted(tester.get_completions("shared b --point --quiet red ")) == ["ball", "box"]
+
+
+def test_list_of_tuples_option_skips_one_tuple(bash_tester):
+    app = App(name="pairs")
+
+    @app.default
+    def main(
+        color: Literal["red", "blue"],
+        shape: Literal["box", "ball"] = "box",
+        *,
+        pair: list[tuple[int, str]] | None = None,
+    ):
+        pass
+
+    tester = bash_tester(app, "pairs")
+    assert sorted(tester.get_completions("pairs --pair 1 one ")) == ["blue", "red"]
+    assert sorted(tester.get_completions("pairs --pair 1 one red ")) == ["ball", "box"]

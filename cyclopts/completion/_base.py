@@ -204,12 +204,33 @@ def positional_word_count(argument: Argument) -> int:
         it sees, which a static script cannot know.
     """
     count, consume_all = argument.token_count()
-    if consume_all:
+    if consume_all or _is_mixed_arity_union(argument):
         return 1
+    return max(count, 1)
+
+
+def _is_mixed_arity_union(argument: Argument) -> bool:
     hint = resolve(argument.hint)
-    if argument.parameter.n_tokens is None and is_union(hint):
-        if len({token_count(member)[0] for member in get_args(hint) if not is_nonetype(member)}) > 1:
-            return 1
+    if argument.parameter.n_tokens is not None or not is_union(hint):
+        return False
+    return len({token_count(member)[0] for member in get_args(hint) if not is_nonetype(member)}) > 1
+
+
+def option_word_count(argument: Argument) -> int:
+    """Words an option's value occupies in a static script; ``0`` for a flag.
+
+    ``1`` where the count depends on what is typed: ``consume_multiple``, a
+    union whose members differ, and a class that also takes a JSON object.
+    """
+    if argument.is_flag():
+        return 0
+    count, consume_all = argument.token_count()
+    if consume_all and argument.parameter.consume_multiple:
+        return 1
+    if argument._accepts_keywords and argument._should_attempt_json_dict(["{"]):
+        return 1
+    if argument._use_pydantic_type_adapter or _is_mixed_arity_union(argument):
+        return 1
     return max(count, 1)
 
 
@@ -217,17 +238,15 @@ def multi_word_option_counts(completion_data: dict[tuple[str, ...], CompletionDa
     """Options whose value spans several words (``--point 1 2``), by name.
 
     Static scripts walk the command line with one option list for every
-    command, so a name whose word count differs between commands is left out
-    (those scripts then skip one word, as for any other option).
+    command, so a name whose word count differs between commands (or that is
+    a flag in one of them) is left out; those scripts then skip one word.
     """
     counts: dict[str, set[int]] = {}
     for data in completion_data.values():
         for argument in data.arguments:
-            if argument.is_flag():
-                continue
             for name in argument.parameter.name or ():
                 if name.startswith("-"):
-                    counts.setdefault(name, set()).add(positional_word_count(argument))
+                    counts.setdefault(name, set()).add(option_word_count(argument))
     return {name: min(v) for name, v in counts.items() if len(v) == 1 and min(v) > 1}
 
 
