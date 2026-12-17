@@ -8,6 +8,7 @@ import sys
 import typing
 from collections import deque
 from collections.abc import Callable, Iterable, Mapping, Sequence
+from contextvars import ContextVar
 from datetime import date, datetime, time, timedelta, timezone
 from decimal import Decimal
 from enum import Enum, Flag
@@ -302,14 +303,19 @@ def _slice(type_: type[slice], s: str) -> slice:
     )
 
 
+# Set while converting a token to a class's ``*args`` annotation. Classes reached from there get the raw
+# string, so annotations that point at each other (``A(*args: B)``, ``B(*args: A)``) can't recurse.
+_converting_var_positional: ContextVar[bool] = ContextVar("_converting_var_positional", default=False)
+
+
 @lru_cache(maxsize=1024)
 def _get_var_positional_annotation(type_: type) -> Any:
     """Return the type a single token should be converted to for ``*args`` on ``type_.__init__``.
 
-    ``*args: *tuple[T, ...]`` (or ``Unpack[tuple[T, ...]]``) is unwrapped to ``T``, and ``type_`` itself
-    is dropped from a union annotation.
+    ``*args: *tuple[T, ...]`` (or ``Unpack[tuple[T, ...]]``) is unwrapped to ``T``.
     Returns ``None`` when the token should be passed as a raw ``str``: no annotation, a ``str``/``Any``
-    annotation, or an annotation that doesn't describe exactly 1 scalar token (e.g. a container).
+    annotation, an annotation that refers to ``type_`` (itself, a base, or ``Self``), or an annotation
+    that doesn't describe exactly 1 scalar token (e.g. a container).
     """
     try:
         sig = inspect.signature(type_.__init__)
@@ -359,8 +365,14 @@ def _references_class(type_: type, annotation: Any) -> bool:
     members = get_args(annotation) if is_union(annotation) else (annotation,)
     for member in members:
         member = resolve(member)
-        if member is typing.Self or (isinstance(member, type) and issubclass(type_, member)):
+        if member is typing.Self:
             return True
+        try:
+            if isinstance(member, type) and issubclass(type_, member):
+                return True
+        except TypeError:
+            # e.g. a ``Protocol`` that isn't ``@runtime_checkable``.
+            pass
     return False
 
 
@@ -1018,10 +1030,13 @@ def _convert(
                     resolved_converter = _get_converter(type_)
                     var_arg_type = (
                         _get_var_positional_annotation(type_)
-                        if resolved_converter is _construct and not is_builtin(type_)
+                        if resolved_converter is _construct
+                        and not is_builtin(type_)
+                        and not _converting_var_positional.get()
                         else None
                     )
                     if var_arg_type is not None:
+                        reset_token = _converting_var_positional.set(True)
                         try:
                             converted = _convert_entry(
                                 var_arg_type,
@@ -1033,6 +1048,11 @@ def _convert(
                             # The error should name the parameter's class, which is what the user annotated.
                             e.target_type = type_
                             raise
+                        except TypeError as e:
+                            # The annotation can't be built from a string (e.g. an ABC or ``Protocol``).
+                            raise CoercionError(token=token, target_type=type_) from e
+                        finally:
+                            _converting_var_positional.reset(reset_token)
                         out = type_(converted)
                     else:
                         out = resolved_converter(type_, token.value)

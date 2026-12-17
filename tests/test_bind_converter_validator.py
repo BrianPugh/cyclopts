@@ -2,7 +2,7 @@ import os
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Annotated, Optional, Self, Union, Unpack
+from typing import Annotated, Optional, Protocol, Self, Union, Unpack
 from unittest.mock import Mock
 
 import pytest
@@ -598,6 +598,25 @@ class SelfRefSub(SelfRefBase):
     pass
 
 
+class MutualRefA:
+    def __init__(self, *args: "MutualRefB"):
+        self.args = args
+
+
+class MutualRefB:
+    def __init__(self, *args: MutualRefA):
+        self.args = args
+
+
+class NotRuntimeCheckable(Protocol):
+    def method(self) -> None: ...
+
+
+class ProtocolArgs:
+    def __init__(self, *args: NotRuntimeCheckable):
+        self.args = args
+
+
 @pytest.mark.parametrize(
     "type_",
     [
@@ -638,3 +657,18 @@ def test_convert_var_positional_multi_token_annotation(annotation):
     res = convert(ContainerArgs, ["5"])
     assert isinstance(res, ContainerArgs)
     assert res.args == ("5",)
+
+
+def test_convert_var_positional_mutual_reference():
+    """Only the outer class's ``*args`` annotation is applied; the inner class gets the raw string."""
+    res = convert(MutualRefA, ["5"])
+    assert isinstance(res, MutualRefA)
+    (inner,) = res.args
+    assert isinstance(inner, MutualRefB)
+    assert inner.args == ("5",)
+
+
+def test_convert_var_positional_non_runtime_checkable_protocol():
+    """A non-runtime-checkable ``Protocol`` can't be built from a string, so it's a coercion error."""
+    with pytest.raises(CoercionError):
+        convert(ProtocolArgs, ["5"])
