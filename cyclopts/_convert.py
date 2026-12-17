@@ -22,6 +22,7 @@ from typing import (
     Union,
     get_args,
     get_origin,
+    get_type_hints,
 )
 
 from cyclopts.annotations import (
@@ -34,10 +35,12 @@ from cyclopts.annotations import (
     is_nonetype,
     is_pydantic_leaf,
     is_union,
+    is_unpack,
     resolve,
     resolve_new_type,
     resolve_optional,
     resolve_type_var,
+    resolve_unpack,
 )
 from cyclopts.exceptions import CoercionError, CycloptsError, ValidationError
 from cyclopts.field_info import FieldInfo, get_field_infos, is_structured_type
@@ -376,10 +379,63 @@ def _any(type_: Any, s: str) -> Any:
     return s if type_ is Any else type_(s)
 
 
+# Types a class's ``*args`` annotation may name for :func:`_construct` to convert the token first.
+# Deliberately closed and matched by identity: an ``*args`` annotation describes what a (often third-party)
+# constructor *accepts*, so anything broader (unions, containers, ABCs, other classes) is better served by
+# the raw string, and converting into another class could re-enter this fallback.
+_VAR_POSITIONAL_SCALARS = frozenset(
+    {int, float, complex, bool, bytes, bytearray, Decimal, date, datetime, time, timedelta}
+)
+
+
+@lru_cache(maxsize=1024)
+def _var_positional_scalar(type_: type) -> type | None:
+    """Return the scalar type ``type_.__init__``'s ``*args`` is annotated with, if it's in ``_VAR_POSITIONAL_SCALARS``.
+
+    ``Annotated``, ``Optional`` and a homogeneous ``*tuple[T, ...]`` are unwrapped first.
+    """
+    init = type_.__init__
+    try:
+        name = next(
+            (p.name for p in inspect.signature(init).parameters.values() if p.kind is p.VAR_POSITIONAL),
+            None,
+        )
+        hint = get_type_hints(init).get(name) if name else None
+    except (ValueError, TypeError, NameError, AttributeError):
+        return None
+    if hint is None:
+        return None
+    if is_unpack(hint):
+        hint = resolve_unpack(hint)
+        args = get_args(hint)
+        if get_origin(hint) is not tuple or len(args) != 2 or args[1] is not Ellipsis:
+            return None
+        hint = args[0]
+    hint = resolve(hint)
+    try:
+        return hint if hint in _VAR_POSITIONAL_SCALARS else None
+    except TypeError:  # unhashable hint
+        return None
+
+
 def _construct(type_: Any, s: str) -> Any:
-    """Fallback converter for types without a ``_converters`` entry: call the type with the string."""
+    """Fallback converter for types without a ``_converters`` entry: call the type with the string.
+
+    If the type is a user class whose ``*args`` is annotated with a simple scalar (e.g. ``*args: int``),
+    the string is converted to that scalar first.
+    """
     # ``object()`` takes no arguments; an ``object`` hint accepts any value, so keep the string like ``Any``.
-    return s if type_ is object else type_(s)
+    if type_ is object:
+        return s
+    if isinstance(type_, type) and not is_builtin(type_) and (scalar := _var_positional_scalar(type_)) is not None:
+        try:
+            value = _get_converter(scalar)(scalar, s)
+        except CoercionError as e:
+            # The error should name the class the user annotated their parameter with.
+            e.target_type = type_
+            raise
+        return type_(value)
+    return type_(s)
 
 
 # For types that need more logic than just invoking their type.
@@ -931,9 +987,9 @@ def _convert(
             # e.g. a config file's ``null`` for an ``int`` or a dataclass.
             raise CoercionError(token=token.evolve(value="null"), target_type=type_)
         field_infos = get_field_infos(type_)
-        # Hope that if there is no field_info, that it takes `*args` and would be happy with a single ``str`` input.
+        # Hope that if there is no field_info, that it takes `*args` and would be happy with a single token.
         # This is common for many types, such as libraries that try to mimic pathlib.Path interface.
-        # TODO: This doesn't respect the type-annotation of ``*args``.
+        # ``_construct`` honors a simple scalar ``*args`` annotation; anything else receives the raw ``str``.
         if is_builtin(type_) or not field_infos:
             assert isinstance(token, Token)
             try:
