@@ -2,7 +2,7 @@ import os
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Annotated, Union, Unpack
+from typing import Annotated, Optional, Self, Union, Unpack
 from unittest.mock import Mock
 
 import pytest
@@ -569,12 +569,52 @@ class SelfRefOrInt:
         self.args = args
 
 
-@pytest.mark.parametrize("type_, expected", [(SelfRefOrStr, ("5",)), (SelfRefOrInt, (5,))])
-def test_convert_var_positional_self_referencing_union(type_, expected):
-    """The class itself is dropped from a union ``*args`` annotation instead of being nested."""
+class OptionalSelfRef:
+    def __init__(self, *args: Optional["OptionalSelfRef"]):  # noqa: UP045
+        self.args = args
+
+
+class TypingSelfRef:
+    def __init__(self, *args: Self):
+        self.args = args
+
+
+class AnnotatedSelfRef:
+    def __init__(self, *args: Annotated["AnnotatedSelfRef", "meta"]):
+        self.args = args
+
+
+class AnnotatedUnionSelfRef:
+    def __init__(self, *args: Annotated[Union["AnnotatedUnionSelfRef", str], "meta"]):  # noqa: UP007
+        self.args = args
+
+
+class SelfRefBase:
+    def __init__(self, *args: Union["SelfRefBase", str]):  # noqa: UP007
+        self.args = args
+
+
+class SelfRefSub(SelfRefBase):
+    pass
+
+
+@pytest.mark.parametrize(
+    "type_",
+    [
+        SelfRefOrStr,
+        SelfRefOrInt,
+        OptionalSelfRef,
+        TypingSelfRef,
+        AnnotatedSelfRef,
+        AnnotatedUnionSelfRef,
+        SelfRefSub,
+    ],
+)
+def test_convert_var_positional_self_referencing_annotation(type_):
+    """An ``*args`` annotation that refers back to the class passes the raw string instead of nesting."""
     res = convert(type_, ["5"])
     assert isinstance(res, type_)
-    assert res.args == expected
+    assert res.args == ("5",)
 
 
 @pytest.mark.parametrize(

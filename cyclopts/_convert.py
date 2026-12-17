@@ -338,15 +338,8 @@ def _single_token_element_type(type_: type, annotation: Any) -> Any:
             return None
         annotation = unpacked_args[0]
 
-    if is_union(annotation):
-        # e.g. ``MyPath.__init__(self, *args: Union["MyPath", str])``; converting into ``MyPath`` itself
-        # would recurse and nest instances.
-        members = tuple(m for m in get_args(annotation) if m is not type_)
-        if not members:
-            return None
-        annotation = members[0] if len(members) == 1 else Union[members]  # pyright: ignore  # noqa: UP007
-
-    if annotation is type_ or annotation is str or annotation is Any:
+    resolved = resolve(annotation)
+    if resolved is str or resolved is Any or _references_class(type_, resolved):
         return None
 
     try:
@@ -355,6 +348,20 @@ def _single_token_element_type(type_: type, annotation: Any) -> Any:
     except (TypeError, ValueError):
         return None
     return annotation
+
+
+def _references_class(type_: type, annotation: Any) -> bool:
+    """Whether ``annotation`` (or any union member) is ``type_``, one of its bases, or ``Self``.
+
+    Converting a token into such an annotation would construct ``type_`` (or a base) from the token and
+    then pass that instance into ``type_`` again.
+    """
+    members = get_args(annotation) if is_union(annotation) else (annotation,)
+    for member in members:
+        member = resolve(member)
+        if member is typing.Self or (isinstance(member, type) and issubclass(type_, member)):
+            return True
+    return False
 
 
 def get_enum_member(
