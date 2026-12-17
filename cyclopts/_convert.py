@@ -392,17 +392,17 @@ _VAR_POSITIONAL_SCALARS = frozenset(
 def _var_positional_scalar(type_: type) -> type | None:
     """Return the scalar type ``type_.__init__``'s ``*args`` is annotated with, if it's in ``_VAR_POSITIONAL_SCALARS``.
 
-    ``Annotated``, ``Optional``, ``NewType``, a bound ``TypeVar`` and a homogeneous ``*tuple[T, ...]`` are
-    unwrapped first, as for parameter annotations. Only the type is used; ``Parameter`` metadata inside the
-    annotation (e.g. a ``validator``) is ignored.
+    ``*args`` must be the first parameter after ``self``; otherwise the token would be passed to an earlier
+    parameter. ``Annotated``, ``Optional``, ``NewType``, a bound ``TypeVar`` and a homogeneous
+    ``*tuple[T, ...]`` are unwrapped first, as for parameter annotations. Only the type is used;
+    ``Parameter`` metadata inside the annotation (e.g. a ``validator``) is ignored.
     """
     init = type_.__init__
     try:
-        name = next(
-            (p.name for p in inspect.signature(init).parameters.values() if p.kind is p.VAR_POSITIONAL),
-            None,
-        )
-        hint = get_type_hints(init).get(name) if name else None
+        params = list(inspect.signature(init).parameters.values())[1:]  # Drop ``self``.
+        if not params or params[0].kind is not inspect.Parameter.VAR_POSITIONAL:
+            return None
+        hint = get_type_hints(init).get(params[0].name)
     except Exception:
         # Annotations are arbitrary expressions (e.g. a function-local forward reference, or a malformed
         # string); structured types like a fieldless dataclass reach here without ``get_field_infos`` having

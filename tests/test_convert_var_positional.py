@@ -111,6 +111,21 @@ def test_var_positional_unresolvable_annotation_receives_str(annotation):
     assert res.args == ("5",)
 
 
+def test_var_positional_after_positional_parameter_receives_str():
+    """The token goes to the leading parameter, so the ``*args`` annotation doesn't apply to it."""
+
+    @dataclass(init=False)
+    class Leading:
+        def __init__(self, name: str, *rest: int):
+            self.name = name
+            self.rest = rest
+
+    res = convert(Leading, ["abc"])
+    assert isinstance(res, Leading)
+    assert res.name == "abc"
+    assert res.rest == ()
+
+
 def test_var_positional_inherited_init():
     class Base:
         def __init__(self, *args: int):
