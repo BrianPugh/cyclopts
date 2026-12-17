@@ -20,7 +20,6 @@ from typing import (
     Literal,
     TypeVar,
     Union,
-    Unpack,
     get_args,
     get_origin,
     get_type_hints,
@@ -36,10 +35,12 @@ from cyclopts.annotations import (
     is_nonetype,
     is_pydantic_leaf,
     is_union,
+    is_unpack,
     resolve,
     resolve_new_type,
     resolve_optional,
     resolve_type_var,
+    resolve_unpack,
 )
 from cyclopts.exceptions import CoercionError, CycloptsError, ValidationError
 from cyclopts.field_info import FieldInfo, get_field_infos, is_structured_type
@@ -303,10 +304,12 @@ def _slice(type_: type[slice], s: str) -> slice:
 
 @lru_cache(maxsize=1024)
 def _get_var_positional_annotation(type_: type) -> Any:
-    """Return the per-element type annotation for ``*args`` on ``type_.__init__``, if any.
+    """Return the type a single token should be converted to for ``*args`` on ``type_.__init__``.
 
-    ``*args: *tuple[T, ...]`` (or ``Unpack[tuple[T, ...]]``) is unwrapped to ``T``.
-    Returns ``None`` when there is no usable annotation.
+    ``*args: *tuple[T, ...]`` (or ``Unpack[tuple[T, ...]]``) is unwrapped to ``T``, and ``type_`` itself
+    is dropped from a union annotation.
+    Returns ``None`` when the token should be passed as a raw ``str``: no annotation, a ``str``/``Any``
+    annotation, or an annotation that doesn't describe exactly 1 scalar token (e.g. a container).
     """
     try:
         sig = inspect.signature(type_.__init__)
@@ -320,16 +323,38 @@ def _get_var_positional_annotation(type_: type) -> Any:
         annotation = hints.get(param.name, param.annotation)
         if annotation is inspect.Parameter.empty:
             return None
-        if get_origin(annotation) is Unpack:
-            # Only a homogeneous ``tuple[T, ...]`` maps onto a single token; heterogeneous
-            # tuples and ``TypeVarTuple`` fall back to passing the raw string.
-            (unpacked,) = get_args(annotation)
-            unpacked_args = get_args(unpacked)
-            if get_origin(unpacked) is tuple and len(unpacked_args) == 2 and unpacked_args[1] is Ellipsis:
-                return unpacked_args[0]
-            return None
-        return annotation
+        return _single_token_element_type(type_, annotation)
     return None
+
+
+def _single_token_element_type(type_: type, annotation: Any) -> Any:
+    """Normalize a ``*args`` annotation of ``type_``; see :func:`_get_var_positional_annotation`."""
+    if is_unpack(annotation):
+        # Only a homogeneous ``tuple[T, ...]`` describes each element; heterogeneous tuples
+        # and ``TypeVarTuple`` don't.
+        unpacked = resolve_unpack(annotation)
+        unpacked_args = get_args(unpacked)
+        if get_origin(unpacked) is not tuple or len(unpacked_args) != 2 or unpacked_args[1] is not Ellipsis:
+            return None
+        annotation = unpacked_args[0]
+
+    if is_union(annotation):
+        # e.g. ``MyPath.__init__(self, *args: Union["MyPath", str])``; converting into ``MyPath`` itself
+        # would recurse and nest instances.
+        members = tuple(m for m in get_args(annotation) if m is not type_)
+        if not members:
+            return None
+        annotation = members[0] if len(members) == 1 else Union[members]  # pyright: ignore  # noqa: UP007
+
+    if annotation is type_ or annotation is str or annotation is Any:
+        return None
+
+    try:
+        if token_count(annotation) != (1, False):
+            return None
+    except (TypeError, ValueError):
+        return None
+    return annotation
 
 
 def get_enum_member(
@@ -989,7 +1014,7 @@ def _convert(
                         if resolved_converter is _construct and not is_builtin(type_)
                         else None
                     )
-                    if var_arg_type is not None and var_arg_type not in (str, Any):
+                    if var_arg_type is not None:
                         try:
                             converted = _convert_entry(
                                 var_arg_type,
@@ -998,7 +1023,7 @@ def _convert(
                                 name=name,
                             )
                         except CoercionError as e:
-                            # Report the user-facing class, not its ``*args`` element type.
+                            # The error should name the parameter's class, which is what the user annotated.
                             e.target_type = type_
                             raise
                         out = type_(converted)

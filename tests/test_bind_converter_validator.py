@@ -1,7 +1,8 @@
 import os
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Annotated, Unpack
+from typing import Annotated, Union, Unpack
 from unittest.mock import Mock
 
 import pytest
@@ -556,3 +557,44 @@ def test_convert_var_positional_invalid_names_class(app):
 
     assert e.value.target_type is CustomIntArgs
     assert "CustomIntArgs" in str(e.value)
+
+
+class SelfRefOrStr:
+    def __init__(self, *args: Union["SelfRefOrStr", str]):  # noqa: UP007
+        self.args = args
+
+
+class SelfRefOrInt:
+    def __init__(self, *args: "SelfRefOrInt | int"):
+        self.args = args
+
+
+@pytest.mark.parametrize("type_, expected", [(SelfRefOrStr, ("5",)), (SelfRefOrInt, (5,))])
+def test_convert_var_positional_self_referencing_union(type_, expected):
+    """The class itself is dropped from a union ``*args`` annotation instead of being nested."""
+    res = convert(type_, ["5"])
+    assert isinstance(res, type_)
+    assert res.args == expected
+
+
+@pytest.mark.parametrize(
+    "annotation",
+    [
+        Iterable[str],
+        Union[Sequence[str], str],  # noqa: UP007
+        tuple[int, int],
+        list[int],
+    ],
+)
+def test_convert_var_positional_multi_token_annotation(annotation):
+    """An ``*args`` annotation that doesn't describe a single scalar token passes the raw string."""
+
+    class ContainerArgs:
+        def __init__(self, *args):
+            self.args = args
+
+    ContainerArgs.__init__.__annotations__["args"] = annotation
+
+    res = convert(ContainerArgs, ["5"])
+    assert isinstance(res, ContainerArgs)
+    assert res.args == ("5",)
