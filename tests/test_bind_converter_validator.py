@@ -1,5 +1,7 @@
+import os
 from dataclasses import dataclass
-from typing import Annotated
+from pathlib import Path
+from typing import Annotated, Unpack
 from unittest.mock import Mock
 
 import pytest
@@ -506,3 +508,51 @@ def test_convert_var_positional_invalid():
 
     with pytest.raises(CoercionError):
         convert(CustomIntArgs, ["not_an_int"])
+
+
+def test_convert_var_positional_pathlike_annotation():
+    class PathLikeImitation:
+        def __init__(self, *args: os.PathLike[str]):
+            self.args = args
+
+    res = convert(PathLikeImitation, ["foo"])
+    assert isinstance(res, PathLikeImitation)
+    assert res.args == (Path("foo"),)
+
+
+def test_convert_var_positional_unpack_annotation():
+    class UnpackedIntArgs:
+        def __init__(self, *args: Unpack[tuple[int, ...]]):
+            self.args = args
+
+    res = convert(UnpackedIntArgs, ["5"])
+    assert isinstance(res, UnpackedIntArgs)
+    assert res.args == (5,)
+
+
+def test_convert_var_positional_heterogeneous_unpack_annotation():
+    """A mixed-type unpacked tuple can't describe a single token, so the raw string is passed."""
+
+    class MixedArgs:
+        def __init__(self, *args: Unpack[tuple[int, str]]):
+            self.args = args
+
+    res = convert(MixedArgs, ["5"])
+    assert isinstance(res, MixedArgs)
+    assert res.args == ("5",)
+
+
+def test_convert_var_positional_invalid_names_class(app):
+    class CustomIntArgs:
+        def __init__(self, *args: int):
+            self.args = args
+
+    @app.default
+    def main(x: CustomIntArgs):
+        pass
+
+    with pytest.raises(CoercionError) as e:
+        app(["abc"], exit_on_error=False)
+
+    assert e.value.target_type is CustomIntArgs
+    assert "CustomIntArgs" in str(e.value)

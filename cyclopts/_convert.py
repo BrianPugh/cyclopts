@@ -20,6 +20,7 @@ from typing import (
     Literal,
     TypeVar,
     Union,
+    Unpack,
     get_args,
     get_origin,
     get_type_hints,
@@ -300,8 +301,13 @@ def _slice(type_: type[slice], s: str) -> slice:
     )
 
 
+@lru_cache(maxsize=1024)
 def _get_var_positional_annotation(type_: type) -> Any:
-    """Return the resolved type annotation for ``*args`` on ``type_.__init__``, if any."""
+    """Return the per-element type annotation for ``*args`` on ``type_.__init__``, if any.
+
+    ``*args: *tuple[T, ...]`` (or ``Unpack[tuple[T, ...]]``) is unwrapped to ``T``.
+    Returns ``None`` when there is no usable annotation.
+    """
     try:
         sig = inspect.signature(type_.__init__)
         hints = get_type_hints(type_.__init__, include_extras=True)
@@ -309,11 +315,20 @@ def _get_var_positional_annotation(type_: type) -> Any:
         return None
 
     for param in sig.parameters.values():
-        if param.kind == inspect.Parameter.VAR_POSITIONAL:
-            annotation = hints.get(param.name, param.annotation)
-            if annotation is not inspect.Parameter.empty:
-                return annotation
+        if param.kind != inspect.Parameter.VAR_POSITIONAL:
+            continue
+        annotation = hints.get(param.name, param.annotation)
+        if annotation is inspect.Parameter.empty:
             return None
+        if get_origin(annotation) is Unpack:
+            # Only a homogeneous ``tuple[T, ...]`` maps onto a single token; heterogeneous
+            # tuples and ``TypeVarTuple`` fall back to passing the raw string.
+            (unpacked,) = get_args(annotation)
+            unpacked_args = get_args(unpacked)
+            if get_origin(unpacked) is tuple and len(unpacked_args) == 2 and unpacked_args[1] is Ellipsis:
+                return unpacked_args[0]
+            return None
+        return annotation
     return None
 
 
@@ -949,7 +964,8 @@ def _convert(
             # e.g. a config file's ``null`` for an ``int`` or a dataclass.
             raise CoercionError(token=token.evolve(value="null"), target_type=type_)
         field_infos = get_field_infos(type_)
-        # Hope that if there is no field_info, that it takes `*args` and would be happy with a single ``str`` input.
+        # Hope that if there is no field_info, that it takes `*args` and would be happy with a single token,
+        # converted to the ``*args`` annotation if there is one, otherwise passed as a ``str``.
         # This is common for many types, such as libraries that try to mimic pathlib.Path interface.
         if is_builtin(type_) or not field_infos:
             assert isinstance(token, Token)
@@ -974,12 +990,17 @@ def _convert(
                         else None
                     )
                     if var_arg_type is not None and var_arg_type not in (str, Any):
-                        converted = _convert_entry(
-                            var_arg_type,
-                            [token],
-                            converter=converter,
-                            name_transform=name_transform,
-                        )
+                        try:
+                            converted = _convert_entry(
+                                var_arg_type,
+                                [token],
+                                name_transform=name_transform,
+                                name=name,
+                            )
+                        except CoercionError as e:
+                            # Report the user-facing class, not its ``*args`` element type.
+                            e.target_type = type_
+                            raise
                         out = type_(converted)
                     else:
                         out = resolved_converter(type_, token.value)
