@@ -22,7 +22,6 @@ from typing import (
     Union,
     get_args,
     get_origin,
-    get_type_hints,
 )
 
 from cyclopts.annotations import (
@@ -43,7 +42,7 @@ from cyclopts.annotations import (
     resolve_unpack,
 )
 from cyclopts.exceptions import CoercionError, CycloptsError, ValidationError
-from cyclopts.field_info import FieldInfo, get_field_infos, is_structured_type
+from cyclopts.field_info import FieldInfo, _generic_class_field_infos, get_field_infos, is_structured_type
 from cyclopts.utils import UNSET, default_name_transform, grouper, is_builtin, is_class_and_subclass
 
 if sys.version_info >= (3, 12):  # pragma: no cover
@@ -379,12 +378,20 @@ def _any(type_: Any, s: str) -> Any:
     return s if type_ is Any else type_(s)
 
 
-# Types a class's ``*args`` annotation may name for :func:`_construct` to convert the token first.
-# Deliberately closed and matched by identity: an ``*args`` annotation describes what a (often third-party)
-# constructor *accepts*, so anything broader (unions, containers, ABCs, other classes) is better served by
-# the raw string, and converting into another class could re-enter this fallback.
-_VAR_POSITIONAL_SCALARS = frozenset(
-    {int, float, complex, bool, bytes, bytearray, Decimal, date, datetime, time, timedelta, timezone}
+# Closed, identity-matched set: broader ``*args`` annotations (unions, containers, classes) keep the raw string.
+_VAR_POSITIONAL_SCALARS = (
+    int,
+    float,
+    complex,
+    bool,
+    bytes,
+    bytearray,
+    Decimal,
+    date,
+    datetime,
+    time,
+    timedelta,
+    timezone,
 )
 
 
@@ -397,19 +404,14 @@ def _var_positional_scalar(type_: type) -> type | None:
     ``*tuple[T, ...]`` are unwrapped first, as for parameter annotations. Only the type is used;
     ``Parameter`` metadata inside the annotation (e.g. a ``validator``) is ignored.
     """
-    init = type_.__init__
     try:
-        params = list(inspect.signature(init).parameters.values())[1:]  # Drop ``self``.
-        if not params or params[0].kind is not inspect.Parameter.VAR_POSITIONAL:
-            return None
-        hint = get_type_hints(init).get(params[0].name)
+        first = next(iter(_generic_class_field_infos(type_, include_var_positional=True).values()), None)
     except Exception:
-        # Annotations are arbitrary expressions (e.g. a function-local forward reference, or a malformed
-        # string); structured types like a fieldless dataclass reach here without ``get_field_infos`` having
-        # evaluated ``__init__``'s annotations. Any failure keeps the raw-string behavior.
+        # Annotations are arbitrary expressions; any evaluation failure keeps the raw string.
         return None
-    if hint is None:
+    if first is None or first.kind is not first.VAR_POSITIONAL:
         return None
+    hint = first.annotation
     if is_unpack(hint):
         hint = resolve_unpack(hint)
         args = get_args(hint)
@@ -417,10 +419,7 @@ def _var_positional_scalar(type_: type) -> type | None:
             return None
         hint = args[0]
     hint = resolve(hint)
-    try:
-        return hint if hint in _VAR_POSITIONAL_SCALARS else None
-    except TypeError:  # unhashable hint
-        return None
+    return hint if hint in _VAR_POSITIONAL_SCALARS else None
 
 
 def _construct(type_: Any, s: str) -> Any:

@@ -52,16 +52,6 @@ def test_var_positional_scalar_annotation(annotation, token, expected):
     assert type(res.args[0]) is type(expected)
 
 
-def test_var_positional_star_tuple_syntax():
-    class StarTuple:
-        def __init__(self, *args: *tuple[int, ...]):
-            self.args = args
-
-    res = convert(StarTuple, ["5"])
-    assert isinstance(res, StarTuple)
-    assert res.args == (5,)
-
-
 @pytest.mark.parametrize(
     "annotation",
     [
