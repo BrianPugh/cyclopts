@@ -403,9 +403,10 @@ def _var_positional_scalar(type_: type) -> type | None:
             None,
         )
         hint = get_type_hints(init).get(name) if name else None
-    except (ValueError, TypeError, AttributeError, NameError):
-        # ``NameError``: e.g. a function-local class; structured types like a fieldless dataclass reach here
-        # without ``get_field_infos`` having resolved ``__init__``'s annotations.
+    except Exception:
+        # Annotations are arbitrary expressions (e.g. a function-local forward reference, or a malformed
+        # string); structured types like a fieldless dataclass reach here without ``get_field_infos`` having
+        # evaluated ``__init__``'s annotations. Any failure keeps the raw-string behavior.
         return None
     if hint is None:
         return None

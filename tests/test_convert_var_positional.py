@@ -95,19 +95,20 @@ def test_var_positional_unannotated_receives_str():
     assert res.args == ("5",)
 
 
-def test_var_positional_unresolvable_annotation_receives_str():
-    def make():
-        @dataclass(init=False)
-        class LocalVarArgs:
-            def __init__(self, *args: "LocalVarArgs"):
-                self.args = args
+@pytest.mark.parametrize("annotation", ["LocalVarArgs", "list[", "1/0"])
+def test_var_positional_unresolvable_annotation_receives_str(annotation):
+    """A fieldless dataclass doesn't resolve ``__init__``'s annotations up front, so failures surface here."""
 
-        return LocalVarArgs
+    @dataclass(init=False)
+    class LocalVarArgs:
+        def __init__(self, *args):
+            self.args = args
 
-    cls = make()
-    res = convert(cls, ["5"])
-    assert isinstance(res, cls)
-    assert vars(res) == {"args": ("5",)}
+    LocalVarArgs.__init__.__annotations__["args"] = annotation
+
+    res = convert(LocalVarArgs, ["5"])
+    assert isinstance(res, LocalVarArgs)
+    assert res.args == ("5",)
 
 
 def test_var_positional_inherited_init():
