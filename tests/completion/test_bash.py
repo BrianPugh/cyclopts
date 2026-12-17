@@ -1,8 +1,12 @@
 """Tests for bash completion script generation."""
 
+import subprocess
+import textwrap
+from pathlib import Path
 from typing import Annotated, Literal
 
 import pytest
+from attrs import define
 
 from cyclopts import App, Parameter
 from cyclopts.completion.bash import generate_completion_script
@@ -1174,3 +1178,333 @@ def test_mixed_arity_union_positional_takes_one_slot(bash_tester):
 
     tester = bash_tester(app, "unionpos")
     assert sorted(tester.get_completions("unionpos foo ")) == ["blue", "red"]
+
+
+def test_multi_word_option_value_is_not_a_positional(bash_tester):
+    app = App(name="tupleopt")
+
+    @app.default
+    def main(
+        color: Literal["red", "blue"],
+        shape: Literal["box", "ball"] = "box",
+        *,
+        point: tuple[int, int] = (0, 0),
+        label: str = "",
+    ):
+        pass
+
+    tester = bash_tester(app, "tupleopt")
+    assert sorted(tester.get_completions("tupleopt --point 1 2 ")) == ["blue", "red"]
+    assert sorted(tester.get_completions("tupleopt --point 1 2 red ")) == ["ball", "box"]
+    assert sorted(tester.get_completions("tupleopt --label x red ")) == ["ball", "box"]
+
+
+def test_option_name_that_is_a_flag_elsewhere_skips_one_word(bash_tester):
+    app = App(name="shared")
+
+    @app.command
+    def a(*, point: tuple[int, int] = (0, 0)):
+        pass
+
+    @app.command
+    def b(
+        color: Literal["red", "blue"],
+        shape: Literal["box", "ball"] = "box",
+        *,
+        point: bool = False,
+        quiet: bool = False,
+    ):
+        pass
+
+    tester = bash_tester(app, "shared")
+    assert sorted(tester.get_completions("shared b --point --quiet red ")) == ["ball", "box"]
+
+
+def test_list_of_tuples_option_skips_one_tuple(bash_tester):
+    app = App(name="pairs")
+
+    @app.default
+    def main(
+        color: Literal["red", "blue"],
+        shape: Literal["box", "ball"] = "box",
+        *,
+        pair: list[tuple[int, str]] | None = None,
+    ):
+        pass
+
+    tester = bash_tester(app, "pairs")
+    assert sorted(tester.get_completions("pairs --pair 1 one ")) == ["blue", "red"]
+    assert sorted(tester.get_completions("pairs --pair 1 one red ")) == ["ball", "box"]
+
+
+@define
+class _Point:
+    x: int
+    y: int
+
+
+def test_class_option_value_is_one_word_per_field_or_one_json_word(bash_tester):
+    app = App(name="classopt")
+
+    @app.default
+    def main(color: Literal["red", "blue"], shape: Literal["box", "ball"] = "box", *, point: _Point | None = None):
+        pass
+
+    tester = bash_tester(app, "classopt")
+    value = '{"x":1,"y":2}'
+    assert sorted(tester.get_completions("classopt --point 1 2 ")) == ["blue", "red"]
+    assert sorted(tester.get_completions("classopt --point 1 2 red ")) == ["ball", "box"]
+    assert sorted(tester.get_completions(f"classopt --point '{value}' ")) == ["blue", "red"]
+    assert sorted(tester.get_completions(f"classopt --point '{value}' red ")) == ["ball", "box"]
+
+
+def test_list_of_tuples_option_as_one_json_word(bash_tester):
+    app = App(name="jsonpairs")
+
+    @app.default
+    def main(
+        color: Literal["red", "blue"],
+        shape: Literal["box", "ball"] = "box",
+        *,
+        pair: list[tuple[int, int]] | None = None,
+    ):
+        pass
+
+    tester = bash_tester(app, "jsonpairs")
+    assert sorted(tester.get_completions("jsonpairs --pair '[1,2]' ")) == ["blue", "red"]
+    assert sorted(tester.get_completions("jsonpairs --pair '[1,2]' red ")) == ["ball", "box"]
+    assert sorted(tester.get_completions("jsonpairs --pair 1 2 red ")) == ["ball", "box"]
+
+
+# --- Path segment completion (#1146) -----------------------------------------
+#
+# Bash 4+ switches on ``compopt -o filenames`` only in path slots; a global
+# ``complete -o filenames`` would make readline treat command names and
+# choices as filenames too. Bash 3.2 has no ``compopt`` and falls back to the
+# global registration, with candidates added raw since readline then quotes
+# them itself. The non-interactive harness can't observe readline's
+# slash-versus-space choice, so these tests pin the registration and the
+# candidates each mode produces.
+
+
+def test_registration_gated_on_bash_version(bash_tester):
+    tester = bash_tester(app_positional_path, "pathpos")
+    script = tester.completion_script
+    assert (
+        textwrap.dedent(
+            """\
+        if (( BASH_VERSINFO[0] >= 4 )); then
+          complete -F _pathpos pathpos
+        else
+          _pathpos_filenames=1
+          complete -o filenames -F _pathpos pathpos
+        fi
+        """
+        )
+        in script
+    )
+    assert script.count("compopt -o filenames") == 1
+    assert tester.validate_script_syntax()
+
+
+def test_choice_slot_does_not_enable_filenames(bash_tester):
+    """A slot offering only choices leaves readline's filename handling off."""
+    tester = bash_tester(app_positional_literal, "poslit")
+    assert "compopt" not in tester.completion_script
+
+
+@pytest.mark.parametrize(
+    ("filenames_mode", "expected"),
+    [
+        (False, {"hello\\ world", "a\\'b", "\\$home", "normal"}),
+        (True, {"hello world", "a'b", "$home", "normal"}),
+    ],
+)
+def test_choice_escaping_follows_mode(bash_tester, filenames_mode, expected):
+    """Choices are %q-escaped, or raw when readline quotes them (bash 3.2)."""
+    app = App(name="rawchoice")
+
+    @app.default
+    def m(x: Literal["hello world", "a'b", "$home", "normal"] = "normal", /):
+        """Choices with spaces and special characters."""
+
+    tester = bash_tester(app, "rawchoice")
+    tester.filenames_mode = filenames_mode
+    assert set(tester.get_completions("rawchoice ")) == expected
+
+
+@pytest.mark.parametrize(
+    ("typed", "expected"),
+    [
+        ('"a\\b', ["a\\\\b.txt"]),  # double quotes keep a backslash before an ordinary char
+        ('"a\\\\b', ["a\\\\b.txt"]),
+        ("'a\\b", ["a\\\\b.txt"]),
+        ("a\\b", ["ab.txt"]),  # unquoted, the backslash only escapes the ``b``
+    ],
+)
+def test_path_prefix_backslash_follows_quoting(bash_tester, tmp_path, typed, expected):
+    (tmp_path / "a\\b.txt").write_text("x")
+    (tmp_path / "ab.txt").write_text("x")
+    tester = bash_tester(app_positional_path, "pathpos")
+    assert tester.get_completions(f"pathpos process {typed}") == expected
+
+
+def test_path_with_space_is_raw_in_filenames_mode(bash_tester, tmp_path):
+    (tmp_path / "a b.txt").write_text("x")
+    tester = bash_tester(app_positional_path, "pathpos")
+    tester.filenames_mode = True
+    assert tester.get_completions("pathpos process a") == ["a b.txt"]
+
+
+def test_path_completes_nested_segment(bash_tester, tmp_path):
+    (tmp_path / "subdir").mkdir()
+    (tmp_path / "subdir" / "inner.txt").write_text("x")
+    tester = bash_tester(app_positional_path, "pathpos")
+    assert "subdir" in tester.get_completions("pathpos process sub")
+    assert tester.get_completions("pathpos process subdir/inn") == ["subdir/inner.txt"]
+
+
+@pytest.mark.parametrize("typed", ["my\\ dir/", "'my dir/", '"my dir/'])
+def test_path_completes_inside_quoted_directory(bash_tester, tmp_path, typed):
+    """An escaped or quoted prefix is dequoted before it reaches compgen."""
+    (tmp_path / "my dir").mkdir()
+    (tmp_path / "my dir" / "a b.txt").write_text("x")
+    tester = bash_tester(app_positional_path, "pathpos")
+    assert tester.get_completions(f"pathpos process {typed}") == ["my\\ dir/a\\ b.txt"]
+
+
+def test_path_with_space_is_one_candidate(bash_tester, tmp_path):
+    (tmp_path / "a b.txt").write_text("x")
+    tester = bash_tester(app_positional_path, "pathpos")
+    assert tester.get_completions("pathpos process a") == ["a\\ b.txt"]
+
+
+# --- Readline insertion in a live interactive bash ----------------------------
+#
+# Bash 4+ takes the ``compopt`` path and bash 3.2 (macOS's /bin/bash) the
+# ``complete -o filenames`` fallback; CI covers both through its Linux and
+# macOS runners.
+
+app_live = App(name="live")
+
+
+@app_live.command
+def sign(apk: Path):
+    pass
+
+
+@app_live.command
+def docs():
+    pass
+
+
+@app_live.command
+def pick(value: Literal["hello world", "normal"]):
+    pass
+
+
+@pytest.fixture
+def live_tree(tmp_path):
+    (tmp_path / "src" / "inner").mkdir(parents=True)
+    (tmp_path / "src" / "inner" / "file.txt").write_text("x")
+    (tmp_path / "my dir").mkdir()
+    (tmp_path / "my dir" / "a b.txt").write_text("x")
+
+
+@pytest.mark.slow
+@pytest.mark.usefixtures("live_tree")
+@pytest.mark.parametrize(
+    ("typed", "expected"),
+    [
+        ("live sign ./sr", "live sign ./src/"),
+        ("live sign ./src/in", "live sign ./src/inner/"),
+        ("live sign ./src/inner/", "live sign ./src/inner/file.txt "),
+        ("live sign my", "live sign my\\ dir/"),
+        ("live sign my\\ dir/a", "live sign my\\ dir/a\\ b.txt "),
+        ("live sign 'my dir/a", "live sign 'my dir/a b.txt' "),
+        ("live pick hello", "live pick hello\\ world "),
+    ],
+)
+def test_live_path_and_choice_insertion(bash_interactive, typed, expected):
+    """Directories get a trailing slash and values are quoted exactly once."""
+    assert bash_interactive(app_live, "live", typed) == expected
+
+
+app_live_mixed = App(name="mixed")
+
+
+@app_live_mixed.default
+def mixed_root(path: Path | None = None, /):
+    pass
+
+
+@app_live_mixed.command(name="docs")
+def mixed_docs():
+    pass
+
+
+@pytest.mark.slow
+def test_live_mixed_slot_directory_does_not_hijack_command(bash_interactive, bash_major_version, tmp_path):
+    """A slot taking a path or a subcommand keeps filename handling off while a subcommand matches."""
+    (tmp_path / "docs").mkdir()
+    (tmp_path / "src").mkdir()
+    expected = "mixed docs " if bash_major_version >= 4 else "mixed docs/"
+    assert bash_interactive(app_live_mixed, "mixed", "mixed do") == expected
+    assert bash_interactive(app_live_mixed, "mixed", "mixed sr") == "mixed src/"
+
+
+@pytest.mark.slow
+@pytest.mark.usefixtures("live_tree")
+def test_live_escaped_choice_prefix_narrows(bash_interactive):
+    assert bash_interactive(app_live, "live", "live pick hello\\ w") == "live pick hello\\ world "
+
+
+@pytest.mark.parametrize("typed", ["hello\\ w", "'hello w", '"hello w'])
+def test_choice_matches_escaped_or_quoted_prefix(bash_tester, typed):
+    app = App(name="escchoice")
+
+    @app.default
+    def m(x: Literal["hello world", "hello there"] = "hello there", /):
+        """Choices sharing a prefix."""
+
+    tester = bash_tester(app, "escchoice")
+    assert tester.get_completions(f"escchoice {typed}") == ["hello\\ world"]
+
+
+def test_choice_matches_literal_backslash_in_double_quotes(bash_tester):
+    """Inside double quotes bash keeps a backslash before an ordinary character."""
+    app = App(name="bschoice")
+
+    @app.default
+    def m(x: Literal["a\\b", "ab"] = "ab", /):
+        """Choices differing only by a backslash."""
+
+    tester = bash_tester(app, "bschoice")
+    assert tester.get_completions('bschoice "a\\b') == ["a\\\\b"]
+
+
+def test_completion_helpers_do_not_leak_into_shell(bash_available, tmp_path):
+    """Helper variables are function-local, so TAB leaves the user's shell untouched."""
+    if not bash_available:
+        pytest.skip("bash not available")
+    script = tmp_path / "live.bash"
+    script.write_text(generate_completion_script(app_live, "live"))
+    driver = textwrap.dedent(
+        """\
+        source "$1"
+        COMP_WORDS=(live pick h)
+        COMP_CWORD=2
+        _live
+        echo "${_cur-unset} ${_x-unset} ${_q-unset} ${_rl_raw-unset} ${_line-unset}"
+        """
+    )
+    result = subprocess.run(["bash", "-c", driver, "_", str(script)], capture_output=True, text=True, timeout=5)
+    assert result.stdout.split() == ["unset"] * 5
+
+
+@pytest.mark.slow
+def test_live_directory_does_not_hijack_command(bash_interactive, bash_major_version, tmp_path):
+    """Bash 4+ limits filename handling to path slots; 3.2 can only register it globally."""
+    (tmp_path / "docs").mkdir()
+    expected = "live docs " if bash_major_version >= 4 else "live docs/"
+    assert bash_interactive(app_live, "live", "live do") == expected

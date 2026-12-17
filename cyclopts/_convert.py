@@ -2,6 +2,7 @@ import collections.abc
 import inspect
 import math
 import operator
+import os
 import re
 import sys
 import typing
@@ -11,6 +12,7 @@ from datetime import date, datetime, time, timedelta, timezone
 from decimal import Decimal
 from enum import Enum, Flag
 from functools import lru_cache, partial, reduce
+from pathlib import Path
 from typing import (
     TYPE_CHECKING,
     Annotated,
@@ -87,6 +89,7 @@ _abstract_to_concrete_type_mapping: dict[Any, type] = {
     collections.abc.Reversible: list,
     collections.abc.Mapping: dict,
     collections.abc.MutableMapping: dict,
+    os.PathLike: Path,
 }
 
 NestedCliArgs = dict[str, Union[Sequence[str], "NestedCliArgs"]]
@@ -806,6 +809,9 @@ def _convert(
         concrete_type = _abstract_to_concrete_type_mapping[type_]
         default_param = _implicit_iterable_type_mapping.get(concrete_type, concrete_type)
         out = convert(default_param, token)
+    elif get_origin(type_) in _abstract_to_concrete_type_mapping and origin_type not in _implicit_iterable_type_mapping:
+        # The concrete stand-in isn't generic (e.g. ``os.PathLike[str]`` -> ``Path``), so drop the type arguments.
+        out = convert(origin_type, token)
     elif TypeAliasType is not None and isinstance(type_, TypeAliasType):
         out = convert(type_.__value__, token)
     elif is_union(origin_type):
