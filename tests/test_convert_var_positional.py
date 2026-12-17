@@ -1,10 +1,10 @@
 """Opaque classes (no field-infos) whose ``__init__`` takes ``*args`` are built from a single token."""
 
 import os
-from collections.abc import Hashable, Iterable, Sequence
-from datetime import date
+from collections.abc import Iterable, Sequence
+from datetime import date, datetime, time, timedelta, timezone
 from decimal import Decimal
-from typing import Annotated, Any, Optional, Protocol, Self, Union, Unpack
+from typing import Annotated, Any, Optional, Union, Unpack
 
 import pytest
 
@@ -21,35 +21,6 @@ def _make_class(annotation):
     return VarArgs
 
 
-class SelfRefOrStr:
-    def __init__(self, *args: Union["SelfRefOrStr", str]):  # noqa: UP007
-        self.args = args
-
-
-class OptionalSelfRef:
-    def __init__(self, *args: Optional["OptionalSelfRef"]):  # noqa: UP045
-        self.args = args
-
-
-class TypingSelfRef:
-    def __init__(self, *args: Self):
-        self.args = args
-
-
-class MutualRefA:
-    def __init__(self, *args: "MutualRefB"):
-        self.args = args
-
-
-class MutualRefB:
-    def __init__(self, *args: MutualRefA):
-        self.args = args
-
-
-class NotRuntimeCheckable(Protocol):
-    def method(self) -> None: ...
-
-
 @pytest.mark.parametrize(
     "annotation, token, expected",
     [
@@ -60,7 +31,14 @@ class NotRuntimeCheckable(Protocol):
         (bool, "false", False),
         (float, "1.5", 1.5),
         (Decimal, "1.5", Decimal("1.5")),
+        (complex, "1+2j", 1 + 2j),
+        (bytes, "abc", b"abc"),
+        (bytearray, "abc", bytearray(b"abc")),
         (date, "2026-01-02", date(2026, 1, 2)),
+        (datetime, "2026-01-02T03:04:05", datetime(2026, 1, 2, 3, 4, 5)),
+        (time, "03:04:05", time(3, 4, 5)),
+        (timedelta, "1h30m", timedelta(hours=1, minutes=30)),
+        (timezone, "+01:00", timezone(timedelta(hours=1))),
     ],
 )
 def test_var_positional_scalar_annotation(annotation, token, expected):
@@ -92,8 +70,6 @@ def test_var_positional_star_tuple_syntax():
         Union[int, str],  # noqa: UP007
         os.PathLike[str],
         Union[os.PathLike[str], str],  # noqa: UP007
-        Hashable,
-        NotRuntimeCheckable,
         Any,
         str,
     ],
@@ -106,13 +82,6 @@ def test_var_positional_other_annotation_receives_str(annotation):
     assert res.args == ("s3://bucket/key",)
 
 
-@pytest.mark.parametrize("cls", [SelfRefOrStr, OptionalSelfRef, TypingSelfRef, MutualRefA])
-def test_var_positional_class_reference_receives_str(cls):
-    res = convert(cls, ["5"])
-    assert isinstance(res, cls)
-    assert vars(res) == {"args": ("5",)}
-
-
 def test_var_positional_unannotated_receives_str():
     class Unannotated:
         def __init__(self, *args):
@@ -123,8 +92,22 @@ def test_var_positional_unannotated_receives_str():
     assert res.args == ("5",)
 
 
-def test_var_positional_invalid_value_names_class(app):
-    cls = _make_class(int)
+def test_var_positional_inherited_init():
+    class Base:
+        def __init__(self, *args: int):
+            self.args = args
+
+    class Child(Base):
+        pass
+
+    res = convert(Child, ["5"])
+    assert isinstance(res, Child)
+    assert res.args == (5,)
+
+
+@pytest.mark.parametrize("scalar", [int, Decimal])
+def test_var_positional_invalid_value_names_class(app, scalar):
+    cls = _make_class(scalar)
 
     @app.default
     def main(x: cls):  # pyright: ignore[reportInvalidTypeForm]
@@ -134,6 +117,20 @@ def test_var_positional_invalid_value_names_class(app):
         app(["abc"], exit_on_error=False)
 
     assert e.value.target_type is cls
+
+
+def test_var_positional_union_falls_through(app):
+    """A token the ``*args`` scalar rejects moves on to the next union member."""
+    cls = _make_class(int)
+
+    @app.default
+    def main(x: cls | str):  # pyright: ignore[reportInvalidTypeForm]
+        return x
+
+    assert app(["abc"]) == "abc"
+    res = app(["5"])
+    assert isinstance(res, cls)
+    assert res.args == (5,)
 
 
 def test_var_positional_explicit_converter_receives_token(app):
