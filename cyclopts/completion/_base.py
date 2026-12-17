@@ -324,7 +324,7 @@ def get_completion_action(type_hint: Any) -> CompletionAction:
 
     target_type = origin or type_hint
 
-    if target_type is Path or is_class_and_subclass(target_type, Path):
+    if target_type is os.PathLike or is_class_and_subclass(target_type, Path):
         return CompletionAction.FILES
 
     return CompletionAction.NONE

@@ -1,3 +1,4 @@
+import os
 from collections.abc import Iterable
 from pathlib import Path, PosixPath, PurePosixPath
 from typing import Annotated, Optional
@@ -24,6 +25,8 @@ def test_env_var_split_path_windows(mocker):
         tuple[Path, ...],
         tuple[Path | None, ...],
         Annotated[list[Path], "test annotation"],
+        list[os.PathLike],
+        list[os.PathLike[str]],
     ],
 )
 def test_env_var_split_path_posix_multiple(mocker, type_):
