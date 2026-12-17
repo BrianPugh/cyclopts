@@ -1,4 +1,5 @@
 import inspect
+import os
 import re
 from collections.abc import Collection as AbcCollection
 from collections.abc import Container as AbcContainer
@@ -798,6 +799,24 @@ def test_coerce_enum_invalid_choice_did_you_mean_uses_name_transform():
 
 def test_coerce_path():
     assert Path("foo") == convert(Path, ["foo"])
+
+
+@pytest.mark.parametrize(
+    "type_, expected",
+    [
+        (os.PathLike, Path("foo")),
+        (os.PathLike[str], Path("foo")),
+        (Optional[os.PathLike[str]], Path("foo")),
+        (list[os.PathLike], [Path("foo")]),
+        (list[os.PathLike[str]], [Path("foo")]),
+    ],
+)
+def test_coerce_pathlike(type_, expected):
+    assert convert(type_, ["foo"]) == expected
+
+
+def test_coerce_pathlike_tuple():
+    assert convert(tuple[os.PathLike[str], int], ["foo", "3"]) == (Path("foo"), 3)
 
 
 def test_coerce_any():
