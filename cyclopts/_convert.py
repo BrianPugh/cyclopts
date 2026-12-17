@@ -298,11 +298,11 @@ def _slice(type_: type[slice], s: str) -> slice:
 
 
 def _get_var_positional_annotation(type_: type) -> Any:
-    """Return the resolved type annotation for ``*args`` on ``type_``, if any."""
+    """Return the resolved type annotation for ``*args`` on ``type_.__init__``, if any."""
     try:
-        sig = inspect.signature(type_)
+        sig = inspect.signature(type_.__init__)
         hints = get_type_hints(type_.__init__, include_extras=True)
-    except (ValueError, TypeError, NameError):
+    except (ValueError, TypeError, NameError, AttributeError):
         return None
 
     for param in sig.parameters.values():
@@ -961,12 +961,22 @@ def _convert(
                         # ``CoercionError`` appends the pydantic reason from ``__cause__``.
                         raise CoercionError(token=token, target_type=type_) from e
                 elif converter is None:
-                    var_arg_type = None if is_builtin(type_) else _get_var_positional_annotation(type_)
+                    resolved_converter = _get_converter(type_)
+                    var_arg_type = (
+                        _get_var_positional_annotation(type_)
+                        if resolved_converter is _construct and not is_builtin(type_)
+                        else None
+                    )
                     if var_arg_type is not None and var_arg_type not in (str, Any):
-                        converted = _convert(var_arg_type, token, converter=converter, name_transform=name_transform)
+                        converted = _convert_entry(
+                            var_arg_type,
+                            [token],
+                            converter=converter,
+                            name_transform=name_transform,
+                        )
                         out = type_(converted)
                     else:
-                        out = _get_converter(type_)(type_, token.value)
+                        out = resolved_converter(type_, token.value)
                 elif converter_needs_token:
                     out = converter(type_, token)  # pyright: ignore[reportArgumentType]
                 else:
