@@ -392,8 +392,9 @@ _VAR_POSITIONAL_SCALARS = frozenset(
 def _var_positional_scalar(type_: type) -> type | None:
     """Return the scalar type ``type_.__init__``'s ``*args`` is annotated with, if it's in ``_VAR_POSITIONAL_SCALARS``.
 
-    ``Annotated``, ``Optional`` and a homogeneous ``*tuple[T, ...]`` are unwrapped first. Only the type is used;
-    ``Parameter`` metadata inside the annotation (e.g. a ``validator``) is ignored.
+    ``Annotated``, ``Optional``, ``NewType``, a bound ``TypeVar`` and a homogeneous ``*tuple[T, ...]`` are
+    unwrapped first, as for parameter annotations. Only the type is used; ``Parameter`` metadata inside the
+    annotation (e.g. a ``validator``) is ignored.
     """
     init = type_.__init__
     try:
@@ -402,7 +403,9 @@ def _var_positional_scalar(type_: type) -> type | None:
             None,
         )
         hint = get_type_hints(init).get(name) if name else None
-    except (ValueError, TypeError, AttributeError):
+    except (ValueError, TypeError, AttributeError, NameError):
+        # ``NameError``: e.g. a function-local class; structured types like a fieldless dataclass reach here
+        # without ``get_field_infos`` having resolved ``__init__``'s annotations.
         return None
     if hint is None:
         return None

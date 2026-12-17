@@ -2,9 +2,10 @@
 
 import os
 from collections.abc import Iterable, Sequence
+from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta, timezone
 from decimal import Decimal
-from typing import Annotated, Any, Optional, Union, Unpack
+from typing import Annotated, Any, NewType, Optional, TypeVar, Union, Unpack
 
 import pytest
 
@@ -28,6 +29,8 @@ def _make_class(annotation):
         (Unpack[tuple[int, ...]], "5", 5),
         (Optional[int], "5", 5),  # noqa: UP045
         (Annotated[int, "meta"], "5", 5),
+        (NewType("UserId", int), "5", 5),
+        (TypeVar("BoundInt", bound=int), "5", 5),
         (bool, "false", False),
         (float, "1.5", 1.5),
         (Decimal, "1.5", Decimal("1.5")),
@@ -90,6 +93,21 @@ def test_var_positional_unannotated_receives_str():
     res = convert(Unannotated, ["5"])
     assert isinstance(res, Unannotated)
     assert res.args == ("5",)
+
+
+def test_var_positional_unresolvable_annotation_receives_str():
+    def make():
+        @dataclass(init=False)
+        class LocalVarArgs:
+            def __init__(self, *args: "LocalVarArgs"):
+                self.args = args
+
+        return LocalVarArgs
+
+    cls = make()
+    res = convert(cls, ["5"])
+    assert isinstance(res, cls)
+    assert vars(res) == {"args": ("5",)}
 
 
 def test_var_positional_inherited_init():
