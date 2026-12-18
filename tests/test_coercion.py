@@ -1,6 +1,7 @@
 import inspect
 import os
 import re
+import typing
 from collections.abc import Collection as AbcCollection
 from collections.abc import Container as AbcContainer
 from collections.abc import Iterable, Sequence
@@ -291,14 +292,15 @@ def test_coerce_unknown_zoneinfo_key_cli(app):
     assert exc.value.code == 2
 
 
-@pytest.mark.parametrize("hint", [re.Pattern, re.Pattern[str]])
+@pytest.mark.parametrize("hint", [re.Pattern, re.Pattern[str], typing.Pattern, typing.Pattern[str]])
 def test_coerce_re_pattern(hint):
     out = convert(hint, [r"v\d+"])
     assert out == re.compile(r"v\d+")
 
 
-def test_coerce_re_pattern_bytes():
-    assert convert(re.Pattern[bytes], ["ab+"]) == re.compile(b"ab+")
+@pytest.mark.parametrize("hint", [re.Pattern[bytes], typing.Pattern[bytes]])
+def test_coerce_re_pattern_bytes(hint):
+    assert convert(hint, ["ab+"]) == re.compile(b"ab+")
 
 
 def test_coerce_re_pattern_invalid():

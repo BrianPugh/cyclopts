@@ -405,7 +405,9 @@ _converters: dict[Any, Callable] = {
 
 @lru_cache(maxsize=1024)
 def _get_converter(type_: Any) -> Callable[[Any, str], Any]:
-    for base in getattr(type_, "__mro__", (type_,)):
+    # ``typing`` aliases (e.g. ``typing.Pattern``) don't proxy ``__mro__``; use their origin's.
+    mro = getattr(type_, "__mro__", None) or getattr(get_origin(type_), "__mro__", (type_,))
+    for base in mro:
         for key in (base, f"{getattr(base, '__module__', '')}.{getattr(base, '__qualname__', '')}"):
             if (converter := _converters.get(key)) is not None:
                 return converter
