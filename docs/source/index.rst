@@ -60,6 +60,7 @@ For extensive documentation on all the features Cyclopts has to offer, checkout 
    cookbook/unit_testing.rst
    cookbook/file_or_stdin_stdout.rst
    cookbook/random_tips.rst
+   cookbook/command_chaining_without_delimiter.rst
 
 .. toctree::
    :maxdepth: 2
