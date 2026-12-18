@@ -7,6 +7,7 @@
 # -- Path setup --------------------------------------------------------------
 import importlib
 import inspect
+import json
 import os
 import sys
 from datetime import date
@@ -203,23 +204,24 @@ html_css_files = [
 # custom sphinx_llms_txt options
 
 html_baseurl = os.environ.get("READTHEDOCS_CANONICAL_URL", "")
-html_extra_path = ["../llms"]
 
-llms_txt_summary = f"""
-Build Python CLIs with Cyclopts using modern, idiomatic Python.
-Functions become commands and subcommands; type hints drive parsing and validation,
-while docstrings generate self-documenting help.
-Before writing Cyclopts code, read {html_baseurl or "/"}cyclopts-idioms.md. In short:
-- Commands are plain functions registered with bare `@app.command` / `@app.default`.
-- Help text for commands and parameters goes in the docstring, with no `help=`.
-- Parameters after `*` are options and those before `/` are positional-only; the rest accept both.
-- Use precise type hints (`bool`, `Literal`, `Path`, `cyclopts.types`) instead of manual parsing.
-- Use `Annotated[..., Parameter(...)]` only for aliases, env vars, counters, or validators.
-- Share options with a `@Parameter(name="*")` dataclass.
-- Register `async def` commands directly, with no `asyncio.run`.
-- Return an int as the exit code instead of calling `sys.exit`.
-- Point the `[project.scripts]` entry point straight at `app`, with no `def main()` wrapper.
-"""
+_repo_root = Path(__file__).parents[2]
+# Shipped inside the package so it is also readable from an installed copy.
+_idioms_path = _repo_root / "cyclopts" / "cyclopts-idioms.md"
+html_extra_path = [str(_idioms_path)]
+
+# context7.json is the single source of truth for the short rule list.
+_llm_rules = json.loads((_repo_root / "context7.json").read_text(encoding="utf-8"))["rules"]
+
+llms_txt_summary = "\n".join(
+    [
+        "Build Python CLIs with Cyclopts using modern, idiomatic Python.",
+        "Functions become commands and subcommands; type hints drive parsing and validation,",
+        "while docstrings generate self-documenting help.",
+        f"Before writing Cyclopts code, read {html_baseurl or '/'}{_idioms_path.name}. In short:",
+        *(f"- {rule}" for rule in _llm_rules),
+    ]
+)
 
 llms_txt_exclude = ["vs_*"]
 
@@ -243,8 +245,8 @@ def prepend_idioms_to_llms_full(app: Sphinx, exception):
     llms_full = Path(app.outdir) / app.config.llms_txt_full_filename
     if exception is not None or not llms_full.exists():
         return
-    idioms = Path(app.confdir, "../llms/cyclopts-idioms.md").read_text()
-    llms_full.write_text(idioms + "\n\n" + llms_full.read_text())
+    idioms = _idioms_path.read_text(encoding="utf-8")
+    llms_full.write_text(idioms + "\n\n" + llms_full.read_text(encoding="utf-8"), encoding="utf-8")
 
 
 def setup(app: Sphinx):
