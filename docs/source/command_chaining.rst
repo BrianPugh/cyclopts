@@ -42,3 +42,5 @@ In this example, we will use a special delimiter token (e.g. ``"AND"``) to separ
        # FOO val=123
        # FOO val=456
        # BAR flag=True
+
+For a variant that needs no delimiter token, see :doc:`cookbook/command_chaining_without_delimiter`.
