@@ -1,4 +1,4 @@
-from datetime import timedelta
+from datetime import timedelta, timezone
 from typing import Annotated
 
 import pytest
@@ -79,6 +79,22 @@ def test_kwargs_do_not_capture_negative_durations(app, assert_parse_args, cmd, a
         pass
 
     assert_parse_args(foo, cmd, *args, **kwargs)
+
+
+def test_kwargs_do_not_capture_negative_timezone_offset(app, assert_parse_args):
+    @app.default
+    def foo(*zones: timezone, **kwargs: str):
+        pass
+
+    assert_parse_args(foo, "-05:30:00 --bar baz", timezone(-timedelta(hours=5, minutes=30)), bar="baz")
+
+
+def test_kwargs_capture_offset_shaped_key_without_timezone_positional(app, assert_parse_args):
+    @app.default
+    def foo(*args: str, **kwargs: str):
+        pass
+
+    assert_parse_args(foo, "-05:30:00 baz", **{"05:30:00": "baz"})
 
 
 def test_meta_child_kwargs_do_not_capture_negative_durations(app):
