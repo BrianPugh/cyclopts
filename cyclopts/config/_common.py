@@ -176,7 +176,7 @@ class ConfigFromFile(ConfigBase):
                 self._found_path = candidate
                 cache_key = FileCacheKey(candidate)
                 if self._config_cache_key == cache_key:
-                    return self._config or {}
+                    return {} if self._config is None else self._config
 
                 try:
                     self._config = self._load_config(candidate)
@@ -191,7 +191,7 @@ class ConfigFromFile(ConfigBase):
                             msg += ": "
                         msg += exception_msg
                     raise CycloptsError(msg=msg) from e
-                return self._config or {}
+                return {} if self._config is None else self._config
             if not self.search_parents:
                 # Only look at the specified path; do not walk parent directories.
                 break

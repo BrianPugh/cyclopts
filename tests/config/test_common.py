@@ -4,6 +4,7 @@ from typing import Annotated, Any
 
 import pytest
 
+from cyclopts import App
 from cyclopts.argument import Token
 from cyclopts.config import Toml
 from cyclopts.config._common import ConfigFromFile
@@ -385,6 +386,40 @@ def test_config_common_empty_document_is_empty_mapping(tmp_path):
 
     assert config.config == {}  # freshly loaded
     assert config.config == {}  # served from the cache
+
+
+@pytest.mark.parametrize(
+    ("raw_value", "expected_type"),
+    [
+        ([], "list"),
+        (0, "int"),
+        (False, "bool"),
+        ("", "str"),
+    ],
+)
+def test_config_common_falsy_non_mapping_root_raises(tmp_path, raw_value, expected_type):
+    """Falsy non-mapping roots (e.g. [], 0, false, "") are not coerced to {}."""
+
+    class DummyFalsyRoot(ConfigFromFile):
+        def _load_config(self, path: Path) -> dict[str, Any]:
+            return raw_value  # pyright: ignore[reportReturnType]
+
+    path = tmp_path / "config"
+    path.touch()
+    cfg = DummyFalsyRoot(path)
+
+    assert cfg.config == raw_value  # freshly loaded
+    assert cfg.config == raw_value  # served from the cache
+
+    app = App(config=cfg)
+
+    @app.default
+    def main(a: int = 1):
+        pass
+
+    with pytest.raises(CycloptsError) as e:
+        app([], exit_on_error=False, print_error=False)
+    assert str(e.value) == f'Configuration in "{path}" must be a mapping, but got {expected_type}.'
 
 
 @pytest.mark.parametrize("must_exist", [True, False])
