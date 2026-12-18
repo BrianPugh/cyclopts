@@ -303,9 +303,10 @@ def test_coerce_re_pattern_bytes(hint):
     assert convert(hint, ["ab+"]) == re.compile(b"ab+")
 
 
-def test_coerce_re_pattern_invalid():
+@pytest.mark.parametrize("hint", [re.Pattern, re.Pattern[bytes], typing.Pattern, typing.Pattern[bytes]])
+def test_coerce_re_pattern_invalid(hint):
     with pytest.raises(CoercionError) as exc:
-        convert(re.Pattern, ["a("])
+        convert(hint, ["a("])
 
     assert exc.value.token is not None
     assert exc.value.token.value == "a("
