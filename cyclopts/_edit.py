@@ -72,11 +72,23 @@ def edit(
     str
         The resulting text that was saved by the text editor.
     """
+    import shlex
     import shutil
     import subprocess
 
+    editor_cmd: list[str] = []
     for editor in (os.environ.get("EDITOR"), *fallback_editors):
-        if editor and shutil.which(editor):
+        if not editor:
+            continue
+        if shutil.which(editor):
+            editor_cmd = [editor]
+            break
+        try:
+            parts = shlex.split(editor)
+        except ValueError:
+            continue
+        if parts and shutil.which(parts[0]):
+            editor_cmd = parts
             break
     else:
         raise EditorNotFoundError
@@ -92,13 +104,13 @@ def edit(
     start_stat = path.stat()
 
     try:
-        subprocess.check_call([editor, path, *editor_args])
+        subprocess.check_call([*editor_cmd, path, *editor_args])
         end_stat = path.stat()
         if save and end_stat.st_mtime <= start_stat.st_mtime:
             raise EditorDidNotSaveError
         edited_text = path.read_text(encoding=encoding)
     except subprocess.CalledProcessError as e:
-        raise EditorError(f"{editor} exited with status {e.returncode}") from e
+        raise EditorError(f"{' '.join(editor_cmd)} exited with status {e.returncode}") from e
     finally:
         path.unlink(missing_ok=True)
 
