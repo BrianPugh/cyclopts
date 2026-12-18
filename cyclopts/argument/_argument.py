@@ -31,6 +31,7 @@ from cyclopts.annotations import (
     is_attrs,
     is_dataclass,
     is_enum_flag,
+    is_iterable_type,
     is_namedtuple,
     is_nonetype,
     is_pydantic,
@@ -58,7 +59,7 @@ from cyclopts.field_info import (
     get_field_infos,
     signature_parameters,
 )
-from cyclopts.parameter import ITERATIVE_BOOL_IMPLICIT_VALUE, Parameter
+from cyclopts.parameter import ITERATIVE_BOOL_IMPLICIT_VALUE, Parameter, get_parameters
 from cyclopts.token import Token
 from cyclopts.utils import UNSET, grouper, is_builtin, is_class_and_subclass, is_option_like, parse_version
 
@@ -494,7 +495,22 @@ class Argument:
         A negative duration (e.g. ``-1h30m``) is a value only where a :class:`~datetime.timedelta`
         is accepted; elsewhere it could be combined short flags (e.g. ``-1d``).
         """
-        return not self.parameter.allow_leading_hyphen and is_option_like(token) and not self._is_duration(token)
+        return (
+            not self.parameter.allow_leading_hyphen
+            and not self._elements_allow_leading_hyphen()
+            and is_option_like(token)
+            and not self._is_duration(token)
+        )
+
+    def _elements_allow_leading_hyphen(self) -> bool:
+        """Whether this is a collection of a type that allows a leading hyphen, e.g. ``list[StdioPath]``."""
+        hint = self.resolved_hint
+        if not is_iterable_type(hint):
+            return False
+        element_hints = [arg for arg in get_args(hint) if arg is not Ellipsis]
+        return bool(element_hints) and all(
+            Parameter.combine(*get_parameters(element_hint)[1]).allow_leading_hyphen for element_hint in element_hints
+        )
 
     def _is_duration(self, token: str) -> bool:
         if not _accepts_timedelta(self.hint):
