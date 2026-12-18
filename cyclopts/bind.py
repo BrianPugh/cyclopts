@@ -655,7 +655,7 @@ def _match_option(argument_collection: ArgumentCollection, cli_option: str, toke
     ------
     ValueError
         If nothing matches, or only ``**kwargs`` matches a negative number, slice, or
-        a negative duration that a positional parameter accepts.
+        a negative duration or UTC offset that a positional parameter accepts.
         ``**kwargs`` matches any hyphenated token, but such a token is a value, so
         only an explicitly named option (e.g. ``-1``) claims it.
     """
@@ -664,7 +664,9 @@ def _match_option(argument_collection: ArgumentCollection, cli_option: str, toke
         not is_option_like(token)
         or (
             not token.startswith("--")
-            and any(x.parse and x.field_info.is_positional and x._is_duration(token) for x in argument_collection)
+            and any(
+                x.parse and x.field_info.is_positional and x._is_negative_time_value(token) for x in argument_collection
+            )
         )
     ):
         raise ValueError

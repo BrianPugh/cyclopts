@@ -1,4 +1,4 @@
-from datetime import timedelta
+from datetime import timedelta, timezone
 from enum import Enum
 from fractions import Fraction
 from functools import partial
@@ -366,6 +366,23 @@ def test_negative_timedelta_value(app, assert_parse_args, hint, cmd_str, expecte
 
     assert_parse_args(positional, f"positional {cmd_str}", expected)
     assert_parse_args(keyword, f"keyword --value {cmd_str}", value=expected)
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("-05:30:00", timezone(-timedelta(hours=5, minutes=30))),
+        ('"-05:30:00 "', timezone(-timedelta(hours=5, minutes=30))),
+        ("-02:00:30.5", timezone(-timedelta(hours=2, seconds=30, milliseconds=500))),
+    ],
+)
+def test_negative_timezone_offset(app, assert_parse_args, value, expected):
+    @app.default
+    def main(zone: timezone):
+        pass
+
+    assert_parse_args(main, value, expected)
+    assert_parse_args(main, f"--zone {value}", expected)
 
 
 def test_negative_timedelta_value_after_keyword(app, assert_parse_args):
