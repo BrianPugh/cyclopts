@@ -1,6 +1,7 @@
 import inspect
 import os
 import re
+import typing
 from collections.abc import Collection as AbcCollection
 from collections.abc import Container as AbcContainer
 from collections.abc import Iterable, Sequence
@@ -291,31 +292,43 @@ def test_coerce_unknown_zoneinfo_key_cli(app):
     assert exc.value.code == 2
 
 
-@pytest.mark.parametrize("hint", [re.Pattern, re.Pattern[str]])
+@pytest.mark.parametrize("hint", [re.Pattern, re.Pattern[str], typing.Pattern, typing.Pattern[str]])
 def test_coerce_re_pattern(hint):
     out = convert(hint, [r"v\d+"])
     assert out == re.compile(r"v\d+")
 
 
-def test_coerce_re_pattern_bytes():
-    assert convert(re.Pattern[bytes], ["ab+"]) == re.compile(b"ab+")
+@pytest.mark.parametrize("hint", [re.Pattern[bytes], typing.Pattern[bytes]])
+def test_coerce_re_pattern_bytes(hint):
+    assert convert(hint, ["ab+"]) == re.compile(b"ab+")
 
 
-def test_coerce_re_pattern_invalid():
+@pytest.mark.parametrize("hint", [re.Pattern, re.Pattern[bytes], typing.Pattern, typing.Pattern[bytes]])
+def test_coerce_re_pattern_invalid(hint):
     with pytest.raises(CoercionError) as exc:
-        convert(re.Pattern, ["a("])
+        convert(hint, ["a("])
 
     assert exc.value.token is not None
     assert exc.value.token.value == "a("
 
 
-def test_coerce_re_pattern_cli(app, assert_parse_args):
+@pytest.mark.parametrize("hint", [re.Pattern, typing.Pattern])
+def test_coerce_re_pattern_cli(app, assert_parse_args, hint):
     @app.default
-    def main(pattern: re.Pattern, *, exclude: list[re.Pattern] | None = None):
+    def main(
+        pattern: hint,  # pyright: ignore[reportInvalidTypeForm]
+        *,
+        only: Optional[hint] = None,  # pyright: ignore[reportInvalidTypeForm]
+        exclude: list[hint] | None = None,  # pyright: ignore[reportInvalidTypeForm]
+    ):
         pass
 
     assert_parse_args(
-        main, "^a.*z$ --exclude=b+ --exclude=c?", re.compile("^a.*z$"), exclude=[re.compile("b+"), re.compile("c?")]
+        main,
+        "^a.*z$ --only=a --exclude=b+ --exclude=c?",
+        re.compile("^a.*z$"),
+        only=re.compile("a"),
+        exclude=[re.compile("b+"), re.compile("c?")],
     )
 
 
