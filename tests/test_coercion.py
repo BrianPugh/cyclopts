@@ -311,13 +311,23 @@ def test_coerce_re_pattern_invalid():
     assert exc.value.token.value == "a("
 
 
-def test_coerce_re_pattern_cli(app, assert_parse_args):
+@pytest.mark.parametrize("hint", [re.Pattern, typing.Pattern])
+def test_coerce_re_pattern_cli(app, assert_parse_args, hint):
     @app.default
-    def main(pattern: re.Pattern, *, exclude: list[re.Pattern] | None = None):
+    def main(
+        pattern: hint,  # pyright: ignore[reportInvalidTypeForm]
+        *,
+        only: Optional[hint] = None,  # pyright: ignore[reportInvalidTypeForm]
+        exclude: list[hint] | None = None,  # pyright: ignore[reportInvalidTypeForm]
+    ):
         pass
 
     assert_parse_args(
-        main, "^a.*z$ --exclude=b+ --exclude=c?", re.compile("^a.*z$"), exclude=[re.compile("b+"), re.compile("c?")]
+        main,
+        "^a.*z$ --only=a --exclude=b+ --exclude=c?",
+        re.compile("^a.*z$"),
+        only=re.compile("a"),
+        exclude=[re.compile("b+"), re.compile("c?")],
     )
 
 
