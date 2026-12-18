@@ -243,6 +243,7 @@ class Parameter:
     or :class:`~enum.Enum` type hints.
     Reach for :class:`Parameter` only to change a specific behavior, and prefer the narrowest option
     (e.g. ``alias`` to add a short flag rather than ``name`` to replace all names).
+    A short guide to idiomatic usage, ``cyclopts-idioms.md``, ships in the ``cyclopts`` package directory.
     """
 
     # All attribute docstrings live in ``docs/api.rst`` for greater control with attrs.
