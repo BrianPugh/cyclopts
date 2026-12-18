@@ -383,7 +383,8 @@ def _construct(type_: Any, s: str) -> Any:
 
 
 # For types that need more logic than just invoking their type.
-# Each converter takes ``(type_, s)``; ``type_`` may be a subclass of the key, which the converter must build.
+# Each converter takes ``(type_, s)``; ``type_`` may be a subclass of the key (which the converter must build),
+# or a generic alias of it.
 _converters: dict[Any, Callable] = {
     bool: _bool,
     int: _int,
@@ -406,8 +407,7 @@ _converters: dict[Any, Callable] = {
 @lru_cache(maxsize=1024)
 def _get_converter(type_: Any) -> Callable[[Any, str], Any]:
     # ``typing`` aliases (e.g. ``typing.Pattern``) don't proxy ``__mro__``; use their origin's.
-    mro = getattr(type_, "__mro__", None) or getattr(get_origin(type_), "__mro__", (type_,))
-    for base in mro:
+    for base in getattr(get_origin(type_) or type_, "__mro__", (type_,)):
         for key in (base, f"{getattr(base, '__module__', '')}.{getattr(base, '__qualname__', '')}"):
             if (converter := _converters.get(key)) is not None:
                 return converter
