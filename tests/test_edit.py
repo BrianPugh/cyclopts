@@ -172,3 +172,53 @@ def test_file_cleanup(mocker, tmp_path, monkeypatch, mock_editor):
 
     edit("test", path=test_path)
     assert not test_path.exists()
+
+
+def test_editor_with_flags(mocker, monkeypatch):
+    """Test EDITOR containing command-line flags like 'code --wait'."""
+    monkeypatch.setenv("EDITOR", "code --wait")
+
+    def mock_which(cmd):
+        return "/usr/bin/code" if cmd == "code" else None
+
+    def fake_editor(args):
+        assert args[:2] == ["code", "--wait"]
+        Path(args[2]).write_text("edited via code")
+        return 0
+
+    mocker.patch("shutil.which", side_effect=mock_which)
+    mocker.patch("subprocess.check_call", side_effect=fake_editor)
+
+    assert edit("initial") == "edited via code"
+
+
+def test_editor_with_quoted_path_and_flags(mocker, monkeypatch):
+    """Test EDITOR with a quoted path containing spaces and flags."""
+    monkeypatch.setenv("EDITOR", '"/Applications/My Editor/code" --wait')
+
+    def mock_which(cmd):
+        return cmd if cmd == "/Applications/My Editor/code" else None
+
+    def fake_editor(args):
+        assert args[:2] == ["/Applications/My Editor/code", "--wait"]
+        Path(args[2]).write_text("edited via quoted path")
+        return 0
+
+    mocker.patch("shutil.which", side_effect=mock_which)
+    mocker.patch("subprocess.check_call", side_effect=fake_editor)
+
+    assert edit("initial") == "edited via quoted path"
+
+
+def test_editor_with_unmatched_quote_falls_back(mocker, mock_editor, monkeypatch):
+    """A malformed EDITOR value falls back to fallback_editors instead of raising ValueError."""
+    monkeypatch.setenv("EDITOR", "code 'unterminated")
+
+    def mock_which(cmd):
+        return "/usr/bin/vim" if cmd == "vim" else None
+
+    mocker.patch("shutil.which", side_effect=mock_which)
+    mock_check_call = mocker.patch("subprocess.check_call", side_effect=mock_editor)
+
+    assert edit("initial", fallback_editors=("vim",)) == "edited content"
+    assert mock_check_call.call_args_list[0].args[0][0] == "vim"
