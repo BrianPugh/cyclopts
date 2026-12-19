@@ -115,7 +115,10 @@ def test_keyword_tuple_of_bool(app, assert_parse_args, cmd_expected):
         ("--verbose --verbose=True", [True, True]),
     ],
 )
-@pytest.mark.parametrize("hint", [Sequence[bool], collections.abc.Sequence[bool]])
+@pytest.mark.parametrize(
+    "hint",
+    [typing.Sequence[bool], collections.abc.Sequence[bool], typing.Iterable[bool], collections.abc.Iterable[bool]],
+)
 def test_keyword_sequence_of_bool(app, assert_parse_args, cmd_expected, hint):
     cmd, expected = cmd_expected
 
