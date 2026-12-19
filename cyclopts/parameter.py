@@ -1,6 +1,6 @@
-import collections.abc
 import inspect
 import re
+import typing
 from collections.abc import Callable, Iterable, Sequence
 from copy import deepcopy
 from typing import (  # noqa: UP035
@@ -48,7 +48,8 @@ ITERATIVE_BOOL_IMPLICIT_VALUE = frozenset(
     {
         Iterable[bool],
         Sequence[bool],
-        collections.abc.Sequence[bool],
+        typing.Iterable[bool],
+        typing.Sequence[bool],
         list[bool],
         List[bool],  # noqa: UP006
         tuple[bool, ...],
