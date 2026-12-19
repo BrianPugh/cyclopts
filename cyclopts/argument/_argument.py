@@ -30,6 +30,7 @@ from cyclopts.annotations import (
     get_choices_from_hint,
     get_hint_name,
     is_attrs,
+    is_bool_flag,
     is_dataclass,
     is_enum_flag,
     is_namedtuple,
@@ -59,7 +60,7 @@ from cyclopts.field_info import (
     get_field_infos,
     signature_parameters,
 )
-from cyclopts.parameter import ITERATIVE_BOOL_IMPLICIT_VALUE, Parameter
+from cyclopts.parameter import Parameter
 from cyclopts.token import Token
 from cyclopts.utils import UNSET, grouper, is_builtin, is_class_and_subclass, is_option_like, parse_version
 
@@ -653,9 +654,7 @@ class Argument:
                 name = transform(name)
             if startswith(term, name):
                 trailing = term[len(name) :]
-                implicit_value = (
-                    True if self.resolved_hint is bool or self.resolved_hint in ITERATIVE_BOOL_IMPLICIT_VALUE else UNSET
-                )
+                implicit_value = True if is_bool_flag(self.resolved_hint) else UNSET
                 if trailing:
                     if trailing[0] == delimiter:
                         trailing = trailing[1:]
@@ -676,7 +675,7 @@ class Argument:
                         name = transform(name)
                     if startswith(term, name):
                         trailing = term[len(name) :]
-                        if hint in ITERATIVE_BOOL_IMPLICIT_VALUE:
+                        if is_bool_flag(hint):
                             implicit_value = False
                         elif is_nonetype(hint) or hint is None:
                             implicit_value = None

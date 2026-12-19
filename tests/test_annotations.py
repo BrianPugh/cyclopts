@@ -1,14 +1,23 @@
+import collections.abc
 import inspect
-from collections import namedtuple
+import typing
+from collections import deque, namedtuple
 from collections.abc import Iterable, Sequence
 from enum import Enum, IntEnum
 from pathlib import Path
-from typing import Annotated, Any, Literal, Optional, Union
+from typing import Annotated, Any, Literal, NewType, Optional, Union
 
 import pytest
 
 from cyclopts._convert import convert
-from cyclopts.annotations import contains_hint, get_choices_from_hint, get_hint_name, is_iterable_type, resolve
+from cyclopts.annotations import (
+    contains_hint,
+    get_choices_from_hint,
+    get_hint_name,
+    is_bool_flag,
+    is_iterable_type,
+    resolve,
+)
 from cyclopts.utils import default_name_transform
 
 
@@ -123,6 +132,64 @@ def test_contains_hint(hint, target_type, expected):
 )
 def test_is_iterable_type(hint, expected):
     assert is_iterable_type(hint) == expected
+
+
+_FlagBool = NewType("_FlagBool", bool)
+
+
+@pytest.mark.parametrize(
+    "hint,expected",
+    [
+        (bool, True),
+        (Annotated[bool, "meta"], True),
+        (_FlagBool, True),
+        (list[bool], True),
+        (typing.List[bool], True),  # noqa: UP006
+        (tuple[bool, ...], True),
+        (typing.Tuple[bool, ...], True),  # noqa: UP006
+        (deque[bool], True),
+        (typing.Deque[bool], True),  # noqa: UP006
+        (collections.abc.Iterable[bool], True),
+        (typing.Iterable[bool], True),
+        (collections.abc.Sequence[bool], True),
+        (typing.Sequence[bool], True),
+        (collections.abc.MutableSequence[bool], True),
+        (typing.MutableSequence[bool], True),
+        (collections.abc.Collection[bool], True),
+        (typing.Collection[bool], True),
+        (collections.abc.Reversible[bool], True),
+        (typing.Reversible[bool], True),
+        (set[bool], True),
+        (typing.Set[bool], True),  # noqa: UP006
+        (frozenset[bool], True),
+        (typing.FrozenSet[bool], True),  # noqa: UP006
+        (collections.abc.Set[bool], True),
+        (typing.AbstractSet[bool], True),
+        (collections.abc.MutableSet[bool], True),
+        (typing.MutableSet[bool], True),
+        (list[Annotated[bool, "meta"]], True),
+        (list[_FlagBool], True),
+        (str, False),
+        (int, False),
+        (float, False),
+        (None, False),
+        (type(None), False),
+        (bool | None, False),
+        (list[bool | None], False),
+        (tuple[bool], False),
+        (tuple[bool, bool], False),
+        (tuple[bool, int], False),
+        (list[int], False),
+        (list, False),
+        (typing.List, False),  # noqa: UP006
+        (Sequence, False),
+        (typing.Sequence, False),
+        (dict[str, bool], False),
+        (collections.abc.Mapping[str, bool], False),
+    ],
+)
+def test_is_bool_flag(hint, expected):
+    assert is_bool_flag(hint) == expected
 
 
 def test_get_annotated_discriminator_rejects_non_annotated():

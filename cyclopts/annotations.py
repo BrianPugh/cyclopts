@@ -138,6 +138,29 @@ def is_iterable_type(hint) -> bool:
     return is_class_and_subclass(origin, tuple(ITERABLE_TYPES))
 
 
+def is_bool_flag(hint: Any) -> bool:
+    """Check if ``hint`` is ``bool`` or a variadic collection of ``bool``.
+
+    Matches bare ``bool`` as well as repeatable boolean flag collections such as
+    ``list[bool]``, ``tuple[bool, ...]``, ``Sequence[bool]``, ``Iterable[bool]``,
+    and their ``typing``/``collections.abc`` equivalents.
+    """
+    if hint is bool:
+        return True
+    if hint is str or hint is int or hint is float or hint is None or hint is NoneType:
+        return False
+    hint = resolve(hint, optional=False)
+    if hint is bool:
+        return True
+    origin = get_origin(hint)
+    if origin is None:
+        return False
+    args = get_args(hint)
+    if origin is tuple:
+        return len(args) == 2 and args[1] is Ellipsis and resolve(args[0], optional=False) is bool
+    return origin in VARIADIC_COLLECTION_TYPES and len(args) == 1 and resolve(args[0], optional=False) is bool
+
+
 def contains_hint(hint, target_type) -> bool:
     """Indicates if ``target_type`` is in a possibly annotated/unioned ``hint``.
 

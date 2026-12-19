@@ -1,14 +1,11 @@
 import inspect
 import re
-import typing
 from collections.abc import Callable, Iterable, Sequence
 from copy import deepcopy
-from typing import (  # noqa: UP035
+from typing import (
     TYPE_CHECKING,
     Any,
-    List,
     Self,
-    Tuple,
     TypeVar,
     cast,
     get_args,
@@ -24,6 +21,7 @@ from cyclopts.annotations import (
     NoneType,
     get_choices_from_hint,
     is_annotated,
+    is_bool_flag,
     is_nonetype,
     is_union,
     resolve,
@@ -44,19 +42,6 @@ from cyclopts.utils import (
 if TYPE_CHECKING:
     from cyclopts.completion._engine import CompletionContext
 
-ITERATIVE_BOOL_IMPLICIT_VALUE = frozenset(
-    {
-        Iterable[bool],
-        Sequence[bool],
-        typing.Iterable[bool],
-        typing.Sequence[bool],
-        list[bool],
-        List[bool],  # noqa: UP006
-        tuple[bool, ...],
-        Tuple[bool, ...],  # noqa: UP006
-    }
-)
-
 
 T = TypeVar("T")
 
@@ -74,7 +59,6 @@ _NEGATIVE_FLAG_TYPES = frozenset(
         NoneType,
         *ITERABLE_TYPES,
         *_ABSTRACT_NEGATIVE_FLAG_TYPES,
-        *ITERATIVE_BOOL_IMPLICIT_VALUE,
     ]
 )
 
@@ -494,7 +478,7 @@ class Parameter:
             name = name[2:]
             name_components = name.split(".")
 
-            if type_ is bool or type_ in ITERATIVE_BOOL_IMPLICIT_VALUE:
+            if is_bool_flag(type_):
                 negative_prefixes = self.negative_bool
             elif is_nonetype(type_) or type_ is None:
                 negative_prefixes = self.negative_none
