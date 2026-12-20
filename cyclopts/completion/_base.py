@@ -7,7 +7,7 @@ import os
 import re
 import warnings
 from enum import Enum
-from pathlib import Path
+from pathlib import PurePath
 from typing import TYPE_CHECKING, Any, get_args, get_origin
 
 from attrs import field
@@ -324,7 +324,7 @@ def get_completion_action(type_hint: Any) -> CompletionAction:
 
     target_type = origin or type_hint
 
-    if target_type is os.PathLike or is_class_and_subclass(target_type, Path):
+    if target_type is os.PathLike or is_class_and_subclass(target_type, PurePath):
         return CompletionAction.FILES
 
     return CompletionAction.NONE
