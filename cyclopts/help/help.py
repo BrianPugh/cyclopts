@@ -18,7 +18,6 @@ from attrs import define, evolve, field
 from cyclopts.annotations import (
     VARIADIC_COLLECTION_TYPES,
     get_hint_name,
-    is_bool_flag,
     is_enum,
     is_iterable_type,
     is_union,
@@ -596,7 +595,7 @@ def _resolve_metavar(argument: "Argument") -> str | None:
     # Mirror ``Argument.match``'s flag rule rather than ``token_count`` so that
     # ``Optional[bool]`` agrees with what the parser accepts.
     resolved = resolve_optional(hint)
-    if is_bool_flag(resolved):
+    if argument.parameter._is_bool_flag(resolved):
         return None
     override = argument.parameter.metavar
     if override is not None:

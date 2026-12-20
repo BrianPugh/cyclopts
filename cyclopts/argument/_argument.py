@@ -30,7 +30,6 @@ from cyclopts.annotations import (
     get_choices_from_hint,
     get_hint_name,
     is_attrs,
-    is_bool_flag,
     is_dataclass,
     is_enum_flag,
     is_namedtuple,
@@ -654,7 +653,7 @@ class Argument:
                 name = transform(name)
             if startswith(term, name):
                 trailing = term[len(name) :]
-                implicit_value = True if is_bool_flag(self.resolved_hint) else UNSET
+                implicit_value = True if self.parameter._is_bool_flag(self.resolved_hint) else UNSET
                 if trailing:
                     if trailing[0] == delimiter:
                         trailing = trailing[1:]
@@ -675,7 +674,7 @@ class Argument:
                         name = transform(name)
                     if startswith(term, name):
                         trailing = term[len(name) :]
-                        if is_bool_flag(hint):
+                        if self.parameter._is_bool_flag(hint):
                             implicit_value = False
                         elif is_nonetype(hint) or hint is None:
                             implicit_value = None

@@ -144,6 +144,9 @@ def is_bool_flag(hint: Any) -> bool:
     Matches bare ``bool`` as well as repeatable boolean flag collections such as
     ``list[bool]``, ``tuple[bool, ...]``, ``Sequence[bool]``, ``Iterable[bool]``,
     and their ``typing``/``collections.abc`` equivalents.
+
+    Elements that explicitly consume tokens (e.g. ``list[Annotated[bool, Parameter(n_tokens=1)]]``)
+    take values, so they don't match.
     """
     if hint is bool:
         return True
@@ -157,8 +160,19 @@ def is_bool_flag(hint: Any) -> bool:
         return False
     args = get_args(hint)
     if origin is tuple:
-        return len(args) == 2 and args[1] is Ellipsis and resolve(args[0], optional=False) is bool
-    return origin in VARIADIC_COLLECTION_TYPES and len(args) == 1 and resolve(args[0], optional=False) is bool
+        if len(args) != 2 or args[1] is not Ellipsis:
+            return False
+    elif origin not in VARIADIC_COLLECTION_TYPES or len(args) != 1:
+        return False
+    element = args[0]
+    if element is bool:
+        return True
+    if resolve(element, optional=False) is not bool:
+        return False
+
+    from cyclopts._convert import token_count
+
+    return token_count(element)[0] == 0
 
 
 def contains_hint(hint, target_type) -> bool:

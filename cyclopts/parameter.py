@@ -436,6 +436,12 @@ class Parameter:
     def name_transform(self):
         return self._name_transform if self._name_transform else default_name_transform
 
+    def _is_bool_flag(self, type_) -> bool:
+        """Whether ``type_`` is a valueless flag, honoring an explicit :attr:`n_tokens` on collections."""
+        if not is_bool_flag(type_):
+            return False
+        return not self.n_tokens or resolve(type_, optional=False) is bool
+
     def get_negatives(self, type_) -> tuple[str, ...]:
         if self.count and self.negative is None:
             return ()
@@ -478,7 +484,7 @@ class Parameter:
             name = name[2:]
             name_components = name.split(".")
 
-            if is_bool_flag(type_):
+            if self._is_bool_flag(type_):
                 negative_prefixes = self.negative_bool
             elif is_nonetype(type_) or type_ is None:
                 negative_prefixes = self.negative_none

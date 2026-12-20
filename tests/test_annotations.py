@@ -9,6 +9,7 @@ from typing import Annotated, Any, Literal, NewType, Optional, Union
 
 import pytest
 
+from cyclopts import Parameter
 from cyclopts._convert import convert
 from cyclopts.annotations import (
     contains_hint,
@@ -169,6 +170,9 @@ _FlagBool = NewType("_FlagBool", bool)
         (typing.MutableSet[bool], True),
         (list[Annotated[bool, "meta"]], True),
         (list[_FlagBool], True),
+        (list[Annotated[bool, Parameter(n_tokens=0)]], True),
+        (list[Annotated[bool, Parameter(n_tokens=1)]], False),
+        (tuple[Annotated[bool, Parameter(n_tokens=1)], ...], False),
         (str, False),
         (int, False),
         (float, False),
