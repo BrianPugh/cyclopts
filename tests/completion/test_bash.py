@@ -1439,6 +1439,26 @@ def test_live_path_and_choice_insertion(bash_interactive, typed, expected):
     assert bash_interactive(app_live, "live", typed) == expected
 
 
+@pytest.mark.slow
+@pytest.mark.parametrize(
+    ("typed", "expected"),
+    [
+        ("'end", r"'end'\''' "),
+        ('"finish', r'"finish\"" '),
+        ("'it\ts", r"'it'\''s here' "),
+    ],
+)
+def test_live_quote_boundaries(bash_interactive, typed, expected):
+    """Close the value exactly once, including after a second Tab."""
+    app = App(name="quoted")
+
+    @app.default
+    def m(value: Literal["end'", 'finish"', "it's here", "it'd work"], /):
+        pass
+
+    assert bash_interactive(app, "quoted", f"quoted {typed}") == f"quoted {expected}"
+
+
 app_live_mixed = App(name="mixed")
 
 
@@ -1493,13 +1513,15 @@ def test_choice_matches_escaped_or_quoted_prefix(bash_tester, typed, expected):
         ("'it", r"it'\''s here"),
         ('"say', r"say \"hi\" for \$5"),
         ('"wow', r'wow"\!"that works'),
+        ('"bang', r'bang"\!""'),
+        (r'"try"\!"o', "one"),
     ],
 )
 def test_choice_escapes_special_characters_inside_quotes(bash_tester, typed, expected):
     app = App(name="quoted")
 
     @app.default
-    def m(x: Literal["it's here", 'say "hi" for $5', "wow!that works"], /):
+    def m(x: Literal["it's here", 'say "hi" for $5', "wow!that works", "bang!", "try!one", "try!two"], /):
         pass
 
     assert bash_tester(app, "quoted").get_completions(f"quoted {typed}") == [expected]
@@ -1530,11 +1552,11 @@ def test_completion_helpers_do_not_leak_into_shell(bash_available, tmp_path):
         COMP_CWORD=2
         _live
         echo "${_cur-unset} ${_x-unset} ${_q-unset} ${_i-unset} ${_rl_raw-unset} ${_line-unset}"
-        echo "${_apostrophe-unset} ${_bang-unset}"
+        echo "${_apostrophe-unset} ${_bang-unset} ${_keep-unset}"
         """
     )
     result = subprocess.run(["bash", "-c", driver, "_", str(script)], capture_output=True, text=True, timeout=5)
-    assert result.stdout.split() == ["unset"] * 8
+    assert result.stdout.split() == ["unset"] * 9
 
 
 @pytest.mark.slow

@@ -82,17 +82,22 @@ def generate_completion_script(app: "App", prog_name: str) -> str:
     return "\n".join(lines)
 
 
-# Filename handling already quotes candidates. Otherwise readline keeps
-# the opening quote and adds its mate, so escaping a space with %q inside
-# quotes would add a literal backslash to the argument.
+# Readline replaces only the text after the last opening quote. Match
+# against the whole value, then drop the part already on the command line.
 _QUOTE_CANDIDATES = r"""
+  if [[ -n "$_keep" ]]; then
+    COMPREPLY=("${COMPREPLY[@]#"$_keep"}")
+  fi
   if (( ! _rl_raw )); then
-    # Bash 3.2 and later releases parse backslashes in inline replacements differently.
-    local _apostrophe="'\\''" _bang='"\!"'
     for _i in "${!COMPREPLY[@]}"; do
       _q="${COMPREPLY[_i]}"
+      # Readline adds the closing quote unless the last character already
+      # looks like one, even if that quote is escaped or reopens the string.
       case "$cur" in
-        \'*) _q="${_q//\'/$_apostrophe}" ;;
+        \'*)
+          _q="${_q//\'/$_apostrophe}"
+          [[ "$_q" == *\' ]] && _q+="'"
+          ;;
         \"*)
           _q="${_q//\\/\\\\}"
           _q="${_q//\"/\\\"}"
@@ -100,6 +105,7 @@ _QUOTE_CANDIDATES = r"""
           _q="${_q//\`/\\\`}"
           # A backslash before ! inside double quotes would survive in argv.
           _q="${_q//\!/$_bang}"
+          [[ "$_q" == *\" ]] && _q+='"'
           ;;
         *) printf -v _q '%q' "$_q" ;;
       esac
@@ -304,11 +310,17 @@ def _generate_completion_function_body(
     # so a backslash before any other character is kept as typed.
     lines.extend(
         [
+            # Use the same quote transitions for matching and insertion. Bash 3.2
+            # interprets backslashes in inline replacements differently from Bash 5.
+            r'''  local _apostrophe="'\\''" _bang='"\!"' _keep=""''',
             '  _cur="$cur"',
             '  if [[ "$_cur" == \\\'* ]]; then',
             '    _cur="${_cur#\\\'}"',
+            r'''    _cur="${_cur//"$_apostrophe"/${cur:0:1}}"''',
+            r'''    [[ "$cur" == *"$_apostrophe"* ]] && _keep="${_cur%"${_cur##*\'}"}"''',
             '  elif [[ "$_cur" == \\"* ]]; then',
             '    _cur="${_cur#\\"}"',
+            r'''    _cur="${_cur//"$_bang"/!}"''',
             "    _cur=\"${_cur//\\\\\\\\/$'\\x01'}\"",
             '    _cur="${_cur//\\\\\\"/$\'\\x02\'}"',
             "    _cur=\"${_cur//\\\\\\$/$'\\x03'}\"",
@@ -317,6 +329,7 @@ def _generate_completion_function_body(
             '    _cur="${_cur//$\'\\x02\'/\\"}"',
             "    _cur=\"${_cur//$'\\x03'/\\$}\"",
             "    _cur=\"${_cur//$'\\x04'/\\`}\"",
+            r'''    [[ "$cur" == *"$_bang"* ]] && _keep="${_cur%"${_cur##*\!}"}"''',
             "  else",
             "    _cur=\"${_cur//\\\\\\\\/$'\\x01'}\"",
             '    _cur="${_cur//\\\\/}"',
