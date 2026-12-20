@@ -1,7 +1,5 @@
 import inspect
-import itertools
 import sys
-from collections.abc import Mapping
 from typing import (  # noqa: F401
     Annotated,
     Any,
@@ -306,36 +304,14 @@ def _attrs_field_infos(hint) -> dict[str, FieldInfo]:
     return out
 
 
-def _dataclass_init_params(hint) -> Mapping[str, inspect.Parameter] | None:
-    try:
-        for cls in getattr(hint, "__mro__", ()):
-            if "__signature__" in cls.__dict__:
-                sig = getattr(hint, "__signature__", None)
-                if isinstance(sig, inspect.Signature):
-                    return sig.parameters
-                break
-            if "__init__" in cls.__dict__:
-                break
-        if hint.__init__ is object.__init__:
-            if hint.__new__ is object.__new__:
-                return {}
-            return inspect.signature(hint).parameters
-        params = inspect.signature(hint.__init__).parameters
-        return dict(itertools.islice(params.items(), 1, None))
-    except (TypeError, ValueError):
-        return None
-
-
 def _dataclass_field_infos(hint) -> dict[str, FieldInfo]:
     import dataclasses
 
     out = {}
     fields = dataclasses.fields(hint)
-    init_params = _dataclass_init_params(hint) if any(not f.init for f in fields) else None
-    has_var_keyword = init_params is not None and any(p.kind is VAR_KEYWORD for p in init_params.values())
     type_hints = get_type_hints(hint, include_extras=True)  # resolves stringified type hints
     for f in fields:
-        if not f.init and (init_params is None or (f.name not in init_params and not has_var_keyword)):
+        if not f.init:
             continue
         if f.default_factory is not dataclasses.MISSING:
             default = f.default_factory()
@@ -429,39 +405,10 @@ def get_field_infos(hint) -> dict[str, FieldInfo]:
         return _generic_class_field_infos(hint)
 
 
-def _is_dataclass_with_fields(hint) -> bool:
-    """Whether ``hint`` is a zero-arg dataclass with declared fields (e.g. all ``init=False``)."""
-    if not is_dataclass(hint) or is_builtin(hint):
-        return False
-    import dataclasses
-
-    if not dataclasses.fields(hint):
-        return False
-    init_params = _dataclass_init_params(hint)
-    if init_params is None:
-        return False
-    if not init_params:
-        return True
-    initvar_type = getattr(dataclasses, "_FIELD_INITVAR", None)
-    initvar_names = (
-        {
-            name
-            for name, f in getattr(hint, "__dataclass_fields__", {}).items()
-            if getattr(f, "_field_type", None) is initvar_type
-        }
-        if initvar_type is not None
-        else set()
-    )
-    return all(p.default is not inspect.Parameter.empty and name in initvar_names for name, p in init_params.items())
-
-
 def is_structured_type(hint) -> bool:
     """Whether ``hint`` (or a member of a union) is a class built from fields, like a dataclass."""
     hint = resolve(hint)
-    return any(
-        bool(get_field_infos(t)) or _is_dataclass_with_fields(resolve(t))
-        for t in (get_args(hint) if is_union(hint) else (hint,))
-    )
+    return any(get_field_infos(t) for t in (get_args(hint) if is_union(hint) else (hint,)))
 
 
 def signature_parameters(f: Any) -> dict[str, FieldInfo]:
