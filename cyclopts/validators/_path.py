@@ -13,7 +13,7 @@ def ext_converter(value: str | Iterable[str] | None) -> tuple[str, ...]:
     return tuple(e.lower().lstrip(".") for e in to_tuple_converter(value))
 
 
-def _has_extension(path: pathlib.Path, ext: Sequence[str]) -> bool:
+def _has_extension(path: pathlib.PurePath, ext: Sequence[str]) -> bool:
     # Match against the full name so multi-part extensions work; like ``Path.suffix``, require a non-empty stem.
     name = path.name.lower()
     return any(len(name) > len(e) + 1 and name.endswith("." + e) for e in ext)
@@ -32,6 +32,9 @@ def _exists(path: pathlib.Path) -> bool:
 @frozen(kw_only=True)
 class Path:
     """Assertions on properties of :class:`pathlib.Path`.
+
+    ``ext`` also applies to a :class:`pathlib.PurePath` (e.g. :class:`~pathlib.PurePosixPath`).
+    A pure path has no filesystem access, so ``exists``, ``file_okay``, and ``dir_okay`` are not checked for it.
 
     If the annotated parameter is a container (``list``, ``tuple``, ``set``,
     ``frozenset``, or ``dict``), each element is validated individually.
@@ -117,7 +120,7 @@ class Path:
             for p in elements:
                 self(type_, p)
         else:
-            if not isinstance(path, pathlib.Path):
+            if not isinstance(path, pathlib.PurePath):
                 return
 
             if self.ext and not _has_extension(path, self.ext):
@@ -126,6 +129,9 @@ class Path:
                 else:
                     pretty_ext = "{" + ", ".join(f'"{x}"' for x in self.ext) + "}"
                     raise ValueError(f'"{path}" does not match one of supported extensions {pretty_ext}.')
+
+            if not isinstance(path, pathlib.Path):
+                return
 
             if _exists(path):
                 if not self.file_okay and path.is_file():
