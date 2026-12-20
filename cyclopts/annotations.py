@@ -138,6 +138,43 @@ def is_iterable_type(hint) -> bool:
     return is_class_and_subclass(origin, tuple(ITERABLE_TYPES))
 
 
+def is_bool_flag(hint: Any) -> bool:
+    """Check if ``hint`` is ``bool`` or a variadic collection of ``bool``.
+
+    Matches bare ``bool`` as well as repeatable boolean flag collections such as
+    ``list[bool]``, ``tuple[bool, ...]``, ``Sequence[bool]``, ``Iterable[bool]``,
+    and their ``typing``/``collections.abc`` equivalents.
+
+    Elements that explicitly consume tokens (e.g. ``list[Annotated[bool, Parameter(n_tokens=1)]]``)
+    take values, so they don't match.
+    """
+    if hint is bool:
+        return True
+    if hint is str or hint is int or hint is float or hint is None or hint is NoneType:
+        return False
+    hint = resolve(hint, optional=False)
+    if hint is bool:
+        return True
+    origin = get_origin(hint)
+    if origin is None:
+        return False
+    args = get_args(hint)
+    if origin is tuple:
+        if len(args) != 2 or args[1] is not Ellipsis:
+            return False
+    elif origin not in VARIADIC_COLLECTION_TYPES or len(args) != 1:
+        return False
+    element = args[0]
+    if element is bool:
+        return True
+    if resolve(element, optional=False) is not bool:
+        return False
+
+    from cyclopts._convert import token_count
+
+    return token_count(element)[0] == 0
+
+
 def contains_hint(hint, target_type) -> bool:
     """Indicates if ``target_type`` is in a possibly annotated/unioned ``hint``.
 

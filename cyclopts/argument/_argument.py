@@ -6,13 +6,14 @@ import re
 import sys
 from collections.abc import Callable, Mapping, Sequence
 from contextlib import suppress
-from datetime import timedelta
+from datetime import timedelta, timezone
 from functools import partial, reduce
 from typing import TYPE_CHECKING, Any, Literal, get_args, get_origin
 
 from attrs import define, field
 
 from cyclopts._convert import (
+    _UTC_OFFSET_RE,
     _convert_entry,
     _timedelta,
     _validate_json_extra_keys,
@@ -58,7 +59,7 @@ from cyclopts.field_info import (
     get_field_infos,
     signature_parameters,
 )
-from cyclopts.parameter import ITERATIVE_BOOL_IMPLICIT_VALUE, Parameter
+from cyclopts.parameter import Parameter
 from cyclopts.token import Token
 from cyclopts.utils import UNSET, grouper, is_builtin, is_class_and_subclass, is_option_like, parse_version
 
@@ -86,9 +87,9 @@ def _admits_none(hint: Any) -> bool:
     return is_nonetype(hint)
 
 
-def _accepts_timedelta(hint: Any) -> bool:
+def _accepts_type(hint: Any, target: type) -> bool:
     hint = resolve(hint)
-    return is_class_and_subclass(hint, timedelta) or any(_accepts_timedelta(x) for x in get_args(hint))
+    return is_class_and_subclass(hint, target) or any(_accepts_type(x, target) for x in get_args(hint))
 
 
 @define(kw_only=True)
@@ -491,13 +492,19 @@ class Argument:
     def _is_option_like(self, token: str) -> bool:
         """Whether ``token`` is an option rather than a value for this argument.
 
-        A negative duration (e.g. ``-1h30m``) is a value only where a :class:`~datetime.timedelta`
-        is accepted; elsewhere it could be combined short flags (e.g. ``-1d``).
+        Negative durations and UTC offsets are values only for arguments accepting
+        the corresponding type. Elsewhere they could be options (e.g. ``-1d``).
         """
-        return not self.parameter.allow_leading_hyphen and is_option_like(token) and not self._is_duration(token)
+        return (
+            not self.parameter.allow_leading_hyphen
+            and is_option_like(token)
+            and not self._is_negative_time_value(token)
+        )
 
-    def _is_duration(self, token: str) -> bool:
-        if not _accepts_timedelta(self.hint):
+    def _is_negative_time_value(self, token: str) -> bool:
+        if _UTC_OFFSET_RE.fullmatch(token.strip()) and _accepts_type(self.hint, timezone):
+            return True
+        if not _accepts_type(self.hint, timedelta):
             return False
         try:
             _timedelta(timedelta, token)
@@ -646,9 +653,7 @@ class Argument:
                 name = transform(name)
             if startswith(term, name):
                 trailing = term[len(name) :]
-                implicit_value = (
-                    True if self.resolved_hint is bool or self.resolved_hint in ITERATIVE_BOOL_IMPLICIT_VALUE else UNSET
-                )
+                implicit_value = True if self.parameter._is_bool_flag(self.resolved_hint) else UNSET
                 if trailing:
                     if trailing[0] == delimiter:
                         trailing = trailing[1:]
@@ -669,7 +674,7 @@ class Argument:
                         name = transform(name)
                     if startswith(term, name):
                         trailing = term[len(name) :]
-                        if hint in ITERATIVE_BOOL_IMPLICIT_VALUE:
+                        if self.parameter._is_bool_flag(hint):
                             implicit_value = False
                         elif is_nonetype(hint) or hint is None:
                             implicit_value = None

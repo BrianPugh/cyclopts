@@ -1,14 +1,11 @@
-import collections.abc
 import inspect
 import re
 from collections.abc import Callable, Iterable, Sequence
 from copy import deepcopy
-from typing import (  # noqa: UP035
+from typing import (
     TYPE_CHECKING,
     Any,
-    List,
     Self,
-    Tuple,
     TypeVar,
     cast,
     get_args,
@@ -24,6 +21,7 @@ from cyclopts.annotations import (
     NoneType,
     get_choices_from_hint,
     is_annotated,
+    is_bool_flag,
     is_nonetype,
     is_union,
     resolve,
@@ -44,18 +42,6 @@ from cyclopts.utils import (
 if TYPE_CHECKING:
     from cyclopts.completion._engine import CompletionContext
 
-ITERATIVE_BOOL_IMPLICIT_VALUE = frozenset(
-    {
-        Iterable[bool],
-        Sequence[bool],
-        collections.abc.Sequence[bool],
-        list[bool],
-        List[bool],  # noqa: UP006
-        tuple[bool, ...],
-        Tuple[bool, ...],  # noqa: UP006
-    }
-)
-
 
 T = TypeVar("T")
 
@@ -73,7 +59,6 @@ _NEGATIVE_FLAG_TYPES = frozenset(
         NoneType,
         *ITERABLE_TYPES,
         *_ABSTRACT_NEGATIVE_FLAG_TYPES,
-        *ITERATIVE_BOOL_IMPLICIT_VALUE,
     ]
 )
 
@@ -451,6 +436,12 @@ class Parameter:
     def name_transform(self):
         return self._name_transform if self._name_transform else default_name_transform
 
+    def _is_bool_flag(self, type_) -> bool:
+        """Whether ``type_`` is a valueless flag, honoring an explicit :attr:`n_tokens` on collections."""
+        if not is_bool_flag(type_):
+            return False
+        return not self.n_tokens or resolve(type_, optional=False) is bool
+
     def get_negatives(self, type_) -> tuple[str, ...]:
         if self.count and self.negative is None:
             return ()
@@ -493,10 +484,13 @@ class Parameter:
             name = name[2:]
             name_components = name.split(".")
 
-            if type_ is bool or type_ in ITERATIVE_BOOL_IMPLICIT_VALUE:
+            if self._is_bool_flag(type_):
                 negative_prefixes = self.negative_bool
             elif is_nonetype(type_) or type_ is None:
                 negative_prefixes = self.negative_none
+            elif origin is tuple and get_args(type_) and ... not in get_args(type_):
+                # A fixed-length tuple (e.g. ``tuple[int, str]``) can never be empty.
+                negative_prefixes = ()
             else:
                 negative_prefixes = self.negative_iterable
             name_prefix = ".".join(name_components[:-1])

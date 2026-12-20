@@ -1,4 +1,7 @@
 import inspect
+import os
+import re
+import typing
 from collections.abc import Collection as AbcCollection
 from collections.abc import Container as AbcContainer
 from collections.abc import Iterable, Sequence
@@ -186,7 +189,23 @@ def test_coerce_int_decimal_keeps_precision(value, expected):
     assert expected == convert(int, [value])
 
 
-@pytest.mark.parametrize("value", ["1.0.0", "a.b", "inf.", "nan.", "1.0e999999999999"])
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("1e3", 1000),
+        ("1E6", 1000000),
+        ("-2e2", -200),
+        ("+5e0", 5),
+        ("15e-1", 2),
+        ("12345678901234567890e0", 12345678901234567890),
+    ],
+)
+def test_coerce_int_scientific_notation(value, expected):
+    """An exponent without a decimal point is read like one with it ("1e3" like "1.0e3")."""
+    assert expected == convert(int, [value])
+
+
+@pytest.mark.parametrize("value", ["1.0.0", "a.b", "inf.", "nan.", "1.0e999999999999", "1e999999999999", "e", "1e"])
 def test_coerce_int_invalid_decimal(value):
     with pytest.raises(CoercionError):
         convert(int, [value])
@@ -269,6 +288,57 @@ def test_coerce_unknown_zoneinfo_key_cli(app):
 
     with pytest.raises(SystemExit) as exc:
         app(["--tz=Not/AZone"], print_error=False)
+
+    assert exc.value.code == 2
+
+
+@pytest.mark.parametrize("hint", [re.Pattern, re.Pattern[str], typing.Pattern, typing.Pattern[str]])
+def test_coerce_re_pattern(hint):
+    out = convert(hint, [r"v\d+"])
+    assert out == re.compile(r"v\d+")
+
+
+@pytest.mark.parametrize("hint", [re.Pattern[bytes], typing.Pattern[bytes]])
+def test_coerce_re_pattern_bytes(hint):
+    assert convert(hint, ["ab+"]) == re.compile(b"ab+")
+
+
+@pytest.mark.parametrize("hint", [re.Pattern, re.Pattern[bytes], typing.Pattern, typing.Pattern[bytes]])
+def test_coerce_re_pattern_invalid(hint):
+    with pytest.raises(CoercionError) as exc:
+        convert(hint, ["a("])
+
+    assert exc.value.token is not None
+    assert exc.value.token.value == "a("
+
+
+@pytest.mark.parametrize("hint", [re.Pattern, typing.Pattern])
+def test_coerce_re_pattern_cli(app, assert_parse_args, hint):
+    @app.default
+    def main(
+        pattern: hint,  # pyright: ignore[reportInvalidTypeForm]
+        *,
+        only: Optional[hint] = None,  # pyright: ignore[reportInvalidTypeForm]
+        exclude: list[hint] | None = None,  # pyright: ignore[reportInvalidTypeForm]
+    ):
+        pass
+
+    assert_parse_args(
+        main,
+        "^a.*z$ --only=a --exclude=b+ --exclude=c?",
+        re.compile("^a.*z$"),
+        only=re.compile("a"),
+        exclude=[re.compile("b+"), re.compile("c?")],
+    )
+
+
+def test_coerce_re_pattern_invalid_cli(app):
+    @app.default
+    def main(pattern: re.Pattern):
+        pytest.fail("An invalid regex must not reach the command.")
+
+    with pytest.raises(SystemExit) as exc:
+        app(["a("], print_error=False)
 
     assert exc.value.code == 2
 
@@ -742,6 +812,24 @@ def test_coerce_enum_invalid_choice_did_you_mean_uses_name_transform():
 
 def test_coerce_path():
     assert Path("foo") == convert(Path, ["foo"])
+
+
+@pytest.mark.parametrize(
+    "type_, expected",
+    [
+        (os.PathLike, Path("foo")),
+        (os.PathLike[str], Path("foo")),
+        (Optional[os.PathLike[str]], Path("foo")),
+        (list[os.PathLike], [Path("foo")]),
+        (list[os.PathLike[str]], [Path("foo")]),
+    ],
+)
+def test_coerce_pathlike(type_, expected):
+    assert convert(type_, ["foo"]) == expected
+
+
+def test_coerce_pathlike_tuple():
+    assert convert(tuple[os.PathLike[str], int], ["foo", "3"]) == (Path("foo"), 3)
 
 
 def test_coerce_any():

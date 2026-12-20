@@ -12,6 +12,9 @@ from cyclopts.validators._slice import _selects_nothing
         slice(3, 1, 1),
         slice(-1, -3),  # both negative, positive step
         slice(None, 0),  # ":0"
+        slice(-1, 0),  # forward stop at the first element
+        slice(None, -1, -1),  # reverse stop at the last element
+        slice(2, -1, -2),
         slice(1, 3, -1),  # ascending bounds, negative step
         slice(-3, -1, -1),
     ],
@@ -29,6 +32,8 @@ def test_slice_selects_nothing_true(value):
         slice(-10, None),
         slice(None, None),  # ":"
         slice(None, None, -1),  # "::-1"
+        slice(-1, 1),
+        slice(None, -2, -1),
         slice(5, -5),  # mixed sign, length-dependent
         slice(-5, 5),  # mixed sign, length-dependent
         slice(1, 5, 0),  # invalid step; not our concern

@@ -1109,6 +1109,15 @@ def test_e2e_bash_candidates_not_shell_expanded(dynamic_completion_tester):
     assert not Path("pwned").exists()
 
 
+def test_e2e_bash_candidates_raw_in_filenames_mode(dynamic_completion_tester):
+    """Under bash 3.2's ``-o filenames`` registration, readline quotes candidates, so they stay raw."""
+    tester = dynamic_completion_tester(E2E_INJECTION_APP_SOURCE, prog_name="deployer", shell="bash")
+    tester.filenames_mode = True
+    result = tester.get_completions("deployer deploy --place ")
+    assert sorted(result) == ["$(touch pwned)", "New York"]
+    assert not Path("pwned").exists()
+
+
 def test_e2e_bash_candidate_with_space_is_escaped(dynamic_completion_tester):
     """A candidate containing a space is ``%q``-escaped so readline inserts it as one word."""
     source = E2E_APP_SOURCE.replace('USERS = ["alice", "bob", "carol"]', 'USERS = ["alice smith", "bob"]')

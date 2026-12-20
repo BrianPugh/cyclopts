@@ -878,6 +878,33 @@ def test_bind_dataclass_accepts_keys_default_factory(app, assert_parse_args):
     assert_parse_args(cmd, "cmd --config.numbers=5", Config(numbers=[5]))
 
 
+def test_bind_list_of_dataclass_with_bool_field(app, assert_parse_args):
+    """A required bool field inside a list element is one positional value, not a zero-token flag."""
+
+    @dataclass
+    class Feature:
+        name: str
+        enabled: bool
+
+    @app.command
+    def cmd(*, features: list[Feature]):
+        pass
+
+    assert_parse_args(
+        cmd,
+        "cmd --features fast true --features slow false",
+        features=[Feature("fast", True), Feature("slow", False)],
+    )
+
+    # Binding the dataclass itself (one argument per field) is unchanged.
+    @app.command
+    def single(feature: Feature):
+        pass
+
+    assert_parse_args(single, "single fast --feature.enabled", Feature("fast", True))
+    assert_parse_args(single, "single fast true", Feature("fast", True))
+
+
 def test_bind_dataclass_init_false(app, assert_parse_args, console):
     """Fields with ``init=False`` must not be exposed on the CLI or invoke their factory at introspection."""
     factory_calls = 0

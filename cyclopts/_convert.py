@@ -2,6 +2,7 @@ import collections.abc
 import inspect
 import math
 import operator
+import os
 import re
 import sys
 import typing
@@ -11,6 +12,7 @@ from datetime import date, datetime, time, timedelta, timezone
 from decimal import Decimal
 from enum import Enum, Flag
 from functools import lru_cache, partial, reduce
+from pathlib import Path
 from typing import (
     TYPE_CHECKING,
     Annotated,
@@ -86,6 +88,7 @@ _abstract_to_concrete_type_mapping: dict[Any, type] = {
     collections.abc.Reversible: list,
     collections.abc.Mapping: dict,
     collections.abc.MutableMapping: dict,
+    os.PathLike: Path,
 }
 
 NestedCliArgs = dict[str, Union[Sequence[str], "NestedCliArgs"]]
@@ -134,7 +137,7 @@ def _int(type_: type[int], s: str) -> int:
         value = int(s, 8)
     elif unsigned.startswith("0b"):
         value = int(s, 2)
-    elif "." in s:
+    elif "." in s or "e" in s:
         # Decimal keeps large values exact. The float check keeps the accepted range bounded: an unbounded
         # exponent like "1.0e999999999999" would otherwise build an enormous int.
         if math.isinf(float(s)):
@@ -360,6 +363,15 @@ def _zoneinfo(type_: Any, s: str):
         raise ValueError(str(e)) from e
 
 
+def _pattern(type_: Any, s: str) -> re.Pattern:
+    """Compile a regular expression; ``re.Pattern[bytes]`` compiles the UTF-8 encoded value."""
+    try:
+        return re.compile(s.encode("utf8") if get_args(type_) == (bytes,) else s)
+    except re.error as e:
+        # ``re.error`` doesn't subclass ``ValueError``; bad input is reported via ``ValueError``.
+        raise ValueError(str(e)) from e
+
+
 def _any(type_: Any, s: str) -> Any:
     return s if type_ is Any else type_(s)
 
@@ -371,7 +383,8 @@ def _construct(type_: Any, s: str) -> Any:
 
 
 # For types that need more logic than just invoking their type.
-# Each converter takes ``(type_, s)``; ``type_`` may be a subclass of the key, which the converter must build.
+# Each converter takes ``(type_, s)``; ``type_`` may be a subclass of the key (which the converter must build),
+# or a generic alias of it.
 _converters: dict[Any, Callable] = {
     bool: _bool,
     int: _int,
@@ -384,6 +397,7 @@ _converters: dict[Any, Callable] = {
     timedelta: _timedelta,
     NoneType: _none,
     slice: _slice,
+    re.Pattern: _pattern,
     Any: _any,
     # Keyed by ``"module.qualname"`` to avoid importing the module at cyclopts import time.
     "zoneinfo.ZoneInfo": _zoneinfo,
@@ -392,7 +406,8 @@ _converters: dict[Any, Callable] = {
 
 @lru_cache(maxsize=1024)
 def _get_converter(type_: Any) -> Callable[[Any, str], Any]:
-    for base in getattr(type_, "__mro__", (type_,)):
+    # ``typing`` aliases (e.g. ``typing.Pattern``) don't proxy ``__mro__``; use their origin's.
+    for base in getattr(get_origin(type_) or type_, "__mro__", (type_,)):
         for key in (base, f"{getattr(base, '__module__', '')}.{getattr(base, '__qualname__', '')}"):
             if (converter := _converters.get(key)) is not None:
                 return converter
@@ -435,7 +450,7 @@ def _convert_tuple(
             raise CoercionError(
                 msg=f"Incorrect number of arguments: expected {inner_token_count} but got {len(tokens)}."
             )
-        args_per_convert = [token_count(x)[0] for x in inner_types]
+        args_per_convert = [_element_token_count(x) for x in inner_types]
         it = iter(tokens)
         batched = [[next(it) for _ in range(size)] for size in args_per_convert]
         batched = [elem[0] if len(elem) == 1 else elem for elem in batched]
@@ -678,6 +693,7 @@ def _convert_structured_type(
             should_break = False
         else:
             tokens_per_element, consume_all = token_count(hint)
+            tokens_per_element = max(tokens_per_element, 1)  # A bool field is one token here.
             if tokens_per_element == 1:
                 value = convert(hint, token[i])
                 i += 1
@@ -777,6 +793,9 @@ def _convert(
         concrete_type = _abstract_to_concrete_type_mapping[type_]
         default_param = _implicit_iterable_type_mapping.get(concrete_type, concrete_type)
         out = convert(default_param, token)
+    elif get_origin(type_) in _abstract_to_concrete_type_mapping and origin_type not in _implicit_iterable_type_mapping:
+        # The concrete stand-in isn't generic (e.g. ``os.PathLike[str]`` -> ``Path``), so drop the type arguments.
+        out = convert(origin_type, token)
     elif TypeAliasType is not None and isinstance(type_, TypeAliasType):
         out = convert(type_.__value__, token)
     elif is_union(origin_type):
@@ -1519,6 +1538,14 @@ def takes_scalar(hint: Any) -> bool:
     return not (hint is Any or is_structured_type(hint) or (get_origin(hint) or hint) is tuple)
 
 
+def _element_token_count(type_: Any) -> int:
+    """Number of tokens one element of a composite value (a tuple item or a class field) consumes.
+
+    A bool consumes no token after its own keyword (it's a flag), but as an element of a larger value it's one token.
+    """
+    return max(token_count(type_)[0], 1)
+
+
 def token_count(
     type_: Any,
     skip_converter_params: bool = False,
@@ -1611,7 +1638,9 @@ def token_count(
     if (origin_type or type_) is tuple:
         args = get_args(type_)
         if args:
-            return sum(token_count(x)[0] for x in args if x is not ...), ... in args
+            if ... in args:
+                return sum(token_count(x)[0] for x in args if x is not ...), True
+            return sum(_element_token_count(x) for x in args), False
         else:
             return 1, True
     elif (origin_type or type_) is bool:
@@ -1686,7 +1715,7 @@ def token_count(
             elif not value.required:
                 continue
             elem_count, elem_consume_all = token_count(value.hint)
-            count += elem_count
+            count += max(elem_count, 1)  # A bool field is one token here; see ``_element_token_count``.
             consume_all |= elem_consume_all
 
         # classes like ``enum.Enum`` can slip through here with a 0 count.
