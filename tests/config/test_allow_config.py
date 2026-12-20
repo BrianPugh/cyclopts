@@ -2,8 +2,9 @@ from dataclasses import dataclass
 from typing import Annotated
 
 import pytest
+from pydantic import BaseModel, Field
 
-from cyclopts import App, CycloptsError, Parameter
+from cyclopts import App, CycloptsError, Parameter, UnknownOptionError
 from cyclopts.config import Dict, Env, Toml
 
 CliOnly = Annotated[str, Parameter(allow_config=False)]
@@ -146,3 +147,66 @@ def test_allow_config_false_env_help(console):
     actual = capture.get()
     assert "APP_TITLE" in actual
     assert "APP_TAG" not in actual
+
+
+@pytest.mark.parametrize("tokens, meta_user", [([], "default"), (["--user=cli"], "cli")])
+def test_allow_config_false_meta_does_not_claim_command_key(tokens, meta_user):
+    """A CLI-only meta parameter leaves a same-named command key to the command."""
+    app = App()
+
+    @app.command
+    def login(*, user: str = "default"):
+        return user
+
+    @app.meta.default
+    def meta(*tokens: Annotated[str, Parameter(allow_leading_hyphen=True)], user: CliOnly = "default"):
+        app.config = Dict({"login": {"user": "config"}})
+        return user, run(app, tokens)
+
+    assert run(app.meta, [*tokens, "login"]) == (meta_user, "config")
+
+
+def test_allow_config_false_meta_key_errors():
+    """The key errors even when the config is assigned after the meta parameters are parsed."""
+    app = App()
+
+    @app.default
+    def main(*, title: str = "default"):
+        return title
+
+    @app.meta.default
+    def meta(*tokens: Annotated[str, Parameter(allow_leading_hyphen=True)], directory: CliOnly = "default"):
+        app.config = Dict({"directory": "config", "title": "config"})
+        return run(app, tokens)
+
+    with pytest.raises(UnknownOptionError, match=r"\[directory\]"):
+        run(app.meta)
+
+
+def test_allow_config_true_field_overrides_parent():
+    app = App(config=Dict({"paths": {"title": "config", "tag": "config"}}, allow_unknown=True))
+
+    @dataclass
+    class Paths:
+        title: Annotated[str, Parameter(allow_config=True)] = "default"
+        tag: str = "default"
+
+    @app.default
+    def main(*, paths: Annotated[Paths | None, Parameter(allow_config=False)] = None):
+        return paths
+
+    assert run(app) == Paths("config", "default")
+
+
+def test_allow_config_false_pydantic_alias():
+    class Model(BaseModel):
+        tag: CliOnly = Field(default="default", alias="tagAlias")
+
+    app = App(config=Dict({"model": {"tagAlias": "config"}}))
+
+    @app.default
+    def main(*, model: Model | None = None):
+        return model
+
+    with pytest.raises(CycloptsError, match=r"cannot be set from a config; got key \[model\]\[tagAlias\]"):
+        run(app)

@@ -759,7 +759,7 @@ def _meta_arguments(apps: Sequence["App"]) -> ArgumentCollection:
     for app in apps:
         if app._meta is None or app._meta is apps[-1]:
             continue
-        argument_collection.extend(app._meta.assemble_argument_collection())
+        argument_collection.extend(x for x in app._meta.assemble_argument_collection() if x.parameter.allow_config)
     return argument_collection
 
 

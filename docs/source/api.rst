@@ -1981,6 +1981,7 @@ API
       * :class:`~cyclopts.config.Env` ignores the parameter's derived environment variable, and the help page does not list it.
       * An explicit :attr:`env_var` still works.
       * Fields of a dataclass-like parameter inherit the setting, and may override it.
+        Fields of dataclasses within a collection (e.g. ``list[MyDataclass]``) are not checked individually; set it on the collection instead.
 
       Custom :attr:`.App.config` callables receive every argument, and should check ``argument.parameter.allow_config`` themselves.
 
