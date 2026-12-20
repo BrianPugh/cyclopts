@@ -87,17 +87,19 @@ def generate_completion_script(app: "App", prog_name: str) -> str:
 # quotes would add a literal backslash to the argument.
 _QUOTE_CANDIDATES = r"""
   if (( ! _rl_raw )); then
+    # Bash 3.2 and later releases parse backslashes in inline replacements differently.
+    local _apostrophe="'\\''" _bang='"\!"'
     for _i in "${!COMPREPLY[@]}"; do
       _q="${COMPREPLY[_i]}"
       case "$cur" in
-        \'*) _q="${_q//\'/\'\\\'\'}" ;;
+        \'*) _q="${_q//\'/$_apostrophe}" ;;
         \"*)
           _q="${_q//\\/\\\\}"
           _q="${_q//\"/\\\"}"
           _q="${_q//\$/\\\$}"
           _q="${_q//\`/\\\`}"
           # A backslash before ! inside double quotes would survive in argv.
-          _q="${_q//\!/\"\\\!\"}"
+          _q="${_q//\!/$_bang}"
           ;;
         *) printf -v _q '%q' "$_q" ;;
       esac
