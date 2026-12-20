@@ -1,4 +1,5 @@
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -222,3 +223,43 @@ def test_editor_with_unmatched_quote_falls_back(mocker, mock_editor, monkeypatch
 
     assert edit("initial", fallback_editors=("vim",)) == "edited content"
     assert mock_check_call.call_args_list[0].args[0][0] == "vim"
+
+
+@pytest.mark.parametrize(
+    "editor, expected",
+    [
+        (r"C:\Tools\editor.exe --wait", [r"C:\Tools\editor.exe", "--wait"]),
+        (r'"C:\Program Files\My Editor\editor.exe" --wait', [r"C:\Program Files\My Editor\editor.exe", "--wait"]),
+        (r'editor.exe --config="C:\My Files\a.ini"', ["editor.exe", r"--config=C:\My Files\a.ini"]),
+    ],
+)
+def test_editor_windows_path_with_flags(mocker, monkeypatch, editor, expected):
+    """Backslashes in a Windows EDITOR are path separators, not escapes."""
+    monkeypatch.setattr("sys.platform", "win32")
+    monkeypatch.setenv("EDITOR", editor)
+
+    def fake_editor(args):
+        assert args[:-1] == expected
+        Path(args[-1]).write_text("edited on windows")
+        return 0
+
+    mocker.patch("shutil.which", side_effect=lambda cmd: cmd if cmd == expected[0] else None)
+    mocker.patch("subprocess.check_call", side_effect=fake_editor)
+
+    assert edit("initial", fallback_editors=()) == "edited on windows"
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Backslash is a path separator on Windows")
+def test_editor_posix_backslash_escape(mocker, monkeypatch):
+    """Elsewhere, a backslash escapes a space, as it does in a shell."""
+    monkeypatch.setenv("EDITOR", r"/opt/My\ Editor/code --wait")
+
+    def fake_editor(args):
+        assert args[:-1] == ["/opt/My Editor/code", "--wait"]
+        Path(args[-1]).write_text("edited")
+        return 0
+
+    mocker.patch("shutil.which", side_effect=lambda cmd: cmd if cmd == "/opt/My Editor/code" else None)
+    mocker.patch("subprocess.check_call", side_effect=fake_editor)
+
+    assert edit("initial", fallback_editors=()) == "edited"

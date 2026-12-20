@@ -1,4 +1,5 @@
 import os
+import sys
 import tempfile
 import time
 from collections.abc import Sequence
@@ -24,6 +25,17 @@ class EditorNotFoundError(EditorError):
     """Could not find a valid text editor for :func`.edit`."""
 
 
+def _split_command(command: str) -> list[str]:
+    import shlex
+
+    lexer = shlex.shlex(command, posix=True, punctuation_chars=False)
+    lexer.whitespace_split = True
+    lexer.commenters = ""
+    if sys.platform == "win32":
+        lexer.escape = ""  # Backslash is a path separator.
+    return list(lexer)
+
+
 def edit(
     initial_text: str = "",
     *,
@@ -41,7 +53,7 @@ def edit(
     initial_text: str
         Initial text to populate the text file with.
     fallback_editors: Sequence[str]
-        If the text editor cannot be determined from the environment variable ``EDITOR``, attempt to use these text editors in the order provided.
+        If the text editor cannot be determined from the environment variable ``EDITOR`` (which may include arguments, e.g. ``code --wait``), attempt to use these text editors in the order provided.
     editor_args: Sequence[str]
         Additional CLI arguments that are passed along to the editor-launch command.
     path: Union[str, Path]
@@ -72,7 +84,6 @@ def edit(
     str
         The resulting text that was saved by the text editor.
     """
-    import shlex
     import shutil
     import subprocess
 
@@ -84,7 +95,7 @@ def edit(
             editor_cmd = [editor]
             break
         try:
-            parts = shlex.split(editor)
+            parts = _split_command(editor)
         except ValueError:
             continue
         if parts and shutil.which(parts[0]):
