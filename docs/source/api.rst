@@ -1968,6 +1968,46 @@ API
          │ Parameter --values specified multiple times.             │
          ╰─────────────────────────────────────────────────────────╯
 
+   .. attribute:: allow_config
+      :type: bool
+      :value: True
+
+      Allow this parameter to be set from :attr:`.App.config` sources (e.g. :class:`~cyclopts.config.Toml` or :class:`~cyclopts.config.Env`).
+      Set to :obj:`False` for parameters that only make sense on the CLI.
+
+      When :obj:`False`:
+
+      * A matching key in a config file or :class:`~cyclopts.config.Dict` raises a :exc:`.CycloptsError`, or is ignored if the config has ``allow_unknown=True``.
+      * :class:`~cyclopts.config.Env` ignores the parameter's derived environment variable, and the help page does not list it.
+      * An explicit :attr:`env_var` still works.
+      * Fields of a dataclass-like parameter inherit the setting, and may override it.
+
+      Custom :attr:`.App.config` callables receive every argument, and should check ``argument.parameter.allow_config`` themselves.
+
+      .. code-block:: python
+
+         from cyclopts import App, Parameter
+         from cyclopts.config import Dict
+         from typing import Annotated
+
+         app = App(config=Dict({"tag": "v1.0.0"}))
+
+         @app.default
+         def main(*, tag: Annotated[str | None, Parameter(allow_config=False)] = None):
+             print(tag)
+
+         app()
+
+      .. code-block:: console
+
+         $ my-script
+         ╭─ Error ──────────────────────────────────────────────────────────────╮
+         │ Parameter --tag cannot be set from a config; got key [tag] from      │
+         │ "dict".                                                              │
+         ╰──────────────────────────────────────────────────────────────────────╯
+
+      See :ref:`CLI-Only Parameters` for more details.
+
    .. attribute:: n_tokens
       :type: Optional[int]
       :value: None

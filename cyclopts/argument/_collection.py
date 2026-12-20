@@ -13,6 +13,7 @@ if TYPE_CHECKING:
 from cyclopts.annotations import get_hint_name, is_typeddict, is_union, is_unpack, resolve, resolve_unpack
 from cyclopts.exceptions import (
     CoercionError,
+    CycloptsError,
     UnknownOptionError,
 )
 from cyclopts.field_info import (
@@ -814,10 +815,10 @@ def _is_keyless_value(argument: Argument, value: Any) -> bool:
     return not (isinstance(value, str) and _decodes_json_object(argument, value))
 
 
-def expand_json_objects(arguments: "ArgumentCollection"):
+def expand_json_objects(arguments: "ArgumentCollection", *, from_config: bool = False):
     """Expand keyless JSON-object tokens into the fields they set, so a later source can see which are taken."""
     for argument in sorted(arguments, key=lambda a: len(a.keys)):
-        argument._expand_json_object_tokens()
+        argument._expand_json_object_tokens(from_config=from_config)
 
 
 def earlier_source_filter(arguments: Iterable[Argument]) -> Callable[[Argument, tuple[str, ...], Any], bool]:
@@ -854,6 +855,7 @@ def update_argument_collection(
     root_keys: Iterable[str],
     allow_unknown: bool,
     key_prefix: tuple[str, ...] = (),
+    from_config: bool = True,
 ):
     """Updates an argument collection with values from a configuration dictionary.
 
@@ -884,9 +886,14 @@ def update_argument_collection(
     key_prefix : tuple[str, ...]
         Keys of the argument whose JSON value ``config`` holds, when it is nested;
         aliases are matched against field keys below it.
+    from_config : bool
+        Whether the values come from :attr:`.App.config`, and so are subject to :attr:`.Parameter.allow_config`.
+        ``False`` when expanding a JSON value from the CLI or :attr:`.Parameter.env_var`.
 
     Raises
     ------
+    CycloptsError
+        If a configuration key sets a parameter with ``allow_config=False`` and allow_unknown is False.
     UnknownOptionError
         If a configuration key doesn't match any argument and allow_unknown is False.
 
@@ -953,6 +960,14 @@ def update_argument_collection(
                 raise UnknownOptionError(
                     token=Token(keyword=complete_keyword, source=source), argument_collection=arguments
                 ) from None
+
+            if from_config and not argument.parameter.allow_config:
+                if allow_unknown:
+                    continue
+                raise CycloptsError(
+                    msg=f'Parameter {argument.name} cannot be set from a config; got key {complete_keyword} from "{source}".',
+                    argument=argument,
+                )
 
             if rejects(argument, remaining_keys, value):
                 continue

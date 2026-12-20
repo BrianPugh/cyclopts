@@ -52,6 +52,8 @@ class Env:
                 )
             except ValueError:
                 continue
+            if not argument.parameter.allow_config:
+                continue
             env_value = os.environ[candidate_env_key]
             if rejects(argument, remaining_keys, env_value):
                 continue

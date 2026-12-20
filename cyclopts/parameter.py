@@ -421,6 +421,11 @@ class Parameter:
         kw_only=True,
     )
 
+    allow_config: bool = field(
+        default=True,
+        kw_only=True,
+    )
+
     # Populated by the record_attrs_init_args decorator.
     _provided_args: tuple[str, ...] = field(factory=tuple, init=False, eq=False)
 

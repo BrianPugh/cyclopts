@@ -120,6 +120,41 @@ Parameters of the meta app's default can be set from a config too, provided the 
 Each level takes only its own keys: the meta default reads top-level keys like ``verbose``, and ``count`` reads its own table.
 A config assigned inside the meta function, as above, is read after the meta parameters are parsed, so it only reaches the inner commands.
 
+.. _CLI-Only Parameters:
+
+-------------------
+CLI-Only Parameters
+-------------------
+Some parameters don't make sense in a config file. Set :attr:`.Parameter.allow_config` to :obj:`False` to exclude them from :attr:`App.config <cyclopts.App.config>` sources:
+
+.. code-block:: python
+
+   # changelog.py
+   from typing import Annotated
+
+   import cyclopts
+   from cyclopts import App, Parameter
+
+   app = App(
+       name="changelog",
+       config=cyclopts.config.Toml("pyproject.toml", root_keys=["tool", "changelog"]),
+   )
+
+   @app.default
+   def main(
+       *,
+       tag: Annotated[str | None, Parameter(allow_config=False)] = None,
+       title: str = "Changelog",
+   ):
+       print(f"{title}: {tag}")
+
+   if __name__ == "__main__":
+       app()
+
+Here, ``title`` can be set in ``pyproject.toml``, while a ``tag`` key raises an error (or is ignored if the config has ``allow_unknown=True``).
+
+To exclude every parameter unless opted in, set ``App(default_parameter=Parameter(allow_config=False))``, then use ``Parameter(allow_config=True)`` on individual parameters.
+
 ----------------------------
 Environment Variable Example
 ----------------------------

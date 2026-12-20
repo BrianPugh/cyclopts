@@ -1,0 +1,148 @@
+from dataclasses import dataclass
+from typing import Annotated
+
+import pytest
+
+from cyclopts import App, CycloptsError, Parameter
+from cyclopts.config import Dict, Env, Toml
+
+CliOnly = Annotated[str, Parameter(allow_config=False)]
+
+
+@dataclass
+class Release:
+    title: str = "default"
+    tag: CliOnly = "default"
+
+
+def run(app, tokens=()):
+    return app(list(tokens), exit_on_error=False, print_error=False, result_action="return_value")
+
+
+@pytest.mark.parametrize("tokens", [[], ["--tag=cli"]])
+def test_allow_config_false_errors(tokens):
+    app = App(config=Dict({"tag": "config"}, source="my-source"))
+
+    @app.default
+    def main(*, tag: CliOnly = "default"):
+        return tag
+
+    with pytest.raises(CycloptsError) as e:
+        run(app, tokens)
+    assert str(e.value) == 'Parameter --tag cannot be set from a config; got key [tag] from "my-source".'
+
+
+def test_allow_config_false_allow_unknown_ignores():
+    app = App(config=Dict({"tag": "config", "title": "config"}, allow_unknown=True))
+
+    @app.default
+    def main(*, tag: CliOnly = "default", title: str = "default"):
+        return tag, title
+
+    assert run(app) == ("default", "config")
+    assert run(app, ["--tag=cli"]) == ("cli", "config")
+
+
+def test_allow_config_false_toml(tmp_path):
+    path = tmp_path / "config.toml"
+    path.write_text('[tool.myapp.release]\ntag = "config"\n')
+    app = App(config=Toml(path, root_keys=("tool", "myapp")))
+
+    @app.command
+    def release(*, tag: CliOnly = "default"):
+        return tag
+
+    with pytest.raises(CycloptsError, match=r"got key \[tool\]\[myapp\]\[release\]\[tag\]"):
+        run(app, ["release"])
+
+
+def test_allow_config_false_not_captured_by_kwargs():
+    app = App(config=Dict({"tag": "config", "other": "config"}, allow_unknown=True))
+
+    @app.default
+    def main(*, tag: CliOnly = "default", **kwargs: str):
+        return tag, kwargs
+
+    assert run(app) == ("default", {"other": "config"})
+
+
+def test_allow_config_default_parameter_opt_in():
+    app = App(
+        default_parameter=Parameter(allow_config=False),
+        config=Dict({"tag": "config", "title": "config"}, allow_unknown=True),
+    )
+
+    @app.default
+    def main(*, tag: str = "default", title: Annotated[str, Parameter(allow_config=True)] = "default"):
+        return tag, title
+
+    assert run(app) == ("default", "config")
+
+
+def test_allow_config_false_dataclass_field():
+    app = App(config=Dict({"release": {"title": "config", "tag": "config"}}, allow_unknown=True))
+
+    @app.default
+    def main(*, release: Release | None = None):
+        return release
+
+    assert run(app) == Release("config", "default")
+    assert run(app, ["--release.tag=cli"]) == Release("config", "cli")
+
+
+def test_allow_config_false_inherited_by_fields():
+    app = App(config=Dict({"release": {"title": "config"}}))
+
+    @app.default
+    def main(*, release: Annotated[Release | None, Parameter(allow_config=False)] = None):
+        return release
+
+    with pytest.raises(CycloptsError, match=r"Parameter --release\.title cannot be set from a config"):
+        run(app)
+
+
+def test_allow_config_false_env(monkeypatch):
+    monkeypatch.setenv("APP_TAG", "derived")
+    app = App(config=Env("APP_"))
+
+    @app.default
+    def main(*, tag: Annotated[str, Parameter(allow_config=False, env_var="EXPLICIT_TAG")] = "default"):
+        return tag
+
+    assert run(app) == "default"
+    monkeypatch.setenv("EXPLICIT_TAG", "explicit")
+    assert run(app) == "explicit"
+
+
+def test_allow_config_false_json_object(monkeypatch):
+    """A JSON object's fields are only restricted when it comes from a config source."""
+    app = App(config=Env("APP_"))
+
+    @app.default
+    def main(*, release: Annotated[Release | None, Parameter(env_var="EXPLICIT_RELEASE")] = None):
+        return release
+
+    value = '{"tag": "json"}'
+    assert run(app, ["--release", value]) == Release(tag="json")
+
+    monkeypatch.setenv("EXPLICIT_RELEASE", value)
+    assert run(app) == Release(tag="json")
+    monkeypatch.delenv("EXPLICIT_RELEASE")
+
+    monkeypatch.setenv("APP_RELEASE", value)
+    with pytest.raises(CycloptsError, match=r"Parameter --release\.tag cannot be set from a config"):
+        run(app)
+
+
+def test_allow_config_false_env_help(console):
+    app = App(name="app", config=Env("APP_"))
+
+    @app.default
+    def main(*, tag: CliOnly = "default", title: str = "default"):
+        pass
+
+    with console.capture() as capture:
+        app("--help", console=console, result_action="return_value")
+    actual = capture.get()
+    assert "APP_TITLE" in actual
+    assert "APP_TAG" not in actual

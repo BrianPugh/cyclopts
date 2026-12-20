@@ -1284,7 +1284,7 @@ def _apply_sources(argument_collection: ArgumentCollection, configs):
     for config in configs:
         # Each ``config`` is a partial that already has apps and commands provided.
         config(argument_collection)
-        expand_json_objects(argument_collection)
+        expand_json_objects(argument_collection, from_config=True)
 
 
 def _bind(
