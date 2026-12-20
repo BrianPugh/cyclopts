@@ -1335,13 +1335,28 @@ class App:
 
             # Include parent metas from the stack if they exist
             if last_app.app_stack.stack:
-                for app in last_app.app_stack.stack[-1]:
-                    # Include the app's meta if it exists and isn't already in the list
-                    if app._meta and app._meta not in apps:
-                        # Check if last_app is a command from the meta app
-                        is_meta_command = last_app in app._meta._commands.values()
-                        if not is_meta_command:
-                            apps.append(app._meta)
+                stack_apps = last_app.app_stack.stack[-1]
+                for app in stack_apps:
+                    # Collect all meta levels on ``app`` (shallowest -> deepest).
+                    metas: list[App] = []
+                    meta = app
+                    while (meta := meta._meta) is not None:
+                        metas.append(meta)
+                    # If any app in the invoked stack is a command registered on
+                    # a meta level (e.g. ``app.meta.command`` or
+                    # ``app.meta.meta.command``), that meta level and all
+                    # shallower ones below it did not wrap execution — only
+                    # deeper meta levels wrap it.
+                    deepest_owner_idx = -1
+                    for idx, meta_app in enumerate(metas):
+                        if any(
+                            (cmd._resolved if isinstance(cmd, CommandSpec) else cmd) in stack_apps
+                            for cmd in meta_app._commands.values()
+                        ):
+                            deepest_owner_idx = idx
+                    for meta_app in reversed(metas[deepest_owner_idx + 1 :]):
+                        if meta_app not in apps:
+                            apps.append(meta_app)
 
             if last_app.app_stack.resolve("parse_mode") == "strict":
                 # Meta apps whose _meta_parent is the command itself are retained.

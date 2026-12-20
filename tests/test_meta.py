@@ -426,3 +426,60 @@ def test_nested_meta_app_command_help(console):
     # Should show help for foo command
     assert "foo" in actual.lower()
     assert "value" in actual.lower()
+    assert "--meta-param" not in actual
+
+
+def test_issue_688_nested_meta_help_pages(console):
+    """Test issue #688: nested meta.meta help pages show only enclosing meta parameters."""
+    app = App(name="test_app", console=console, result_action="return_value")
+
+    @app.default
+    def root_default():
+        pass
+
+    @app.command
+    def normal_cmd():
+        pass
+
+    @app.meta.default
+    def meta_default(
+        *tokens: Annotated[str, Parameter(show=False, allow_leading_hyphen=True)],
+        meta_param: str = "a",
+    ):
+        app(tokens)
+
+    @app.meta.command
+    def meta_cmd():
+        pass
+
+    @app.meta.meta.default
+    def meta_meta_default(
+        *tokens: Annotated[str, Parameter(show=False, allow_leading_hyphen=True)],
+        mm_param: str = "b",
+    ):
+        app.meta(tokens)
+
+    @app.meta.meta.command
+    def meta_meta_cmd():
+        pass
+
+    def capture_help(args: list[str]) -> str:
+        with console.capture() as capture:
+            app.meta.meta(args)
+        return capture.get()
+
+    root_help = capture_help(["--help"])
+    assert "--meta-param" in root_help
+    assert "--mm-param" in root_help
+
+    normal_help = capture_help(["normal-cmd", "--help"])
+    assert "--meta-param" in normal_help
+    assert "--mm-param" in normal_help
+
+    meta_help = capture_help(["meta-cmd", "--help"])
+    assert "--mm-param" in meta_help
+    assert "--meta-param" not in meta_help
+
+    meta_meta_help = capture_help(["meta-meta-cmd", "--help"])
+    assert "--meta-param" not in meta_meta_help
+    assert "--mm-param" not in meta_meta_help
