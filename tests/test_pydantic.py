@@ -1974,3 +1974,25 @@ def test_pydantic_alias_default_config_json(app):
         return m
 
     assert app(["--m", '{"bee": 3}'], exit_on_error=False) == _AliasDefault(bee=3)
+
+
+class _TagAliasModel(BaseModel):
+    tag: str = Field(default="default", alias="tagAlias")
+
+
+@pytest.mark.parametrize("target", ["a", "b"])
+def test_pydantic_config_alias_key_any_parameter(target):
+    """A config key using a field alias sets the field of the parameter it is nested under, wherever it's declared."""
+    from cyclopts import App
+    from cyclopts.config import Dict
+
+    app = App(config=Dict({target: {"tagAlias": "config"}}), result_action="return_value")
+
+    @app.default
+    def main(*, verbose: bool = False, a: _TagAliasModel | None = None, b: _TagAliasModel | None = None):
+        return a, b
+
+    a, b = app([], exit_on_error=False)
+    assert (a, b) == (
+        (_TagAliasModel(tagAlias="config"), None) if target == "a" else (None, _TagAliasModel(tagAlias="config"))
+    )

@@ -767,10 +767,11 @@ def _match_field_alias(
     option_key: str, subkeys: tuple[str, ...], key_prefix: tuple[str, ...], arguments: ArgumentCollection
 ) -> Argument | None:
     """Match a nested config key whose components may be field aliases (e.g. pydantic ``alias``)."""
-    if not subkeys or not _is_valid_option_key(option_key, arguments):
+    candidates = _alias_candidates(option_key, arguments) if subkeys else None
+    if candidates is None:
         return None
     field_keys = (*key_prefix, *subkeys)
-    for arg in arguments:
+    for arg in candidates:
         if len(field_keys) != len(arg.keys):
             continue
         for i, (subkey, arg_key) in enumerate(zip(field_keys, arg.keys, strict=False)):
@@ -782,7 +783,8 @@ def _match_field_alias(
             else:
                 parent_keys = arg.keys[: i + 1]
                 if not any(
-                    parent_arg.keys == parent_keys and subkey in parent_arg.field_info.names for parent_arg in arguments
+                    parent_arg.keys == parent_keys and subkey in parent_arg.field_info.names
+                    for parent_arg in candidates
                 ):
                     break
         else:
@@ -790,36 +792,38 @@ def _match_field_alias(
     return None
 
 
-def _is_valid_option_key(option_key: str, arguments: "ArgumentCollection") -> bool:
-    """Check if option_key corresponds to a valid root argument.
+def _alias_candidates(option_key: str, arguments: ArgumentCollection) -> ArgumentCollection | None:
+    """Arguments that a nested config key under ``option_key`` may set through field aliases.
 
-    When processing nested config keys like {"p": {"timeout": 3}}, the fallback
-    alias matching needs to verify that "p" is actually a valid parameter before
-    matching nested fields. This prevents unknown keys like "np" from incorrectly
-    matching against valid nested arguments.
+    Child argument keys are relative to their root argument, so alias matching for
+    ``{"p": {"timeout": 3}}`` must only consider the descendants of the root argument
+    named ``p``; otherwise a same-named field of another parameter could match.
 
     If no root argument exists (children-only collection, e.g., from JSON env var
-    processing), returns True since the option_key is implicitly valid.
+    processing), every argument is a candidate since the option_key is implicitly valid.
 
     Parameters
     ----------
     option_key : str
-        The top-level config key to validate (e.g., "p" from {"p": {"timeout": 3}}).
+        The top-level config key (e.g., "p" from {"p": {"timeout": 3}}).
     arguments : ArgumentCollection
-        The argument collection to validate against.
+        The argument collection to search.
 
     Returns
     -------
-    bool
-        True if option_key is valid, False otherwise.
+    ArgumentCollection | None
+        The candidate arguments, or ``None`` if ``option_key`` names no root argument.
     """
-    root_arg = next((arg for arg in arguments if arg.keys == ()), None)
-    if not root_arg:
-        return True  # Children-only collection, implicitly valid
+    root_args = [arg for arg in arguments if arg.keys == ()]
+    if not root_args:
+        return arguments
     cli_parent = to_cli_option_name(option_key)
-    return bool(
-        (root_arg.parameter.name and cli_parent in root_arg.parameter.name) or option_key in root_arg.field_info.names
-    )
+    for root_arg in root_args:
+        if (
+            root_arg.parameter.name and cli_parent in root_arg.parameter.name
+        ) or option_key in root_arg.field_info.names:
+            return root_arg.children_recursive
+    return None
 
 
 def _decodes_json_object(argument: Argument, value: str) -> bool:
