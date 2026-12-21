@@ -149,88 +149,50 @@ def test_allow_config_false_env_help(console):
     assert "APP_TAG" not in actual
 
 
+def meta_app(main, config, *, up_front):
+    """App with a CLI-only meta ``user``; ``config`` is set on the app or assigned inside the meta function."""
+    app = App(config=config if up_front else None)
+    app.default(main)
+
+    @app.meta.default
+    def meta(*tokens: Annotated[str, Parameter(allow_leading_hyphen=True)], user: CliOnly = "default"):
+        if not up_front:
+            app.config = config
+        return user, run(app, tokens)
+
+    return app
+
+
+def main_user(*, user: str = "default"):
+    return user
+
+
+def main_title(*, title: str = "default"):
+    return title
+
+
+def main_kwargs(**kwargs: str):
+    return kwargs
+
+
+@pytest.mark.parametrize("up_front", [True, False])
 @pytest.mark.parametrize("tokens, meta_user", [([], "default"), (["--user=cli"], "cli")])
-def test_allow_config_false_meta_does_not_claim_command_key(tokens, meta_user):
+def test_allow_config_false_meta_does_not_claim_command_key(up_front, tokens, meta_user):
     """A CLI-only meta parameter leaves a same-named command key to the command."""
-    app = App()
-
-    @app.command
-    def login(*, user: str = "default"):
-        return user
-
-    @app.meta.default
-    def meta(*tokens: Annotated[str, Parameter(allow_leading_hyphen=True)], user: CliOnly = "default"):
-        app.config = Dict({"login": {"user": "config"}})
-        return user, run(app, tokens)
-
-    assert run(app.meta, [*tokens, "login"]) == (meta_user, "config")
+    app = meta_app(main_user, Dict({"user": "config"}), up_front=up_front)
+    assert run(app.meta, tokens) == (meta_user, "config")
 
 
-def test_allow_config_false_meta_key_errors():
-    """The key errors even when the config is assigned after the meta parameters are parsed."""
-    app = App()
-
-    @app.default
-    def main(*, title: str = "default"):
-        return title
-
-    @app.meta.default
-    def meta(*tokens: Annotated[str, Parameter(allow_leading_hyphen=True)], directory: CliOnly = "default"):
-        app.config = Dict({"directory": "config", "title": "config"})
-        return run(app, tokens)
-
-    with pytest.raises(UnknownOptionError, match=r"\[directory\]"):
-        run(app.meta)
-
-
-def test_allow_config_false_meta_up_front_config():
-    """The meta app's own pass over an inherited config leaves a CLI-only meta key to the command."""
-    app = App(config=Dict({"user": "config"}))
-
-    @app.default
-    def main(*, user: str = "default"):
-        return user
-
-    @app.meta.default
-    def meta(*tokens: Annotated[str, Parameter(allow_leading_hyphen=True)], user: CliOnly = "default"):
-        return user, run(app, tokens)
-
-    assert run(app.meta) == ("default", "config")
-
-
-def test_allow_config_false_meta_up_front_config_errors():
-    app = App(config=Dict({"directory": "config"}))
-
-    @app.default
-    def main(*, title: str = "default"):
-        return title
-
-    @app.meta.default
-    def meta(*tokens: Annotated[str, Parameter(allow_leading_hyphen=True)], directory: CliOnly = "default"):
-        return run(app, tokens)
-
-    with pytest.raises(UnknownOptionError, match=r"\[directory\]"):
-        run(app.meta)
-
-
+@pytest.mark.parametrize("up_front", [True, False])
+@pytest.mark.parametrize("main, expected", [(main_title, "config"), (main_kwargs, {"title": "config"})])
 @pytest.mark.parametrize("allow_unknown", [False, True])
-def test_allow_config_false_meta_key_not_captured_by_kwargs(allow_unknown):
-    """A command's ``**kwargs`` doesn't capture a CLI-only meta parameter's key."""
-    app = App()
-
-    @app.default
-    def main(**kwargs: str):
-        return kwargs
-
-    @app.meta.default
-    def meta(*tokens: Annotated[str, Parameter(allow_leading_hyphen=True)], directory: CliOnly = "default"):
-        app.config = Dict({"directory": "config", "title": "config"}, allow_unknown=allow_unknown)
-        return run(app, tokens)
-
+def test_allow_config_false_meta_key_unknown_to_command(up_front, main, expected, allow_unknown):
+    """A CLI-only meta key the command doesn't declare is unknown, even to a ``**kwargs`` catch-all."""
+    app = meta_app(main, Dict({"user": "config", "title": "config"}, allow_unknown=allow_unknown), up_front=up_front)
     if allow_unknown:
-        assert run(app.meta) == {"title": "config"}
+        assert run(app.meta) == ("default", expected)
     else:
-        with pytest.raises(UnknownOptionError, match=r"\[directory\]"):
+        with pytest.raises(UnknownOptionError, match=r"\[user\]"):
             run(app.meta)
 
 
@@ -249,35 +211,36 @@ def test_allow_config_true_field_overrides_parent():
     assert run(app) == Paths("config", "default")
 
 
-@pytest.mark.parametrize("kwargs", [False, True])
-def test_allow_config_false_pydantic_alias(kwargs):
-    class Model(BaseModel):
-        tag: CliOnly = Field(default="default", alias="tagAlias")
+class AliasModel(BaseModel):
+    tag: str = Field(default="default", alias="tagAlias")
 
+
+class CliOnlyAliasModel(BaseModel):
+    tag: CliOnly = Field(default="default", alias="tagAlias")
+
+
+def main_alias(*, model: CliOnlyAliasModel | None = None):
+    return model
+
+
+def main_alias_kwargs(*, model: CliOnlyAliasModel | None = None, **kwargs: str):
+    return model
+
+
+@pytest.mark.parametrize("main", [main_alias, main_alias_kwargs])
+def test_allow_config_false_pydantic_alias(main):
     app = App(config=Dict({"model": {"tagAlias": "config"}}))
-
-    def main(*, model: Model | None = None):
-        return model
-
-    def main_with_kwargs(*, model: Model | None = None, **kwargs: str):
-        return model
-
-    app.default(main_with_kwargs if kwargs else main)
+    app.default(main)
 
     with pytest.raises(CycloptsError, match=r"cannot be set from a config; got key \[model\]\[tagAlias\]"):
         run(app)
 
 
 def test_pydantic_alias_preferred_over_kwargs():
-    class Model(BaseModel):
-        tag: str = Field(default="default", alias="tagAlias")
-
     app = App(config=Dict({"model": {"tagAlias": "config"}}))
 
     @app.default
-    def main(*, model: Model | None = None, **kwargs: str):
+    def main(*, model: AliasModel | None = None, **kwargs: str):
         return model, kwargs
 
-    model, kwargs = run(app)
-    assert model is not None and model.tag == "config"
-    assert kwargs == {}
+    assert run(app) == (AliasModel(tagAlias="config"), {})

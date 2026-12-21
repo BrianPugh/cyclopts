@@ -764,7 +764,7 @@ def _meta_arguments(apps: Sequence["App"]) -> ArgumentCollection:
 
 
 def _match_field_alias(
-    option_key: str, subkeys: tuple[str, ...], key_prefix: tuple[str, ...], arguments: "ArgumentCollection"
+    option_key: str, subkeys: tuple[str, ...], key_prefix: tuple[str, ...], arguments: ArgumentCollection
 ) -> Argument | None:
     """Match a nested config key whose components may be field aliases (e.g. pydantic ``alias``)."""
     if not subkeys or not _is_valid_option_key(option_key, arguments):
@@ -842,7 +842,7 @@ def _is_keyless_value(argument: Argument, value: Any) -> bool:
     return not (isinstance(value, str) and _decodes_json_object(argument, value))
 
 
-def expand_json_objects(arguments: "ArgumentCollection", *, from_config: bool = False):
+def expand_json_objects(arguments: ArgumentCollection, *, from_config: bool):
     """Expand keyless JSON-object tokens into the fields they set, so a later source can see which are taken."""
     for argument in sorted(arguments, key=lambda a: len(a.keys)):
         argument._expand_json_object_tokens(from_config=from_config)
@@ -955,23 +955,19 @@ def update_argument_collection(
             if argument is None or is_catch_all:
                 if alias_argument := _match_field_alias(option_key, subkeys, key_prefix, arguments):
                     argument, remaining_keys = alias_argument, ()
-                elif meta_argument is not None:
+                elif is_catch_all and meta_argument is not None:
                     # A CLI-only meta parameter's key must not fall through to a command's ``**kwargs``.
                     argument = None
 
-            if not argument:
-                if allow_unknown:
-                    continue
-                if apps and apps[-1]._meta_parent:
-                    continue
-                raise UnknownOptionError(
-                    token=Token(keyword=complete_keyword, source=source), argument_collection=arguments
-                ) from None
-
-            if from_config and not argument.parameter.allow_config:
+            excluded = argument is not None and from_config and not argument.parameter.allow_config
+            if argument is None or excluded:
                 # While populating a meta app, leave the key for the command's pass to accept or reject.
                 if allow_unknown or (apps and apps[-1]._meta_parent):
                     continue
+                if argument is None:
+                    raise UnknownOptionError(
+                        token=Token(keyword=complete_keyword, source=source), argument_collection=arguments
+                    ) from None
                 raise CycloptsError(
                     msg=f'Parameter {argument.name} cannot be set from a config; got key {complete_keyword} from "{source}".',
                     argument=argument,
