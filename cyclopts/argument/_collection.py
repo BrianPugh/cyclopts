@@ -969,7 +969,8 @@ def update_argument_collection(
                 ) from None
 
             if from_config and not argument.parameter.allow_config:
-                if allow_unknown:
+                # While populating a meta app, leave the key for the command's pass to accept or reject.
+                if allow_unknown or (apps and apps[-1]._meta_parent):
                     continue
                 raise CycloptsError(
                     msg=f'Parameter {argument.name} cannot be set from a config; got key {complete_keyword} from "{source}".',

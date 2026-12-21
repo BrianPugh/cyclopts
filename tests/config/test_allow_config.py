@@ -183,6 +183,36 @@ def test_allow_config_false_meta_key_errors():
         run(app.meta)
 
 
+def test_allow_config_false_meta_up_front_config():
+    """The meta app's own pass over an inherited config leaves a CLI-only meta key to the command."""
+    app = App(config=Dict({"user": "config"}))
+
+    @app.default
+    def main(*, user: str = "default"):
+        return user
+
+    @app.meta.default
+    def meta(*tokens: Annotated[str, Parameter(allow_leading_hyphen=True)], user: CliOnly = "default"):
+        return user, run(app, tokens)
+
+    assert run(app.meta) == ("default", "config")
+
+
+def test_allow_config_false_meta_up_front_config_errors():
+    app = App(config=Dict({"directory": "config"}))
+
+    @app.default
+    def main(*, title: str = "default"):
+        return title
+
+    @app.meta.default
+    def meta(*tokens: Annotated[str, Parameter(allow_leading_hyphen=True)], directory: CliOnly = "default"):
+        return run(app, tokens)
+
+    with pytest.raises(UnknownOptionError, match=r"\[directory\]"):
+        run(app.meta)
+
+
 @pytest.mark.parametrize("allow_unknown", [False, True])
 def test_allow_config_false_meta_key_not_captured_by_kwargs(allow_unknown):
     """A command's ``**kwargs`` doesn't capture a CLI-only meta parameter's key."""
