@@ -1,5 +1,5 @@
 from textwrap import dedent
-from typing import Annotated, Any, NotRequired, Required, TypedDict
+from typing import Annotated, Any, NotRequired, Optional, Required, TypedDict
 
 import pytest
 
@@ -234,12 +234,13 @@ def test_bind_typed_dict_qualifier_wrapping_annotated_any(app, assert_parse_args
     class MyDict(TypedDict):
         a: NotRequired[Annotated[Any, Parameter(name="renamed-a")]]
         b: Annotated[NotRequired[Annotated[Any, Parameter(name="renamed-b")]], Parameter(help="B help.")]
+        c: NotRequired[Optional[Annotated[Any, Parameter(name="renamed-c")]]]
 
     @app.command
     def foo(d: MyDict):
         pass
 
-    assert_parse_args(foo, "foo --d.renamed-a=x --d.renamed-b=y", d={"a": "x", "b": "y"})
+    assert_parse_args(foo, "foo --d.renamed-a=x --d.renamed-b=y --d.renamed-c=z", d={"a": "x", "b": "y", "c": "z"})
 
 
 def test_bind_typed_dict_extra_field(app, console):
