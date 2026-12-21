@@ -196,6 +196,15 @@ def test_allow_config_false_meta_key_unknown_to_command(up_front, main, expected
             run(app.meta)
 
 
+@pytest.mark.parametrize("up_front", [True, False])
+def test_allow_config_false_meta_env_not_captured_by_kwargs(monkeypatch, up_front):
+    """A CLI-only meta parameter's env var doesn't fall through to a command's ``**kwargs``."""
+    monkeypatch.setenv("APP_USER", "env")
+    monkeypatch.setenv("APP_TITLE", "env")
+    app = meta_app(main_kwargs, Env("APP_"), up_front=up_front)
+    assert run(app.meta) == ("default", {"title": "env"})
+
+
 def test_allow_config_true_field_overrides_parent():
     app = App(config=Dict({"paths": {"title": "config", "tag": "config"}}, allow_unknown=True))
 
