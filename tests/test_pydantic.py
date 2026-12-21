@@ -1,5 +1,7 @@
 import json
 import sys
+from collections.abc import MutableSequence, MutableSet
+from collections.abc import Set as AbstractSet
 from dataclasses import dataclass, field
 from datetime import datetime
 from textwrap import dedent
@@ -27,6 +29,7 @@ from pydantic.alias_generators import to_camel
 from pydantic_core import core_schema
 
 from cyclopts import CoercionError, MissingArgumentError, Parameter, UnknownOptionError, ValidationError, convert
+from cyclopts.config import Dict
 from cyclopts.utils import parse_version
 
 
@@ -1414,7 +1417,6 @@ def test_attrs_command_factory(app, assert_parse_args):
 
 def test_pydantic_empty_dict_config_value(app, assert_parse_args):
     """An empty dict config value constructs an all-defaults model instead of raising MissingArgumentError."""
-    from cyclopts.config import Dict
 
     class Options(BaseModel):
         threshold: int = 5
@@ -1481,7 +1483,6 @@ def test_pydantic_nested_model_field_from_cli_json(app, cmd_str, expected_a):
 def test_pydantic_config_null_non_nullable_model():
     """A config ``null`` for a non-nullable model names the value instead of a JSON decode error."""
     from cyclopts import App
-    from cyclopts.config import Dict
 
     class Model(BaseModel):
         first: str
@@ -1603,7 +1604,6 @@ def test_pydantic_nested_union_bool_flag_mixed_with_keys(app, cmd):
 )
 def test_pydantic_nested_union_bool_flag_across_sources(config, cmd, expected):
     from cyclopts import App
-    from cyclopts.config import Dict
 
     app = App(config=Dict(config), result_action="return_value")
 
@@ -1635,7 +1635,6 @@ class _SourceModel(BaseModel):
 def test_pydantic_json_merges_fields_from_other_source():
     """A JSON object for a plain model still merges with field values from another source."""
     from cyclopts import App
-    from cyclopts.config import Dict
 
     app = App(config=Dict({"x": {"b": 2}}), result_action="return_value")
 
@@ -1650,7 +1649,6 @@ def test_pydantic_json_merges_fields_from_other_source():
 def test_pydantic_json_dict_false_json_merges_fields_from_other_source(config):
     """``json_dict=False`` still decodes a JSON object for a model, so it merges like one."""
     from cyclopts import App
-    from cyclopts.config import Dict
 
     app = App(config=Dict(config), result_action="return_value")
 
@@ -1683,7 +1681,6 @@ class _SourceAliasModel(BaseModel):
 def test_pydantic_cli_json_alias_beats_config_field_name():
     """CLI JSON keyed by an alias still takes precedence over config keyed by the field name."""
     from cyclopts import App
-    from cyclopts.config import Dict
 
     app = App(config=Dict({"x": {"full_name": "CONFIG"}}), result_action="return_value")
 
@@ -1777,7 +1774,6 @@ class _ListFieldModel(BaseModel):
 def test_pydantic_config_array_for_model_union(hint, value):
     """A config array errors when no keyless member takes one; the TypeAdapter never builds the model from it."""
     from cyclopts import App
-    from cyclopts.config import Dict
 
     app = App(config=Dict({"x": value}), result_action="return_value")
 
@@ -1791,7 +1787,6 @@ def test_pydantic_config_array_for_model_union(hint, value):
 
 def test_pydantic_config_array_for_nested_model_union():
     from cyclopts import App
-    from cyclopts.config import Dict
 
     @dataclass
     class Outer:
@@ -1813,7 +1808,6 @@ def test_pydantic_config_array_for_nested_model_union():
 def test_pydantic_config_array_of_tables_for_model():
     """A 1-element array of tables (TOML ``[[x]]``) still binds a plain model."""
     from cyclopts import App
-    from cyclopts.config import Dict
 
     app = App(config=Dict({"x": [{"a": 1}]}), result_action="return_value")
 
@@ -1827,7 +1821,6 @@ def test_pydantic_config_array_of_tables_for_model():
 def test_pydantic_dict_value_from_array():
     """A ``dict[str, Model]`` value given as an array still binds, from config and from CLI JSON."""
     from cyclopts import App
-    from cyclopts.config import Dict
 
     app = App(config=Dict({"x": {"k": [1]}}), result_action="return_value")
 
@@ -1848,7 +1841,6 @@ class _ListRoot(pydantic.RootModel[list[int]]):
 def test_pydantic_config_array_for_root_model(hint):
     """A ``RootModel`` over a list still takes a config array."""
     from cyclopts import App
-    from cyclopts.config import Dict
 
     app = App(config=Dict({"x": [1, 2]}), result_action="return_value")
 
@@ -1865,7 +1857,6 @@ def test_pydantic_config_array_for_root_model(hint):
 )
 def test_pydantic_config_model_or_bool(value, expected):
     from cyclopts import App
-    from cyclopts.config import Dict
 
     app = App(config=Dict({"x": value}), result_action="return_value")
 
@@ -1945,8 +1936,6 @@ def test_pydantic_alias_default_config_required(app):
 
 @requires_by_name
 def test_pydantic_alias_default_config_config_source(app):
-    from cyclopts.config import Dict
-
     app.config = Dict({"m": {"bee": 3}})
 
     @app.default
@@ -1994,7 +1983,6 @@ def test_pydantic_repeatable_bool_flag_list(app):
 
 def test_pydantic_iterable_field_with_null_elements(app):
     """Null elements in JSON or config lists on Pydantic models should append None instead of extending."""
-    from cyclopts.config import Dict
 
     class Config(BaseModel):
         items: list[int | None] = Field(default_factory=list)
@@ -2010,8 +1998,6 @@ def test_pydantic_iterable_field_with_null_elements(app):
 
 def test_pydantic_abstract_collection_fields(app):
     """Abstract collection annotations on Pydantic models should serialize as lists in _json()."""
-    from collections.abc import MutableSequence, MutableSet
-    from collections.abc import Set as AbstractSet
 
     class Config(BaseModel):
         seq: MutableSequence[int] = Field(default_factory=list)
@@ -2042,3 +2028,33 @@ def test_pydantic_abstract_collection_fields(app):
     assert list(result.seq) == [1, 2]
     assert set(result.mset) == {"a", "b"}
     assert set(result.tags) == {"x", "y"}
+
+
+def test_pydantic_list_field_empty_config_table(app):
+    """An empty config table for a list field holds no elements."""
+
+    class Config(BaseModel):
+        items: list[int] = Field(default_factory=lambda: [1])
+
+    @app.default
+    def main(cfg: Config):
+        return cfg
+
+    app.config = Dict({"cfg": {"items": {}}})
+    assert app([], exit_on_error=False) == Config(items=[])
+
+
+def test_pydantic_list_field_cli_json_list(app):
+    """A JSON list on the CLI supplies the elements of a list field, unless the elements are lists themselves."""
+
+    class Config(BaseModel):
+        items: list[int] = Field(default_factory=lambda: [1])
+        nested: list[list[int]] = Field(default_factory=list)
+
+    @app.default
+    def main(cfg: Config):
+        return cfg
+
+    assert app(["--cfg.items", "[2, 3]"], exit_on_error=False) == Config(items=[2, 3])
+    assert app(["--cfg.items", "[]"], exit_on_error=False) == Config(items=[])
+    assert app(["--cfg.nested", "[1, 2]", "--cfg.nested", "[3]"], exit_on_error=False) == Config(nested=[[1, 2], [3]])

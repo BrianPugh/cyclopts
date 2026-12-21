@@ -4,7 +4,7 @@ import inspect
 import operator
 import re
 import sys
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from contextlib import suppress
 from datetime import timedelta, timezone
 from functools import partial, reduce
@@ -1615,25 +1615,34 @@ class Argument:
                 )
                 in ITERABLE_TYPES
             ):
+                elements = out.setdefault(keys[-1], [])
+                element_hint = next(iter(get_args(child.resolved_hint)), None)
+                element_origin = get_origin(element_hint) or element_hint
+                element_is_iterable = (
+                    _abstract_to_concrete_type_mapping.get(element_origin, element_origin) in ITERABLE_TYPES
+                )
                 for token in child.tokens:
-                    if token.implicit_value is not UNSET:
-                        if isinstance(token.implicit_value, Iterable) and not isinstance(
-                            token.implicit_value, (str, bytes, Mapping)
-                        ):
-                            out.setdefault(keys[-1], []).extend(token.implicit_value)
+                    value = token.implicit_value
+                    if value is not UNSET:
+                        # An empty config table (``items = {}``) holds no elements, same as ``[]``.
+                        if child._is_whole_implicit_value(token) or (isinstance(value, Mapping) and not value):
+                            elements.extend(value)
                         else:
-                            out.setdefault(keys[-1], []).append(token.implicit_value)
-                    else:
-                        value = token.value
-                        # Deserialize JSON strings (from update_argument_collection) back to dict/list
-                        if isinstance(value, str) and value.strip() and value.strip()[0] in ("{", "["):
-                            import json
+                            elements.append(value)
+                        continue
+                    value = token.value
+                    # Deserialize JSON strings (from update_argument_collection or the CLI) back to dict/list
+                    if isinstance(value, str) and value.strip() and value.strip()[0] in ("{", "["):
+                        import json
 
-                            try:
-                                value = json.loads(value)
-                            except json.JSONDecodeError:
-                                pass
-                        out.setdefault(keys[-1], []).append(value)
+                        try:
+                            value = json.loads(value)
+                        except json.JSONDecodeError:
+                            pass
+                    if isinstance(value, list) and not element_is_iterable and child._should_attempt_json_list(token):
+                        elements.extend(value)
+                    else:
+                        elements.append(value)
             else:
                 token = child.tokens[0]
                 out[keys[0]] = token.value if token.implicit_value is UNSET else token.implicit_value
