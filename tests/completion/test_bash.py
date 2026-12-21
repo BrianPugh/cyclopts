@@ -1569,11 +1569,11 @@ def test_completion_helpers_do_not_leak_into_shell(bash_available, tmp_path):
         COMP_CWORD=2
         _live
         echo "${_cur-unset} ${_x-unset} ${_q-unset} ${_i-unset} ${_rl_raw-unset} ${_line-unset}"
-        echo "${_apostrophe-unset} ${_bang-unset} ${_keep-unset}"
+        echo "${_apostrophe-unset} ${_bang-unset} ${_keep-unset} ${_oq-unset}"
         """
     )
     result = subprocess.run(["bash", "-c", driver, "_", str(script)], capture_output=True, text=True, timeout=5)
-    assert result.stdout.split() == ["unset"] * 9
+    assert result.stdout.split() == ["unset"] * 10
 
 
 @pytest.mark.slow

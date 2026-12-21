@@ -82,38 +82,39 @@ def generate_completion_script(app: "App", prog_name: str) -> str:
     return "\n".join(lines)
 
 
-# Readline replaces only the text after the last opening quote. Match
-# against the whole value, then drop the part already on the command line.
+# Matches are prefix-checked against the whole dequoted value, but readline
+# replaces only the text after the last opening quote, so ``_keep`` (set while
+# dequoting ``$cur``) is dropped first. Candidates are then quoted to match
+# ``_oq``, the quote the word was opened with.
 _QUOTE_CANDIDATES = r"""
-  if [[ -n "$_keep" ]]; then
-    COMPREPLY=("${COMPREPLY[@]#"$_keep"}")
-  fi
+  COMPREPLY=("${COMPREPLY[@]#"$_keep"}")
   if (( ! _rl_raw )); then
-    for _i in "${!COMPREPLY[@]}"; do
-      _q="${COMPREPLY[_i]}"
+    case "$_oq" in
+      \')
+        COMPREPLY=("${COMPREPLY[@]//\'/$_apostrophe}")
+        ;;
+      \")
+        COMPREPLY=("${COMPREPLY[@]//\\/\\\\}")
+        COMPREPLY=("${COMPREPLY[@]//\"/\\\"}")
+        COMPREPLY=("${COMPREPLY[@]//\$/\\\$}")
+        COMPREPLY=("${COMPREPLY[@]//\`/\\\`}")
+        # A backslash before ! inside double quotes would survive in argv.
+        COMPREPLY=("${COMPREPLY[@]//\!/$_bang}")
+        ;;
+      *)
+        for _i in "${!COMPREPLY[@]}"; do
+          printf -v _q '%q' "${COMPREPLY[_i]}"
+          COMPREPLY[_i]="$_q"
+        done
+        ;;
+    esac
+    if [[ -n "$_oq" ]]; then
       # Readline consumes the opening quote if the replacement starts with
       # one, and adds the closing quote unless the last character already
       # looks like one, even if that quote is escaped or reopens the string.
-      case "$cur" in
-        \'*)
-          _q="${_q//\'/$_apostrophe}"
-          [[ "$_q" == \'* ]] && _q="'$_q"
-          [[ "$_q" == *\' ]] && _q+="'"
-          ;;
-        \"*)
-          _q="${_q//\\/\\\\}"
-          _q="${_q//\"/\\\"}"
-          _q="${_q//\$/\\\$}"
-          _q="${_q//\`/\\\`}"
-          # A backslash before ! inside double quotes would survive in argv.
-          _q="${_q//\!/$_bang}"
-          [[ "$_q" == \"* ]] && _q="\"$_q"
-          [[ "$_q" == *\" ]] && _q+='"'
-          ;;
-        *) printf -v _q '%q' "$_q" ;;
-      esac
-      COMPREPLY[_i]="$_q"
-    done
+      COMPREPLY=("${COMPREPLY[@]/#"$_oq"/$_oq$_oq}")
+      COMPREPLY=("${COMPREPLY[@]/%"$_oq"/$_oq$_oq}")
+    fi
   fi""".splitlines()
 
 
@@ -307,21 +308,26 @@ def _generate_completion_function_body(
     lines.append('  [[ "$cur" == "=" ]] && cur=""')
     # ``$cur`` is the word as typed, so a value readline inserted escaped
     # (``my\ dir/``) or one the user started with a quote has to be dequoted
-    # before prefix matching: one leading quote, then backslash escapes.
+    # before prefix matching: the opening quote (kept in ``_oq``), then the
+    # ``'\''`` and ``"\!"`` quote transitions, then backslash escapes.
     # Inside double quotes bash only treats a backslash before another
     # backslash, a double quote, a dollar sign or a backtick as an escape,
     # so a backslash before any other character is kept as typed.
+    # ``_keep`` is the dequoted text before the last quote transition; see
+    # ``_QUOTE_CANDIDATES``.
     lines.extend(
         [
             # Use the same quote transitions for matching and insertion. Bash 3.2
             # interprets backslashes in inline replacements differently from Bash 5.
-            r'''  local _apostrophe="'\\''" _bang='"\!"' _keep=""''',
+            r'''  local _apostrophe="'\\''" _bang='"\!"' _keep="" _oq=""''',
             '  _cur="$cur"',
             '  if [[ "$_cur" == \\\'* ]]; then',
+            '    _oq="\'"',
             '    _cur="${_cur#\\\'}"',
-            r'''    _cur="${_cur//"$_apostrophe"/${cur:0:1}}"''',
+            r'''    _cur="${_cur//"$_apostrophe"/$_oq}"''',
             r'''    [[ "$cur" == *"$_apostrophe"* ]] && _keep="${_cur%"${_cur##*\'}"}"''',
             '  elif [[ "$_cur" == \\"* ]]; then',
+            "    _oq='\"'",
             '    _cur="${_cur#\\"}"',
             # Keep quote transitions distinct from literal ! when history expansion is off.
             r'''    _cur="${_cur//"$_bang"/$'\x05'}"''',
