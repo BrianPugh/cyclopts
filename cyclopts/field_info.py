@@ -311,6 +311,8 @@ def _dataclass_field_infos(hint) -> dict[str, FieldInfo]:
     fields = dataclasses.fields(hint)
     type_hints = get_type_hints(hint, include_extras=True)  # resolves stringified type hints
     for f in fields:
+        if not f.init:
+            continue
         if f.default_factory is not dataclasses.MISSING:
             default = f.default_factory()
             required = False
