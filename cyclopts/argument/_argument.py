@@ -799,8 +799,11 @@ class Argument:
             target_type=self.hint,
         )
 
-    def _expand_json_object_tokens(self) -> bool:
-        """Expand keyless JSON-object tokens into the fields they set; return whether one was an empty ``{}``."""
+    def _expand_json_object_tokens(self, *, from_config: bool) -> bool:
+        """Expand keyless JSON-object tokens into the fields they set; return whether one was an empty ``{}``.
+
+        ``from_config`` enforces :attr:`.Parameter.allow_config` on those fields.
+        """
         from cyclopts.argument._collection import ArgumentCollection, _decodes_json_object, update_argument_collection
 
         if not self.children:
@@ -830,6 +833,7 @@ class Argument:
                     root_keys=(),
                     allow_unknown=False,
                     key_prefix=self.keys,
+                    from_config=from_config,
                 )
             else:
                 explicit_empty_mapping = True
@@ -1003,7 +1007,7 @@ class Argument:
 
             # An explicitly-supplied empty mapping (e.g. ``x = {}`` in a config file, or
             # ``--x={}`` on the cli) means "instantiate from defaults", not "missing".
-            explicit_empty_mapping = self._expand_json_object_tokens()
+            explicit_empty_mapping = self._expand_json_object_tokens(from_config=False)
 
             if self._use_pydantic_type_adapter:
                 return self._convert_pydantic()

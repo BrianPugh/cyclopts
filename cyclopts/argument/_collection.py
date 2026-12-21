@@ -13,6 +13,7 @@ if TYPE_CHECKING:
 from cyclopts.annotations import get_hint_name, is_typeddict, is_union, is_unpack, resolve, resolve_unpack
 from cyclopts.exceptions import (
     CoercionError,
+    CycloptsError,
     UnknownOptionError,
 )
 from cyclopts.field_info import (
@@ -762,6 +763,33 @@ def _meta_arguments(apps: Sequence["App"]) -> ArgumentCollection:
     return argument_collection
 
 
+def _match_field_alias(
+    option_key: str, subkeys: tuple[str, ...], key_prefix: tuple[str, ...], arguments: ArgumentCollection
+) -> Argument | None:
+    """Match a nested config key whose components may be field aliases (e.g. pydantic ``alias``)."""
+    if not subkeys or not _is_valid_option_key(option_key, arguments):
+        return None
+    field_keys = (*key_prefix, *subkeys)
+    for arg in arguments:
+        if len(field_keys) != len(arg.keys):
+            continue
+        for i, (subkey, arg_key) in enumerate(zip(field_keys, arg.keys, strict=False)):
+            if subkey == arg_key:
+                continue
+            if i == len(arg.keys) - 1:
+                if subkey not in arg.field_info.names:
+                    break
+            else:
+                parent_keys = arg.keys[: i + 1]
+                if not any(
+                    parent_arg.keys == parent_keys and subkey in parent_arg.field_info.names for parent_arg in arguments
+                ):
+                    break
+        else:
+            return arg
+    return None
+
+
 def _is_valid_option_key(option_key: str, arguments: "ArgumentCollection") -> bool:
     """Check if option_key corresponds to a valid root argument.
 
@@ -814,10 +842,10 @@ def _is_keyless_value(argument: Argument, value: Any) -> bool:
     return not (isinstance(value, str) and _decodes_json_object(argument, value))
 
 
-def expand_json_objects(arguments: "ArgumentCollection"):
+def expand_json_objects(arguments: ArgumentCollection, *, from_config: bool):
     """Expand keyless JSON-object tokens into the fields they set, so a later source can see which are taken."""
     for argument in sorted(arguments, key=lambda a: len(a.keys)):
-        argument._expand_json_object_tokens()
+        argument._expand_json_object_tokens(from_config=from_config)
 
 
 def earlier_source_filter(arguments: Iterable[Argument]) -> Callable[[Argument, tuple[str, ...], Any], bool]:
@@ -854,6 +882,7 @@ def update_argument_collection(
     root_keys: Iterable[str],
     allow_unknown: bool,
     key_prefix: tuple[str, ...] = (),
+    from_config: bool = True,
 ):
     """Updates an argument collection with values from a configuration dictionary.
 
@@ -884,9 +913,14 @@ def update_argument_collection(
     key_prefix : tuple[str, ...]
         Keys of the argument whose JSON value ``config`` holds, when it is nested;
         aliases are matched against field keys below it.
+    from_config : bool
+        Whether the values come from :attr:`.App.config`, and so are subject to :attr:`.Parameter.allow_config`.
+        ``False`` when expanding a JSON value from the CLI or :attr:`.Parameter.env_var`.
 
     Raises
     ------
+    CycloptsError
+        If a configuration key sets a parameter with ``allow_config=False`` and allow_unknown is False.
     UnknownOptionError
         If a configuration key doesn't match any argument and allow_unknown is False.
 
@@ -904,55 +938,40 @@ def update_argument_collection(
             complete_keyword = "".join(f"[{k}]" for k in itertools.chain(root_keys, (option_key,), subkeys))
 
             try:
-                meta_arguments.match(cli_option_name)
-                continue
+                meta_argument, _, _ = meta_arguments.match(cli_option_name)
             except ValueError:
-                pass
+                meta_argument = None
+            if meta_argument is not None and meta_argument.parameter.allow_config:
+                continue
 
             argument = None
             remaining_keys = ()
             try:
                 argument, remaining_keys, _ = arguments.match(cli_option_name)
             except ValueError:
-                if subkeys and _is_valid_option_key(option_key, arguments):
-                    field_keys = (*key_prefix, *subkeys)
-                    for arg in arguments:
-                        if len(field_keys) != len(arg.keys):
-                            continue
+                pass
 
-                        all_match = True
-                        for i, (subkey, arg_key) in enumerate(zip(field_keys, arg.keys, strict=False)):
-                            if subkey == arg_key:
-                                continue
+            is_catch_all = argument is not None and argument.field_info.kind is argument.field_info.VAR_KEYWORD
+            if argument is None or is_catch_all:
+                if alias_argument := _match_field_alias(option_key, subkeys, key_prefix, arguments):
+                    argument, remaining_keys = alias_argument, ()
+                elif is_catch_all and meta_argument is not None:
+                    # A CLI-only meta parameter's key must not fall through to a command's ``**kwargs``.
+                    argument = None
 
-                            if i == len(arg.keys) - 1:
-                                if subkey not in arg.field_info.names:
-                                    all_match = False
-                                    break
-                            else:
-                                parent_keys = arg.keys[: i + 1]
-                                alias_found = False
-                                for parent_arg in arguments:
-                                    if parent_arg.keys == parent_keys and subkey in parent_arg.field_info.names:
-                                        alias_found = True
-                                        break
-                                if not alias_found:
-                                    all_match = False
-                                    break
-
-                        if all_match:
-                            argument = arg
-                            remaining_keys = ()
-                            break
-
-            if not argument:
-                if allow_unknown:
+            excluded = argument is not None and from_config and not argument.parameter.allow_config
+            if argument is None or excluded:
+                # While populating a meta app, leave the key for the command's pass to accept or reject.
+                if allow_unknown or (apps and apps[-1]._meta_parent):
                     continue
-                if apps and apps[-1]._meta_parent:
-                    continue
-                raise UnknownOptionError(
-                    token=Token(keyword=complete_keyword, source=source), argument_collection=arguments
-                ) from None
+                if argument is None:
+                    raise UnknownOptionError(
+                        token=Token(keyword=complete_keyword, source=source), argument_collection=arguments
+                    ) from None
+                raise CycloptsError(
+                    msg=f'Parameter {argument.name} cannot be set from a config; got key {complete_keyword} from "{source}".',
+                    argument=argument,
+                )
 
             if rejects(argument, remaining_keys, value):
                 continue

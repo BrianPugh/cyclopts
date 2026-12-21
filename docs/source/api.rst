@@ -1968,6 +1968,40 @@ API
          │ Parameter --values specified multiple times.             │
          ╰─────────────────────────────────────────────────────────╯
 
+   .. attribute:: allow_config
+      :type: Optional[bool]
+      :value: True
+
+      Allow this parameter to be set from :attr:`.App.config` sources.
+      Set to :obj:`False` for parameters that only make sense on the CLI; a matching config key then raises a :exc:`.CycloptsError` (or is ignored if the config has ``allow_unknown=True``).
+
+      Fields of a dataclass-like parameter inherit this setting.
+      Fields of dataclasses within a collection (e.g. ``list[MyDataclass]``) are not checked individually; set it on the collection instead.
+
+      .. code-block:: python
+
+         from cyclopts import App, Parameter
+         from cyclopts.config import Dict
+         from typing import Annotated
+
+         app = App(config=Dict({"tag": "v1.0.0"}))
+
+         @app.default
+         def main(*, tag: Annotated[str | None, Parameter(allow_config=False)] = None):
+             print(tag)
+
+         app()
+
+      .. code-block:: console
+
+         $ my-script
+         ╭─ Error ──────────────────────────────────────────────────────────────╮
+         │ Parameter --tag cannot be set from a config; got key [tag] from      │
+         │ "dict".                                                              │
+         ╰──────────────────────────────────────────────────────────────────────╯
+
+      See :ref:`CLI-Only Parameters` for more details.
+
    .. attribute:: n_tokens
       :type: Optional[int]
       :value: None

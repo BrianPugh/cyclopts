@@ -2594,6 +2594,8 @@ class App:
             configs: tuple[Callable, ...] = subapp.app_stack.resolve("_config") or ()
             env_configs = tuple(x for x in configs if isinstance(x, Env) and x.show)
             for argument in argument_collection:
+                if not argument.parameter.allow_config:
+                    continue
                 for env_config in env_configs:
                     env_var = env_config._convert_argument(config_chain, argument)
                     assert isinstance(argument.parameter.env_var, tuple)

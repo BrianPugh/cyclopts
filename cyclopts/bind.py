@@ -1278,13 +1278,13 @@ def _parse_env(argument_collection: ArgumentCollection):
 
 def _apply_sources(argument_collection: ArgumentCollection, configs):
     """Add env-var, then config values; each source fills only what earlier sources left unset."""
-    expand_json_objects(argument_collection)
+    expand_json_objects(argument_collection, from_config=False)
     _parse_env(argument_collection)
-    expand_json_objects(argument_collection)
+    expand_json_objects(argument_collection, from_config=False)
     for config in configs:
         # Each ``config`` is a partial that already has apps and commands provided.
         config(argument_collection)
-        expand_json_objects(argument_collection)
+        expand_json_objects(argument_collection, from_config=True)
 
 
 def _bind(

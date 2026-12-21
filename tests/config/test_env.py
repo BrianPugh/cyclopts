@@ -3,7 +3,7 @@ from typing import Annotated
 
 import pytest
 
-from cyclopts import Parameter
+from cyclopts import App, Parameter
 from cyclopts.argument import ArgumentCollection
 from cyclopts.config import Env
 from cyclopts.token import Token
@@ -11,8 +11,7 @@ from cyclopts.token import Token
 
 @pytest.fixture
 def apps():
-    """App is only used as a dictionary in these tests."""
-    return [{"function1": None}]
+    return App()
 
 
 def test_config_env_default(apps, monkeypatch):
