@@ -1959,7 +1959,7 @@ class App:
                         # level itself) but the meta-aware parse found subcommands
                         # that this level will forward tokens to.
                         parse_mode = self.app_stack.resolve("parse_mode", fallback="fallthrough")
-                        scoped: tuple[list[str], list[str], int | None] | None = None
+                        scoped: tuple[list[str], list[str], tuple[int, ...]] | None = None
                         if hier_child_app is not None:
                             if hier_child_app.default_command and child_argument_collection is None:
                                 # The child's signature couldn't be assembled
@@ -1993,7 +1993,7 @@ class App:
                         # as protected.
                         preserve_delimiter = command_app._meta_parent is not None
                         if scoped is not None:
-                            meta_kw_tokens, positional_tokens, positional_contiguous_count = scoped
+                            meta_kw_tokens, positional_tokens, scoped_gaps = scoped
                             bound, unused_tokens = create_bound_arguments(
                                 command_app.default_command,
                                 argument_collection,
@@ -2001,7 +2001,7 @@ class App:
                                 config,
                                 end_of_options_delimiter=end_of_options_delimiter,
                                 positional_tokens=positional_tokens,
-                                positional_contiguous_count=positional_contiguous_count,
+                                scoped_gaps=scoped_gaps,
                                 preserve_delimiter=preserve_delimiter,
                             )
                         else:
