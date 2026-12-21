@@ -201,7 +201,7 @@ Some parameters don't make sense in a config file. Set :attr:`.Parameter.allow_c
    if __name__ == "__main__":
        app()
 
-Here, ``title`` can be set in ``pyproject.toml``, while a ``tag`` key raises an error (or is ignored if the config has ``allow_unknown=True``).
+Here, ``title`` can be set in ``pyproject.toml``, while a ``tag`` key raises an error.
 
 To exclude every parameter unless opted in, set ``App(default_parameter=Parameter(allow_config=False))``, then use ``Parameter(allow_config=True)`` on individual parameters.
 

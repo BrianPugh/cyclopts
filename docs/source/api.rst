@@ -1972,18 +1972,11 @@ API
       :type: Optional[bool]
       :value: True
 
-      Allow this parameter to be set from :attr:`.App.config` sources (e.g. :class:`~cyclopts.config.Toml` or :class:`~cyclopts.config.Env`).
-      Set to :obj:`False` for parameters that only make sense on the CLI.
+      Allow this parameter to be set from :attr:`.App.config` sources.
+      Set to :obj:`False` for parameters that only make sense on the CLI; a matching config key then raises a :exc:`.CycloptsError` (or is ignored if the config has ``allow_unknown=True``).
 
-      When :obj:`False`:
-
-      * A matching key in a config file or :class:`~cyclopts.config.Dict` raises a :exc:`.CycloptsError`, or is ignored if the config has ``allow_unknown=True``.
-      * :class:`~cyclopts.config.Env` ignores the parameter's derived environment variable, and the help page does not list it.
-      * An explicit :attr:`env_var` still works.
-      * Fields of a dataclass-like parameter inherit the setting, and may override it.
-        Fields of dataclasses within a collection (e.g. ``list[MyDataclass]``) are not checked individually; set it on the collection instead.
-
-      Custom :attr:`.App.config` callables receive every argument, and should check ``argument.parameter.allow_config`` themselves.
+      Fields of a dataclass-like parameter inherit this setting.
+      Fields of dataclasses within a collection (e.g. ``list[MyDataclass]``) are not checked individually; set it on the collection instead.
 
       .. code-block:: python
 
