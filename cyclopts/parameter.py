@@ -422,7 +422,8 @@ class Parameter:
     )
 
     allow_config: bool = field(
-        default=True,
+        default=None,
+        converter=_default_if_none_true,
         kw_only=True,
     )
 

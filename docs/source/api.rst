@@ -1969,7 +1969,7 @@ API
          ╰─────────────────────────────────────────────────────────╯
 
    .. attribute:: allow_config
-      :type: bool
+      :type: Optional[bool]
       :value: True
 
       Allow this parameter to be set from :attr:`.App.config` sources (e.g. :class:`~cyclopts.config.Toml` or :class:`~cyclopts.config.Env`).
