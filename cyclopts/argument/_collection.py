@@ -759,8 +759,35 @@ def _meta_arguments(apps: Sequence["App"]) -> ArgumentCollection:
     for app in apps:
         if app._meta is None or app._meta is apps[-1]:
             continue
-        argument_collection.extend(x for x in app._meta.assemble_argument_collection() if x.parameter.allow_config)
+        argument_collection.extend(app._meta.assemble_argument_collection())
     return argument_collection
+
+
+def _match_field_alias(
+    option_key: str, subkeys: tuple[str, ...], key_prefix: tuple[str, ...], arguments: "ArgumentCollection"
+) -> Argument | None:
+    """Match a nested config key whose components may be field aliases (e.g. pydantic ``alias``)."""
+    if not subkeys or not _is_valid_option_key(option_key, arguments):
+        return None
+    field_keys = (*key_prefix, *subkeys)
+    for arg in arguments:
+        if len(field_keys) != len(arg.keys):
+            continue
+        for i, (subkey, arg_key) in enumerate(zip(field_keys, arg.keys, strict=False)):
+            if subkey == arg_key:
+                continue
+            if i == len(arg.keys) - 1:
+                if subkey not in arg.field_info.names:
+                    break
+            else:
+                parent_keys = arg.keys[: i + 1]
+                if not any(
+                    parent_arg.keys == parent_keys and subkey in parent_arg.field_info.names for parent_arg in arguments
+                ):
+                    break
+        else:
+            return arg
+    return None
 
 
 def _is_valid_option_key(option_key: str, arguments: "ArgumentCollection") -> bool:
@@ -911,46 +938,26 @@ def update_argument_collection(
             complete_keyword = "".join(f"[{k}]" for k in itertools.chain(root_keys, (option_key,), subkeys))
 
             try:
-                meta_arguments.match(cli_option_name)
-                continue
+                meta_argument, _, _ = meta_arguments.match(cli_option_name)
             except ValueError:
-                pass
+                meta_argument = None
+            if meta_argument is not None and meta_argument.parameter.allow_config:
+                continue
 
             argument = None
             remaining_keys = ()
             try:
                 argument, remaining_keys, _ = arguments.match(cli_option_name)
             except ValueError:
-                if subkeys and _is_valid_option_key(option_key, arguments):
-                    field_keys = (*key_prefix, *subkeys)
-                    for arg in arguments:
-                        if len(field_keys) != len(arg.keys):
-                            continue
+                pass
 
-                        all_match = True
-                        for i, (subkey, arg_key) in enumerate(zip(field_keys, arg.keys, strict=False)):
-                            if subkey == arg_key:
-                                continue
-
-                            if i == len(arg.keys) - 1:
-                                if subkey not in arg.field_info.names:
-                                    all_match = False
-                                    break
-                            else:
-                                parent_keys = arg.keys[: i + 1]
-                                alias_found = False
-                                for parent_arg in arguments:
-                                    if parent_arg.keys == parent_keys and subkey in parent_arg.field_info.names:
-                                        alias_found = True
-                                        break
-                                if not alias_found:
-                                    all_match = False
-                                    break
-
-                        if all_match:
-                            argument = arg
-                            remaining_keys = ()
-                            break
+            is_catch_all = argument is not None and argument.field_info.kind is argument.field_info.VAR_KEYWORD
+            if argument is None or is_catch_all:
+                if alias_argument := _match_field_alias(option_key, subkeys, key_prefix, arguments):
+                    argument, remaining_keys = alias_argument, ()
+                elif meta_argument is not None:
+                    # A CLI-only meta parameter's key must not fall through to a command's ``**kwargs``.
+                    argument = None
 
             if not argument:
                 if allow_unknown:

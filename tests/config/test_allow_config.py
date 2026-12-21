@@ -183,6 +183,27 @@ def test_allow_config_false_meta_key_errors():
         run(app.meta)
 
 
+@pytest.mark.parametrize("allow_unknown", [False, True])
+def test_allow_config_false_meta_key_not_captured_by_kwargs(allow_unknown):
+    """A command's ``**kwargs`` doesn't capture a CLI-only meta parameter's key."""
+    app = App()
+
+    @app.default
+    def main(**kwargs: str):
+        return kwargs
+
+    @app.meta.default
+    def meta(*tokens: Annotated[str, Parameter(allow_leading_hyphen=True)], directory: CliOnly = "default"):
+        app.config = Dict({"directory": "config", "title": "config"}, allow_unknown=allow_unknown)
+        return run(app, tokens)
+
+    if allow_unknown:
+        assert run(app.meta) == {"title": "config"}
+    else:
+        with pytest.raises(UnknownOptionError, match=r"\[directory\]"):
+            run(app.meta)
+
+
 def test_allow_config_true_field_overrides_parent():
     app = App(config=Dict({"paths": {"title": "config", "tag": "config"}}, allow_unknown=True))
 
@@ -198,15 +219,35 @@ def test_allow_config_true_field_overrides_parent():
     assert run(app) == Paths("config", "default")
 
 
-def test_allow_config_false_pydantic_alias():
+@pytest.mark.parametrize("kwargs", [False, True])
+def test_allow_config_false_pydantic_alias(kwargs):
     class Model(BaseModel):
         tag: CliOnly = Field(default="default", alias="tagAlias")
 
     app = App(config=Dict({"model": {"tagAlias": "config"}}))
 
-    @app.default
     def main(*, model: Model | None = None):
         return model
 
+    def main_with_kwargs(*, model: Model | None = None, **kwargs: str):
+        return model
+
+    app.default(main_with_kwargs if kwargs else main)
+
     with pytest.raises(CycloptsError, match=r"cannot be set from a config; got key \[model\]\[tagAlias\]"):
         run(app)
+
+
+def test_pydantic_alias_preferred_over_kwargs():
+    class Model(BaseModel):
+        tag: str = Field(default="default", alias="tagAlias")
+
+    app = App(config=Dict({"model": {"tagAlias": "config"}}))
+
+    @app.default
+    def main(*, model: Model | None = None, **kwargs: str):
+        return model, kwargs
+
+    model, kwargs = run(app)
+    assert model is not None and model.tag == "config"
+    assert kwargs == {}
