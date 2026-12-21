@@ -4,7 +4,7 @@ import inspect
 import operator
 import re
 import sys
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from contextlib import suppress
 from datetime import timedelta, timezone
 from functools import partial, reduce
@@ -14,6 +14,7 @@ from attrs import define, field
 
 from cyclopts._convert import (
     _UTC_OFFSET_RE,
+    _abstract_to_concrete_type_mapping,
     _convert_entry,
     _timedelta,
     _validate_json_extra_keys,
@@ -1608,10 +1609,20 @@ class Argument:
                 if result or any(not token.keys for token in child.tokens):
                     out.setdefault(keys[0], {}).update(result)
             # Use resolved_hint for checking iterable types (e.g., list[str] | None -> list[str])
-            elif (get_origin(child.resolved_hint) or child.resolved_hint) in ITERABLE_TYPES:
+            elif (
+                _abstract_to_concrete_type_mapping.get(
+                    origin := (get_origin(child.resolved_hint) or child.resolved_hint), origin
+                )
+                in ITERABLE_TYPES
+            ):
                 for token in child.tokens:
                     if token.implicit_value is not UNSET:
-                        out.setdefault(keys[-1], []).extend(token.implicit_value)
+                        if isinstance(token.implicit_value, Iterable) and not isinstance(
+                            token.implicit_value, (str, bytes, Mapping)
+                        ):
+                            out.setdefault(keys[-1], []).extend(token.implicit_value)
+                        else:
+                            out.setdefault(keys[-1], []).append(token.implicit_value)
                     else:
                         value = token.value
                         # Deserialize JSON strings (from update_argument_collection) back to dict/list
