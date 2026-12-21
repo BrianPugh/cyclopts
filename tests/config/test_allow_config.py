@@ -1,3 +1,4 @@
+import textwrap
 from dataclasses import dataclass
 from typing import Annotated
 
@@ -46,7 +47,14 @@ def test_allow_config_false_allow_unknown_ignores():
 
 def test_allow_config_false_toml(tmp_path):
     path = tmp_path / "config.toml"
-    path.write_text('[tool.myapp.release]\ntag = "config"\n')
+    path.write_text(
+        textwrap.dedent(
+            """\
+            [tool.myapp.release]
+            tag = "config"
+            """
+        )
+    )
     app = App(config=Toml(path, root_keys=("tool", "myapp")))
 
     @app.command
