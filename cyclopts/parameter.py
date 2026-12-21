@@ -23,6 +23,7 @@ from cyclopts.annotations import (
     is_annotated,
     is_bool_flag,
     is_nonetype,
+    is_type_qualifier,
     is_union,
     resolve,
     resolve_annotated,
@@ -708,7 +709,8 @@ def get_parameters(hint: T, skip_converter_params: bool = False) -> tuple[T, lis
     Returns
     -------
     hint
-        Annotation hint with :obj:`Annotated`, :obj:`NewType`, and type aliases resolved.
+        Annotation hint with :obj:`Annotated`, :obj:`NewType`, type aliases, and type qualifiers
+        (e.g. :obj:`~typing.NotRequired`) resolved.
     list[Parameter]
         List of parameters discovered, ordered by priority (lowest to highest):
         converter-decoration < type-decoration < annotation.
@@ -733,6 +735,11 @@ def get_parameters(hint: T, skip_converter_params: bool = False) -> tuple[T, lis
             hint = inner[0]
             # Prepend so that more deeply nested annotations have lower priority than outer ones.
             annotated_params[:0] = [x for x in inner[1:] if isinstance(x, Parameter)]
+            continue
+        elif is_type_qualifier(get_origin(hint)):
+            # PEP 655 allows ``Annotated`` on either side of a qualifier, so look inside
+            # ``NotRequired[Annotated[int, Parameter(...)]]`` too.
+            hint = get_args(hint)[0]
             continue
         elif is_union(hint):  # pyright: ignore[reportArgumentType]
             # For Optional patterns (T | None with exactly one non-None type),
