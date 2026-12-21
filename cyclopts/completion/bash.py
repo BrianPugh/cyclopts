@@ -105,6 +105,8 @@ _QUOTE_CANDIDATES = r"""
           _q="${_q//\`/\\\`}"
           # A backslash before ! inside double quotes would survive in argv.
           _q="${_q//\!/$_bang}"
+          # Readline consumes the first quote if the replacement starts with one.
+          [[ "$_q" == \"* ]] && _q="\"$_q"
           [[ "$_q" == *\" ]] && _q+='"'
           ;;
         *) printf -v _q '%q' "$_q" ;;
@@ -320,7 +322,8 @@ def _generate_completion_function_body(
             r'''    [[ "$cur" == *"$_apostrophe"* ]] && _keep="${_cur%"${_cur##*\'}"}"''',
             '  elif [[ "$_cur" == \\"* ]]; then',
             '    _cur="${_cur#\\"}"',
-            r'''    _cur="${_cur//"$_bang"/!}"''',
+            # Keep quote transitions distinct from literal ! when history expansion is off.
+            r'''    _cur="${_cur//"$_bang"/$'\x05'}"''',
             "    _cur=\"${_cur//\\\\\\\\/$'\\x01'}\"",
             '    _cur="${_cur//\\\\\\"/$\'\\x02\'}"',
             "    _cur=\"${_cur//\\\\\\$/$'\\x03'}\"",
@@ -329,7 +332,11 @@ def _generate_completion_function_body(
             '    _cur="${_cur//$\'\\x02\'/\\"}"',
             "    _cur=\"${_cur//$'\\x03'/\\$}\"",
             "    _cur=\"${_cur//$'\\x04'/\\`}\"",
-            r'''    [[ "$cur" == *"$_bang"* ]] && _keep="${_cur%"${_cur##*\!}"}"''',
+            r"""    if [[ "$cur" == *"$_bang"* ]]; then""",
+            r'''      _keep="${_cur%"${_cur##*$'\x05'}"}"''',
+            r'''      _keep="${_keep//$'\x05'/!}"''',
+            r'''      _cur="${_cur//$'\x05'/!}"''',
+            "    fi",
             "  else",
             "    _cur=\"${_cur//\\\\\\\\/$'\\x01'}\"",
             '    _cur="${_cur//\\\\/}"',

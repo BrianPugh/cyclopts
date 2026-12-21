@@ -1515,13 +1515,20 @@ def test_choice_matches_escaped_or_quoted_prefix(bash_tester, typed, expected):
         ('"wow', r'wow"\!"that works'),
         ('"bang', r'bang"\!""'),
         (r'"try"\!"o', "one"),
+        (r'"mixed"\!"o!', r'o"\!"ne'),
+        (r'"alpha"\!"!', r'""\!"ne'),
     ],
 )
 def test_choice_escapes_special_characters_inside_quotes(bash_tester, typed, expected):
     app = App(name="quoted")
 
     @app.default
-    def m(x: Literal["it's here", 'say "hi" for $5', "wow!that works", "bang!", "try!one", "try!two"], /):
+    def m(
+        x: Literal[
+            "it's here", 'say "hi" for $5', "wow!that works", "bang!", "try!one", "try!two", "mixed!o!ne", "alpha!!ne"
+        ],
+        /,
+    ):
         pass
 
     assert bash_tester(app, "quoted").get_completions(f"quoted {typed}") == [expected]
