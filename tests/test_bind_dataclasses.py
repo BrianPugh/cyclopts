@@ -1,7 +1,7 @@
 import sys
 from dataclasses import dataclass, field
 from textwrap import dedent
-from typing import Annotated
+from typing import Annotated, Any, Final
 
 import pytest
 
@@ -1013,3 +1013,16 @@ def test_bind_pydantic_dataclass_init_false(app, console):
 
     with pytest.raises(UnknownOptionError):
         app("--cfg.a 5 --cfg.b 99", exit_on_error=False)
+
+
+def test_bind_dataclass_final_wrapping_annotated(app, assert_parse_args):
+    @dataclass
+    class Config:
+        a: Final[Annotated[int, Parameter(name="renamed-a")]]
+        b: Final[Annotated[Any, Parameter(name="renamed-b")]] = 3
+
+    @app.default
+    def default(c: Config):
+        pass
+
+    assert_parse_args(default, "--c.renamed-a=1 --c.renamed-b=5", Config(a=1, b=5))

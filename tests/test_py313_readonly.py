@@ -1,8 +1,8 @@
-from typing import NotRequired, ReadOnly, Required, TypedDict  # pyright: ignore[reportAttributeAccessIssue]
+from typing import Annotated, NotRequired, ReadOnly, Required, TypedDict  # pyright: ignore[reportAttributeAccessIssue]
 
 import pytest
 
-from cyclopts import MissingArgumentError
+from cyclopts import MissingArgumentError, Parameter
 
 
 def test_coerce_readonly(convert):
@@ -44,3 +44,14 @@ def test_typed_dict_readonly_required(app):
 
     with pytest.raises(MissingArgumentError):
         app("--d.b 1", exit_on_error=False)
+
+
+def test_typed_dict_nested_qualifiers_wrapping_annotated(app, assert_parse_args):
+    class MyDict(TypedDict):
+        a: ReadOnly[NotRequired[Annotated[int, Parameter(name="renamed")]]]
+
+    @app.default
+    def default(d: MyDict):
+        pass
+
+    assert_parse_args(default, "--d.renamed 7", {"a": 7})
