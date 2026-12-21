@@ -91,11 +91,13 @@ _QUOTE_CANDIDATES = r"""
   if (( ! _rl_raw )); then
     for _i in "${!COMPREPLY[@]}"; do
       _q="${COMPREPLY[_i]}"
-      # Readline adds the closing quote unless the last character already
+      # Readline consumes the opening quote if the replacement starts with
+      # one, and adds the closing quote unless the last character already
       # looks like one, even if that quote is escaped or reopens the string.
       case "$cur" in
         \'*)
           _q="${_q//\'/$_apostrophe}"
+          [[ "$_q" == \'* ]] && _q="'$_q"
           [[ "$_q" == *\' ]] && _q+="'"
           ;;
         \"*)
@@ -105,7 +107,6 @@ _QUOTE_CANDIDATES = r"""
           _q="${_q//\`/\\\`}"
           # A backslash before ! inside double quotes would survive in argv.
           _q="${_q//\!/$_bang}"
-          # Readline consumes the first quote if the replacement starts with one.
           [[ "$_q" == \"* ]] && _q="\"$_q"
           [[ "$_q" == *\" ]] && _q+='"'
           ;;

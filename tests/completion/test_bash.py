@@ -1446,6 +1446,7 @@ def test_live_path_and_choice_insertion(bash_interactive, typed, expected):
         ("'end", r"'end'\''' "),
         ('"finish', r'"finish\"" '),
         ("'it\ts", r"'it'\''s here' "),
+        ("'ab'\\''", r"'ab'\'''\''c' "),
     ],
 )
 def test_live_quote_boundaries(bash_interactive, typed, expected):
@@ -1453,7 +1454,7 @@ def test_live_quote_boundaries(bash_interactive, typed, expected):
     app = App(name="quoted")
 
     @app.default
-    def m(value: Literal["end'", 'finish"', "it's here", "it'd work"], /):
+    def m(value: Literal["end'", 'finish"', "it's here", "it'd work", "ab''c"], /):
         pass
 
     assert bash_interactive(app, "quoted", f"quoted {typed}") == f"quoted {expected}"
@@ -1517,6 +1518,7 @@ def test_choice_matches_escaped_or_quoted_prefix(bash_tester, typed, expected):
         (r'"try"\!"o', "one"),
         (r'"mixed"\!"o!', r'o"\!"ne'),
         (r'"alpha"\!"!', r'""\!"ne'),
+        (r"'ab'\''", r"''\''c"),
     ],
 )
 def test_choice_escapes_special_characters_inside_quotes(bash_tester, typed, expected):
@@ -1525,7 +1527,15 @@ def test_choice_escapes_special_characters_inside_quotes(bash_tester, typed, exp
     @app.default
     def m(
         x: Literal[
-            "it's here", 'say "hi" for $5', "wow!that works", "bang!", "try!one", "try!two", "mixed!o!ne", "alpha!!ne"
+            "it's here",
+            'say "hi" for $5',
+            "wow!that works",
+            "bang!",
+            "try!one",
+            "try!two",
+            "mixed!o!ne",
+            "alpha!!ne",
+            "ab''c",
         ],
         /,
     ):
