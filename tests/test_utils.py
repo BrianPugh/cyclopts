@@ -42,6 +42,7 @@ def test_grouper():
         ("-0b101", False),
         ("0xFF", False),
         ("-0x", True),  # Not a valid number.
+        ("-", False),  # Conventional spelling for stdin/stdout.
     ],
 )
 def test_is_option_like(token, expected):

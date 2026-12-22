@@ -269,6 +269,8 @@ def is_option_like(token: str, *, allow_numbers=False) -> bool:
         Whether or not the ``token`` is option-like.
     """
     if not allow_numbers:
+        if token == "-":
+            return False
         with suppress(ValueError):
             complex(token)
             if token.lower() == "-j":
