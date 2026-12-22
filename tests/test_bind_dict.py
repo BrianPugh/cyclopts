@@ -1,6 +1,9 @@
-from typing import Any
+from typing import Annotated, Any
 
 import pytest
+
+from cyclopts import Parameter
+from cyclopts.exceptions import CoercionError, RepeatArgumentError
 
 
 @pytest.mark.parametrize(
@@ -33,6 +36,46 @@ def test_bind_dict_str_to_int_builtin(app, assert_parse_args):
         pass
 
     assert_parse_args(foo, "foo --d.key1=7 --d.key2=42", d={"key1": 7, "key2": 42})
+
+
+@pytest.mark.parametrize(
+    "hint, cmd_str, expected",
+    [
+        (dict[str, bool], "--d.a --d.b=true --d.c=no", {"a": True, "b": True, "c": False}),
+        (dict[str, bool] | None, "--d.a", {"a": True}),
+        (dict[str, list[bool]], "--d.a --d.a=false --d.b", {"a": [True, False], "b": [True]}),
+        # These values take a token.
+        (dict[str, bool | None], "--d.a true --d.b=none", {"a": True, "b": None}),
+        (dict[str, Annotated[bool, Parameter(n_tokens=1)]], "--d.a true --d.b no", {"a": True, "b": False}),
+        (dict[str, dict[str, bool]], "--d.a.b true --d.a.c=no", {"a": {"b": True, "c": False}}),
+    ],
+)
+def test_bind_dict_str_to_bool(app, assert_parse_args, hint, cmd_str, expected):
+    @app.default
+    def foo(d: hint):  # pyright: ignore
+        pass
+
+    assert_parse_args(foo, cmd_str, expected)
+
+
+def test_bind_dict_str_to_bool_does_not_consume_next_token(app, assert_parse_args):
+    @app.default
+    def foo(name: str, *, d: dict[str, bool]):
+        pass
+
+    assert_parse_args(foo, "--d.a true", "true", d={"a": True})
+
+
+def test_bind_dict_str_to_bool_errors(app):
+    @app.default
+    def foo(d: dict[str, bool]):
+        pass
+
+    with pytest.raises(CoercionError):
+        app("--d.a=5", exit_on_error=False, print_error=False)
+
+    with pytest.raises(RepeatArgumentError):
+        app("--d.a --d.a=false", exit_on_error=False, print_error=False)
 
 
 def test_bind_dict_with_mixed_keys_and_regular_params(app, assert_parse_args):

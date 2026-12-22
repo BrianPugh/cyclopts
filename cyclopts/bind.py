@@ -876,7 +876,7 @@ def _parse_kw_and_flags(
                 # A flag was parsed
                 if cli_values and _is_optional_bool_none_assignment(match, cli_values[-1]):
                     # e.g. ``--flag=none`` for ``bool | None``.
-                    match.argument.append(CliToken(keyword=match.matched_token, implicit_value=None))
+                    match.argument.append(CliToken(keyword=match.matched_token, implicit_value=None, keys=match.keys))
                 elif cli_values:
                     try:
                         coerced_value = _bool(bool, cli_values[-1])
@@ -888,12 +888,16 @@ def _parse_kw_and_flags(
                         raise
                     if coerced_value:  # --positive-flag=true or --negative-flag=true or --empty-flag=true
                         match.argument.append(
-                            CliToken(keyword=match.matched_token, implicit_value=match.implicit_value)
+                            CliToken(keyword=match.matched_token, implicit_value=match.implicit_value, keys=match.keys)
                         )
                     else:  # --positive-flag=false or --negative-flag=false or --empty-flag=false
                         if isinstance(match.implicit_value, bool):
                             match.argument.append(
-                                CliToken(keyword=match.matched_token, implicit_value=not match.implicit_value)
+                                CliToken(
+                                    keyword=match.matched_token,
+                                    implicit_value=not match.implicit_value,
+                                    keys=match.keys,
+                                )
                             )
                         else:
                             # A negative for a non-bool field doesn't really make sense;
@@ -901,7 +905,9 @@ def _parse_kw_and_flags(
                             # So we'll just silently skip it, as it may make bash scripting easier.
                             pass
                 else:
-                    match.argument.append(CliToken(keyword=match.matched_token, implicit_value=match.implicit_value))
+                    match.argument.append(
+                        CliToken(keyword=match.matched_token, implicit_value=match.implicit_value, keys=match.keys)
+                    )
             elif (
                 not cli_values
                 and not match.keys

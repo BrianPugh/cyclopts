@@ -30,6 +30,7 @@ from cyclopts.annotations import (
     get_choices_from_hint,
     get_hint_name,
     is_attrs,
+    is_bool_flag,
     is_dataclass,
     is_enum_flag,
     is_namedtuple,
@@ -641,7 +642,8 @@ class Argument:
             Implicit value.
         """
         if self.field_info.kind is self.field_info.VAR_KEYWORD and self._accepts_arbitrary_keywords:
-            return self._normalize_trailing_keys(tuple(term.lstrip("-").split(delimiter))), UNSET
+            keys = self._normalize_trailing_keys(tuple(term.lstrip("-").split(delimiter)))
+            return keys, self._implicit_value_for_keys(keys)
 
         trailing = term
         implicit_value = UNSET
@@ -695,7 +697,14 @@ class Argument:
         if not self._accepts_arbitrary_keywords:
             raise ValueError
 
-        return self._normalize_trailing_keys(tuple(trailing.split(delimiter))), implicit_value
+        keys = self._normalize_trailing_keys(tuple(trailing.split(delimiter)))
+        return keys, self._implicit_value_for_keys(keys) if implicit_value is UNSET else implicit_value
+
+    def _implicit_value_for_keys(self, keys: tuple[str, ...]) -> Any:
+        """:obj:`True` if the value under ``keys`` is a flag, e.g. for ``dict[str, bool]``, otherwise :obj:`~.UNSET`."""
+        if self.token_count(keys)[0] == 0 and is_bool_flag(self._type_hint_for_key(keys[0])):
+            return True
+        return UNSET
 
     def _match_index(self, index: int) -> tuple[tuple[str, ...], Any]:
         if self.index is None:
