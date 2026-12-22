@@ -461,24 +461,15 @@ def test_json_list_wrong_type_in_array(app):
         app(["--values", '["Alice", "Bob"]'], exit_on_error=False)
 
 
-def test_json_list_nested_array_produces_empty_list(app, assert_parse_args):
-    """Test that nested arrays result in an empty list.
-
-    The current implementation skips non-dict elements in JSON arrays,
-    so a nested array (which contains a list, not a dict) results in
-    no valid dataclass objects being created.
-    """
+def test_json_list_nested_array_raises(app):
+    """An array nested in the JSON array isn't a dataclass object, so it is an error rather than an empty list."""
 
     @app.default
     def main(values: list[User]):
         pass
 
-    # Nested array structure results in empty list
-    assert_parse_args(
-        main,
-        ["--values", '[[{"name": "Alice", "age": 30}]]'],
-        [],
-    )
+    with pytest.raises(CoercionError, match="expected multiple of 2 but got 1"):
+        app(["--values", '[[{"name": "Alice", "age": 30}]]'], exit_on_error=False, print_error=False)
 
 
 # =============================================================================
