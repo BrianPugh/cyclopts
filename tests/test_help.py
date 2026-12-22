@@ -2206,8 +2206,10 @@ def test_help_docstring_examples_are_preserved():
         "google",
     )
 
-    assert parsed.long_description == dedent(
-        """\
+    assert (
+        parsed.long_description
+        == dedent(
+            """\
         Long description.
 
         Examples:
@@ -2215,7 +2217,8 @@ def test_help_docstring_examples_are_preserved():
             tool --input file.txt
             tool --verbose
         """
-    ).rstrip()
+        ).rstrip()
+    )
 
 
 @pytest.mark.parametrize("help_format", ["markdown", "rst"])
