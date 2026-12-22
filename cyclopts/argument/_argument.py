@@ -2,6 +2,7 @@
 
 import inspect
 import operator
+import os
 import re
 import sys
 from collections.abc import Callable, Mapping, Sequence
@@ -87,9 +88,22 @@ def _admits_none(hint: Any) -> bool:
     return is_nonetype(hint)
 
 
-def _accepts_type(hint: Any, target: type) -> bool:
+# Types that arbitrary text converts to, even if it starts with a ``[``.
+_TEXT_TYPES = (str, bytes, bytearray, os.PathLike, re.Pattern)
+
+
+def _accepts_type(hint: Any, target: type | tuple[type, ...]) -> bool:
     hint = resolve(hint)
     return is_class_and_subclass(hint, target) or any(_accepts_type(x, target) for x in get_args(hint))
+
+
+def _is_json_list(value: str) -> bool:
+    import json
+
+    try:
+        return isinstance(json.loads(value), list)
+    except json.JSONDecodeError:
+        return False
 
 
 @define(kw_only=True)
@@ -487,6 +501,9 @@ class Argument:
         for arg in get_args(hint) or (str,):
             if contains_hint(arg, str):
                 return False
+        if _accepts_type(hint, _TEXT_TYPES):
+            # e.g. a file named ``[id].tsx``, or the regular expression ``[a-z]+``.
+            return _is_json_list(value)
         return True
 
     def _is_option_like(self, token: str) -> bool:

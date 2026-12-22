@@ -1885,6 +1885,7 @@ API
 
       Allow for the parsing of json-list-strings as data.
       If :obj:`None` (default behavior), acts like :obj:`True`, **unless** the annotated type has each element type :obj:`str`.
+      For other elements that contain text (e.g. :class:`~pathlib.Path` or :class:`re.Pattern`), a token that is not a valid JSON list is used as is (e.g. a file named ``[id].tsx``).
       When :obj:`True`, data will be parsed as json if the following conditions are met:
 
       1. The referenced parameter is iterable (not including :obj:`str`).
