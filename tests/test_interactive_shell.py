@@ -254,6 +254,40 @@ def test_interactive_shell_result_action_callable(app, mocker, console):
     assert results == ["CUSTOM: Hello Alice!"]
 
 
+@pytest.mark.parametrize("result_action", ["bogus", ["return_value", "bogus"], []])
+def test_interactive_shell_validates_result_action_before_running_commands(app, mocker, result_action):
+    user_input = mocker.patch("builtins.input", side_effect=["save", "quit"])
+    saved = []
+
+    @app.command
+    def save():
+        saved.append(True)
+
+    with pytest.raises(ValueError, match="result_action"):
+        app.interactive_shell(result_action=result_action)
+
+    user_input.assert_not_called()
+    assert saved == []
+
+
+def test_interactive_shell_reuses_result_action_iterable(app, mocker, console):
+    mocker.patch("builtins.input", side_effect=["greet Alice", "greet Bob", "quit"])
+    results = []
+
+    def collect(result):
+        results.append(result)
+        return result
+
+    @app.command
+    def greet(name: str):
+        return f"Hello {name}!"
+
+    actions = iter([str.upper, collect])
+    app.interactive_shell(console=console, result_action=actions)
+
+    assert results == ["HELLO ALICE!", "HELLO BOB!"]
+
+
 def test_interactive_shell_async_command(mocker, console):
     """Async commands should be run, not returned as un-awaited coroutines.
 
