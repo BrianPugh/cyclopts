@@ -1652,3 +1652,22 @@ def test_negative_fraction_keyword(app, assert_parse_args):
         pass
 
     assert_parse_args(main, "--value -1/2", value=Fraction(-1, 2))
+
+
+@pytest.mark.parametrize("cmd", ["-", "--path -", "--path=-"])
+def test_lone_hyphen_is_a_value(app, assert_parse_args, cmd):
+    """A lone ``-`` is the conventional spelling for stdin/stdout, not an option."""
+
+    @app.default
+    def default(path: str):
+        pass
+
+    assert_parse_args(default, cmd, "-")
+
+
+def test_lone_hyphen_in_list(app, assert_parse_args):
+    @app.default
+    def default(*paths: str, verbose: bool = False):
+        pass
+
+    assert_parse_args(default, "a - b --verbose", "a", "-", "b", verbose=True)

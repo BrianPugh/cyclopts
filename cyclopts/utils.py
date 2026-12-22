@@ -268,6 +268,8 @@ def is_option_like(token: str, *, allow_numbers=False) -> bool:
     bool
         Whether or not the ``token`` is option-like.
     """
+    if token == "-":
+        return False
     if not allow_numbers:
         with suppress(ValueError):
             complex(token)
