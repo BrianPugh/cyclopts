@@ -4,6 +4,7 @@ This addresses GitHub issue #507.
 """
 
 from dataclasses import dataclass
+from datetime import UTC, date, datetime
 from textwrap import dedent
 from typing import Literal, TypedDict
 
@@ -20,6 +21,13 @@ class User:
 class Config(TypedDict):
     name: str
     value: int
+
+
+@dataclass
+class Release:
+    version: str
+    day: date
+    built_at: datetime
 
 
 def test_yaml_list_of_dataclasses(app, tmp_path, assert_parse_args):
@@ -233,3 +241,34 @@ def test_yaml_mixed_config_and_cli(app, tmp_path, assert_parse_args):
 
     # Config provides users, CLI provides verbose flag
     assert_parse_args(main, "--verbose", users=[User("alice", 22, "us")], verbose=True)
+
+
+def test_yaml_list_with_native_dates(app, tmp_path, assert_parse_args):
+    """YAML dates inside of a list's elements are not JSON serializable."""
+    config_fn = tmp_path / "config.yaml"
+
+    config_fn.write_text(
+        dedent(
+            """\
+            releases:
+              - version: "1.0"
+                day: 2024-01-02
+                built_at: 2024-01-02T03:04:05Z
+            holidays:
+              - [2024-12-25, Christmas]
+            """
+        )
+    )
+
+    app.config = Yaml(config_fn)
+
+    @app.default
+    def main(releases: list[Release], holidays: list[tuple[date, str]]):
+        pass
+
+    assert_parse_args(
+        main,
+        "",
+        [Release("1.0", date(2024, 1, 2), datetime(2024, 1, 2, 3, 4, 5, tzinfo=UTC))],
+        [(date(2024, 12, 25), "Christmas")],
+    )

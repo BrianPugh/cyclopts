@@ -1005,7 +1005,8 @@ def update_argument_collection(
                             # Serialize to JSON string; will be deserialized in Argument._json()
                             import json
 
-                            value_str = json.dumps(v)
+                            # e.g. TOML and YAML have native dates, which JSON doesn't.
+                            value_str = json.dumps(v, default=str)
                         else:
                             value_str = str(v)
                         token = make_token(value=value_str, index=i)
