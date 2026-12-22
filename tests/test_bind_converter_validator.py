@@ -477,3 +477,35 @@ def test_custom_converter_can_log_coercion_error(app):
 
     assert app(["abc"]) == 0
     assert messages == ['Unable to convert "abc" into int.']
+
+
+def test_custom_converter_enum_element(app, assert_parse_args):
+    """An ``Annotated`` Enum converter inside a container gets its tokens, like at top level."""
+    from enum import Enum
+
+    class Color(Enum):
+        RED = "r"
+        GREEN = "g"
+
+    def parse_color(type_, tokens):
+        return type_(tokens[0].value)
+
+    @app.default
+    def foo(
+        colors: list[Annotated[Color, Parameter(converter=parse_color)]],
+        *,
+        pair: tuple[Annotated[Color, Parameter(converter=parse_color)], int] = (Color.RED, 0),
+    ):
+        pass
+
+    assert_parse_args(foo, "r g --pair g 3", [Color.RED, Color.GREEN], pair=(Color.GREEN, 3))
+
+
+def test_convert_enum_str_converter():
+    """A plain ``convert`` converter still receives the token's string."""
+    from enum import Enum
+
+    class Color(Enum):
+        RED = "r"
+
+    assert convert(list[Color], ["r"], converter=lambda type_, value: type_(value)) == [Color.RED]

@@ -927,6 +927,8 @@ def _convert(
 
         if converter is None:
             out = get_enum_member(type_, token, name_transform)
+        elif converter_needs_token:
+            out = converter(type_, token)  # pyright: ignore[reportArgumentType]
         else:
             out = converter(type_, token.value)
     else:
