@@ -378,3 +378,31 @@ def test_count_optional_explicit_none_from_config(app):
 
     with pytest.raises(CoercionError):
         app_strict([], exit_on_error=False)
+
+
+@pytest.mark.parametrize("value", [[], {}])
+def test_count_rejects_empty_container_from_config(app, value):
+    """An empty list/dict from config raises CoercionError on both conversion paths."""
+    from pydantic import BaseModel
+
+    from cyclopts import App
+
+    class Config(BaseModel):
+        verbose: Annotated[int, Parameter(alias="-v", count=True)] = 0
+
+    @app.default
+    def cmd(verbose: Annotated[int, Parameter(alias="-v", count=True)] = 0):
+        return verbose
+
+    app.config = Dict({"verbose": value})
+    with pytest.raises(CoercionError):
+        app([], exit_on_error=False)
+
+    app_model = App(result_action="return_value", config=Dict({"cfg": {"verbose": value}}))
+
+    @app_model.default
+    def cmd_model(cfg: Config):
+        return cfg
+
+    with pytest.raises(CoercionError):
+        app_model([], exit_on_error=False)

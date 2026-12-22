@@ -1576,10 +1576,12 @@ class Argument:
         for token in self.tokens:
             if token.implicit_value is UNSET:
                 total += self._parse_count(token)
-            elif token.implicit_value is None:
-                raise CoercionError(token=token.evolve(value="null"), argument=self, target_type=self.hint)
-            else:
+            elif isinstance(token.implicit_value, int):
                 total += token.implicit_value
+            else:
+                # ``null`` or an empty list/dict from a config; neither is a count.
+                value = "null" if token.implicit_value is None else str(token.implicit_value)
+                raise CoercionError(token=token.evolve(value=value), argument=self, target_type=self.hint)
         return total
 
     def _json(self) -> dict:
