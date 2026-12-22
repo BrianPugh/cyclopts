@@ -3203,7 +3203,7 @@ class App:
 
         overrides = {}
         if result_action is not None:
-            overrides["result_action"] = result_action
+            overrides["result_action"] = _result_action_converter(result_action)
         if console is not None:
             overrides["_console"] = console
         if error_console is not None:
