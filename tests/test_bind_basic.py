@@ -1671,3 +1671,13 @@ def test_lone_hyphen_in_list(app, assert_parse_args):
         pass
 
     assert_parse_args(default, "a - b --verbose", "a", "-", "b", verbose=True)
+
+
+def test_lone_hyphen_as_parameter_name(app, assert_parse_args):
+    """An explicitly declared ``-`` name takes precedence over ``-`` as a value."""
+
+    @app.default
+    def default(path: str = "", *, stdin: Annotated[bool, Parameter(name="-")] = False):
+        pass
+
+    assert_parse_args(default, "-", stdin=True)
