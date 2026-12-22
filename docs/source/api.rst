@@ -1466,7 +1466,7 @@ API
 
       .. code-block:: python
 
-         def hex_formatter(value: int) -> str
+         def hex_formatter(value: int) -> str:
             """Will result in something like "[default: 0xFF]" instead of "[default: 255]"."""
             return f"0x{value:X}"
 
@@ -1903,6 +1903,10 @@ API
       * The parameter **must** have an :obj:`int` type hint (or ``Optional[int]``).
       * Short flags can be concatenated: ``-vvv`` is equivalent to ``-v -v -v``.
       * Long flags can be repeated: ``--verbose --verbose`` results in ``2``.
+      * An attached value sets the count directly: ``--verbose=3`` results in ``3``.
+        Values from a config source or environment variable are read the same way.
+        Values must be non-negative integers.
+      * If the flag is absent (and no config/env value is set), the function's default is used.
       * Negative flag variants (e.g., ``--no-verbose``) are **not** generated.
 
       Common use case: verbosity levels.
@@ -1963,6 +1967,40 @@ API
          ╭─ Error ──────────────────────────────────────────────────╮
          │ Parameter --values specified multiple times.             │
          ╰─────────────────────────────────────────────────────────╯
+
+   .. attribute:: allow_config
+      :type: Optional[bool]
+      :value: True
+
+      Allow this parameter to be set from :attr:`.App.config` sources.
+      Set to :obj:`False` for parameters that only make sense on the CLI; a matching config key then raises a :exc:`.CycloptsError` (or is ignored if the config has ``allow_unknown=True``).
+
+      Fields of a dataclass-like parameter inherit this setting.
+      Fields of dataclasses within a collection (e.g. ``list[MyDataclass]``) are not checked individually; set it on the collection instead.
+
+      .. code-block:: python
+
+         from cyclopts import App, Parameter
+         from cyclopts.config import Dict
+         from typing import Annotated
+
+         app = App(config=Dict({"tag": "v1.0.0"}))
+
+         @app.default
+         def main(*, tag: Annotated[str | None, Parameter(allow_config=False)] = None):
+             print(tag)
+
+         app()
+
+      .. code-block:: console
+
+         $ my-script
+         ╭─ Error ──────────────────────────────────────────────────────────────╮
+         │ Parameter --tag cannot be set from a config; got key [tag] from      │
+         │ "dict".                                                              │
+         ╰──────────────────────────────────────────────────────────────────────╯
+
+      See :ref:`CLI-Only Parameters` for more details.
 
    .. attribute:: n_tokens
       :type: Optional[int]

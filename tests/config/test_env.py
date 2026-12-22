@@ -1,7 +1,9 @@
 from dataclasses import dataclass
+from typing import Annotated
 
 import pytest
 
+from cyclopts import App, Parameter
 from cyclopts.argument import ArgumentCollection
 from cyclopts.config import Env
 from cyclopts.token import Token
@@ -9,8 +11,7 @@ from cyclopts.token import Token
 
 @pytest.fixture
 def apps():
-    """App is only used as a dictionary in these tests."""
-    return [{"function1": None}]
+    return App()
 
 
 def test_config_env_default(apps, monkeypatch):
@@ -209,3 +210,19 @@ def test_config_env_json_dict_in_list_with_spaces(app, monkeypatch):
 
     monkeypatch.setenv("CYCLOPTS_TEST_APP_SERVERS", '{"host": "a", "port": 1}')
     assert app([], result_action="return_value") == [Server("a", 1)]
+
+
+def test_config_env_split_documented_signature(app, assert_parse_args, monkeypatch):
+    """``config.Env`` calls a custom ``env_var_split`` with only the documented ``(type_, val)``."""
+
+    def split_on_comma(type_, val):
+        return val.split(",")
+
+    @app.default
+    def default(*, values: Annotated[list[str], Parameter(env_var_split=split_on_comma)]):
+        pass
+
+    monkeypatch.setenv("CYCLOPTS_TEST_APP_VALUES", "one,two")
+    app.config = Env("CYCLOPTS_TEST_APP_")
+
+    assert_parse_args(default, "", values=["one", "two"])

@@ -1,5 +1,6 @@
-from datetime import timedelta
+from datetime import timedelta, timezone
 from enum import Enum
+from fractions import Fraction
 from functools import partial
 from typing import Annotated, Any
 
@@ -365,6 +366,23 @@ def test_negative_timedelta_value(app, assert_parse_args, hint, cmd_str, expecte
 
     assert_parse_args(positional, f"positional {cmd_str}", expected)
     assert_parse_args(keyword, f"keyword --value {cmd_str}", value=expected)
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("-05:30:00", timezone(-timedelta(hours=5, minutes=30))),
+        ('"-05:30:00 "', timezone(-timedelta(hours=5, minutes=30))),
+        ("-02:00:30.5", timezone(-timedelta(hours=2, seconds=30, milliseconds=500))),
+    ],
+)
+def test_negative_timezone_offset(app, assert_parse_args, value, expected):
+    @app.default
+    def main(zone: timezone):
+        pass
+
+    assert_parse_args(main, value, expected)
+    assert_parse_args(main, f"--zone {value}", expected)
 
 
 def test_negative_timedelta_value_after_keyword(app, assert_parse_args):
@@ -1618,3 +1636,19 @@ def test_scope_tokens_combined_short_option_split_across_scopes(console):
     )
     assert meta_kw_tokens == ["-d"]
     assert positional_tokens == ["cmd", "-v"]
+
+
+def test_negative_fraction_positional(app, assert_parse_args):
+    @app.default
+    def main(*values: Fraction):
+        pass
+
+    assert_parse_args(main, "-1/2 -3/4", Fraction(-1, 2), Fraction(-3, 4))
+
+
+def test_negative_fraction_keyword(app, assert_parse_args):
+    @app.default
+    def main(*, value: Fraction):
+        pass
+
+    assert_parse_args(main, "--value -1/2", value=Fraction(-1, 2))

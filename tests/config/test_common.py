@@ -4,9 +4,11 @@ from typing import Annotated, Any
 
 import pytest
 
+from cyclopts import App
 from cyclopts.argument import Token
+from cyclopts.config import Toml
 from cyclopts.config._common import ConfigFromFile
-from cyclopts.exceptions import CycloptsError
+from cyclopts.exceptions import CoercionError, CycloptsError
 from cyclopts.parameter import Parameter
 
 
@@ -185,6 +187,44 @@ def test_config_common_search_parents_relative_true_exists(tmp_path, mocker, mon
     spy_load_config.assert_called_once_with(config_path.resolve())
 
 
+def test_config_common_search_parents_source_is_found_file(tmp_path, monkeypatch):
+    """``source`` names the file found in a parent directory (#1144)."""
+    config_path = tmp_path / "cyclopts-config-test-file.dummy"
+    config_path.touch()
+    config = Dummy("cyclopts-config-test-file.dummy", search_parents=True)
+
+    deep_dir = tmp_path / "foo" / "bar"
+    deep_dir.mkdir(parents=True)
+    monkeypatch.chdir(deep_dir)
+
+    _ = config.config
+    assert config.source == str(config_path.resolve())
+
+    config_path.unlink()
+    _ = config.config
+    assert config.source == str((deep_dir / config_path.name).resolve())
+
+
+def test_config_common_search_parents_error_names_found_file(app, tmp_path, monkeypatch):
+    """Error messages point at the file found in a parent directory (#1144)."""
+    config_path = tmp_path / "foo.toml"
+    config_path.write_text('x = "notint"\n')
+    app.config = Toml("foo.toml", search_parents=True)
+
+    @app.default
+    def main(x: int = 0):
+        pass
+
+    deep_dir = tmp_path / "foo" / "bar"
+    deep_dir.mkdir(parents=True)
+    monkeypatch.chdir(deep_dir)
+
+    with pytest.raises(CoercionError) as e:
+        app([], exit_on_error=False)
+    assert str(config_path.resolve()) in str(e.value)
+    assert str(deep_dir.resolve()) not in str(e.value)
+
+
 def test_config_common_must_exist_true_search_parents_true_missing(tmp_path, config, mocker):
     """Tests finding a missing parent."""
     spy_load_config = mocker.spy(config, "_load_config")
@@ -346,6 +386,40 @@ def test_config_common_empty_document_is_empty_mapping(tmp_path):
 
     assert config.config == {}  # freshly loaded
     assert config.config == {}  # served from the cache
+
+
+@pytest.mark.parametrize(
+    ("raw_value", "expected_type"),
+    [
+        ([], "list"),
+        (0, "int"),
+        (False, "bool"),
+        ("", "str"),
+    ],
+)
+def test_config_common_falsy_non_mapping_root_raises(tmp_path, raw_value, expected_type):
+    """Falsy non-mapping roots (e.g. [], 0, false, "") are not coerced to {}."""
+
+    class DummyFalsyRoot(ConfigFromFile):
+        def _load_config(self, path: Path) -> dict[str, Any]:
+            return raw_value  # pyright: ignore[reportReturnType]
+
+    path = tmp_path / "config"
+    path.touch()
+    cfg = DummyFalsyRoot(path)
+
+    assert cfg.config == raw_value  # freshly loaded
+    assert cfg.config == raw_value  # served from the cache
+
+    app = App(config=cfg)
+
+    @app.default
+    def main(a: int = 1):
+        pass
+
+    with pytest.raises(CycloptsError) as e:
+        app([], exit_on_error=False, print_error=False)
+    assert str(e.value) == f'Configuration in "{path}" must be a mapping, but got {expected_type}.'
 
 
 @pytest.mark.parametrize("must_exist", [True, False])

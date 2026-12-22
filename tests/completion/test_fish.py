@@ -3,6 +3,7 @@
 from typing import Annotated, Literal
 
 import pytest
+from attrs import define
 
 from cyclopts import App, Parameter
 from cyclopts.completion.fish import generate_completion_script
@@ -626,3 +627,176 @@ def test_var_keyword_skipped(fish_tester):
     tester = fish_tester(app_var_keyword, "varkw")
     assert "KEYWORD" not in tester.completion_script
     assert "-l verbose" in tester.completion_script
+
+
+def test_hidden_positional_occupies_a_slot():
+    app = App(name="hidpos")
+
+    @app.default
+    def main(
+        secret: Annotated[Literal["s1", "s2"], Parameter(show=False)],
+        env: Literal["dev", "prod"],
+        region: Literal["us", "eu"],
+    ):
+        pass
+
+    script = generate_completion_script(app, "hidpos")
+    assert "s1" not in script
+    assert "__fish_hidpos_positional_index 0) = 1' -f -a 'dev prod'" in script
+    assert "__fish_hidpos_positional_index 0) = 2' -f -a 'us eu'" in script
+
+
+def test_tuple_positional_takes_one_slot_per_value():
+    app = App(name="tuplepos")
+
+    @app.default
+    def main(
+        point: tuple[int, int],
+        color: Literal["red", "blue"],
+        tags: list[Literal["a", "b"]],
+    ):
+        pass
+
+    script = generate_completion_script(app, "tuplepos")
+    assert "__fish_tuplepos_positional_index 0) = 2' -f -a 'red blue'" in script
+    assert "__fish_tuplepos_positional_index 0) -ge 3' -f -a 'a b'" in script
+
+
+def test_mixed_arity_union_positional_takes_one_slot(fish_tester):
+    """The parser picks a union's member from the tokens, so a static script assumes one word."""
+    app = App(name="unionpos")
+
+    @app.default
+    def main(value: str | tuple[int, int], color: Literal["red", "blue"], /):
+        pass
+
+    tester = fish_tester(app, "unionpos")
+    assert sorted(tester.get_completions("unionpos foo ")) == ["blue", "red"]
+
+
+_SPECIAL_CHOICES = (
+    "with space",
+    "with'quote",
+    'with"dquote',
+    "with$dollar",
+    "back\\slash",
+    "semi;colon",
+    "glob*",
+    "brace{a,b}",
+    "paren(x)",
+    "a<b",
+    "hash#tag",
+    "pipe|x",
+    "what?",
+    "café",
+)
+
+
+@pytest.mark.parametrize("choice", _SPECIAL_CHOICES)
+def test_special_chars_in_choices_complete_verbatim(fish_tester, choice):
+    """Fish expands the ``-a`` word list, so each choice must reach the user as one literal value."""
+    app = App(name="spc")
+
+    @app.default
+    def main(pos: Literal[choice, "plain"] = "plain", /, *, opt: Literal[choice, "plain"] = "plain"):  # pyright: ignore
+        """Special characters in choices."""
+
+    tester = fish_tester(app, "spc")
+    assert sorted(tester.get_completions("spc --opt ")) == sorted([choice, "plain"])
+    assert sorted(tester.get_completions("spc ")) == sorted([choice, "plain"])
+
+
+def test_multi_word_option_value_is_not_a_positional(fish_tester):
+    app = App(name="tupleopt")
+
+    @app.default
+    def main(
+        color: Literal["red", "blue"],
+        shape: Literal["box", "ball"] = "box",
+        *,
+        point: tuple[int, int] = (0, 0),
+        label: str = "",
+    ):
+        pass
+
+    tester = fish_tester(app, "tupleopt")
+    assert sorted(tester.get_completions("tupleopt --point 1 2 ")) == ["blue", "red"]
+    assert sorted(tester.get_completions("tupleopt --point 1 2 red ")) == ["ball", "box"]
+    assert sorted(tester.get_completions("tupleopt --label x red ")) == ["ball", "box"]
+
+
+def test_option_name_that_is_a_flag_elsewhere_skips_one_word(fish_tester):
+    app = App(name="shared")
+
+    @app.command
+    def a(*, point: tuple[int, int] = (0, 0)):
+        pass
+
+    @app.command
+    def b(
+        color: Literal["red", "blue"],
+        shape: Literal["box", "ball"] = "box",
+        *,
+        point: bool = False,
+        quiet: bool = False,
+    ):
+        pass
+
+    tester = fish_tester(app, "shared")
+    assert sorted(tester.get_completions("shared b --point --quiet red ")) == ["ball", "box"]
+
+
+def test_list_of_tuples_option_skips_one_tuple(fish_tester):
+    app = App(name="pairs")
+
+    @app.default
+    def main(
+        color: Literal["red", "blue"],
+        shape: Literal["box", "ball"] = "box",
+        *,
+        pair: list[tuple[int, str]] | None = None,
+    ):
+        pass
+
+    tester = fish_tester(app, "pairs")
+    assert sorted(tester.get_completions("pairs --pair 1 one ")) == ["blue", "red"]
+    assert sorted(tester.get_completions("pairs --pair 1 one red ")) == ["ball", "box"]
+
+
+@define
+class _Point:
+    x: int
+    y: int
+
+
+def test_class_option_value_is_one_word_per_field_or_one_json_word(fish_tester):
+    app = App(name="classopt")
+
+    @app.default
+    def main(color: Literal["red", "blue"], shape: Literal["box", "ball"] = "box", *, point: _Point | None = None):
+        pass
+
+    tester = fish_tester(app, "classopt")
+    value = '{"x":1,"y":2}'
+    assert sorted(tester.get_completions("classopt --point 1 2 ")) == ["blue", "red"]
+    assert sorted(tester.get_completions("classopt --point 1 2 red ")) == ["ball", "box"]
+    assert sorted(tester.get_completions(f"classopt --point '{value}' ")) == ["blue", "red"]
+    assert sorted(tester.get_completions(f"classopt --point '{value}' red ")) == ["ball", "box"]
+
+
+def test_list_of_tuples_option_as_one_json_word(fish_tester):
+    app = App(name="jsonpairs")
+
+    @app.default
+    def main(
+        color: Literal["red", "blue"],
+        shape: Literal["box", "ball"] = "box",
+        *,
+        pair: list[tuple[int, int]] | None = None,
+    ):
+        pass
+
+    tester = fish_tester(app, "jsonpairs")
+    assert sorted(tester.get_completions("jsonpairs --pair '[1,2]' ")) == ["blue", "red"]
+    assert sorted(tester.get_completions("jsonpairs --pair '[1,2]' red ")) == ["ball", "box"]
+    assert sorted(tester.get_completions("jsonpairs --pair 1 2 red ")) == ["ball", "box"]

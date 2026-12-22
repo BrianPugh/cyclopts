@@ -26,6 +26,7 @@ from cyclopts.annotations import (
     is_pydantic,
     is_pydantic_leaf,
     is_pydantic_secret,
+    is_type_qualifier,
     is_typeddict,
     is_union,
     resolve,
@@ -134,14 +135,23 @@ class FieldInfo:
         return attrs.evolve(self, **kwargs)
 
 
+def _type_qualifiers(annotation) -> set:
+    """Origins of the qualifiers wrapping ``annotation``, which may nest (e.g. ``ReadOnly[NotRequired[int]]``)."""
+    out = set()
+    while is_type_qualifier(origin := get_origin(annotation := resolve_annotated(annotation))):
+        out.add(origin)
+        annotation = get_args(annotation)[0]
+    return out
+
+
 def _typed_dict_field_infos(typeddict) -> dict[str, FieldInfo]:
     # The ``__required_keys__`` and ``__optional_keys__`` attributes of TypedDict are kind of broken in <cp3.11.
     out = {}
     for name, annotation in get_type_hints(typeddict, include_extras=True).items():
-        origin = get_origin(resolve_annotated(annotation))
-        if origin is Required:
+        qualifiers = _type_qualifiers(annotation)
+        if Required in qualifiers:
             required = True
-        elif origin is NotRequired:
+        elif NotRequired in qualifiers:
             required = False
         elif typeddict.__total__:  # Fields are REQUIRED by default.
             required = True
@@ -175,8 +185,9 @@ def _pydantic_field_infos(model) -> dict[str, FieldInfo]:
     for python_name, pydantic_field in model.model_fields.items():
         names = []
         if pydantic_field.alias:
-            # Register a CLI name only if the model would actually accept it during
-            # validation (cyclopts builds the model via TypeAdapter.validate_python).
+            # Register the CLI names the model's config accepts from its callers. Cyclopts
+            # itself always validates by field name (``by_name=True`` in ``_convert_pydantic``),
+            # so this choice only decides which spellings the CLI exposes.
             #   * validate_by_name  -> field names are accepted.
             #   * validate_by_alias -> aliases are accepted (defaults to True).
             # populate_by_name is the pre-2.11 spelling of validate_by_name; it is not
@@ -252,7 +263,7 @@ def _pydantic_field_infos(model) -> dict[str, FieldInfo]:
 
 def _namedtuple_field_infos(hint) -> dict[str, FieldInfo]:
     out = {}
-    type_hints = get_type_hints(hint)
+    type_hints = get_type_hints(hint, include_extras=True)
     for name in hint._fields:
         out[name] = FieldInfo(
             names=(name,),
@@ -300,6 +311,8 @@ def _dataclass_field_infos(hint) -> dict[str, FieldInfo]:
     fields = dataclasses.fields(hint)
     type_hints = get_type_hints(hint, include_extras=True)  # resolves stringified type hints
     for f in fields:
+        if not f.init:
+            continue
         if f.default_factory is not dataclasses.MISSING:
             default = f.default_factory()
             required = False

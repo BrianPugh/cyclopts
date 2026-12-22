@@ -1,4 +1,7 @@
 import inspect
+import os
+import re
+import typing
 from collections.abc import Collection as AbcCollection
 from collections.abc import Container as AbcContainer
 from collections.abc import Iterable, Sequence
@@ -7,11 +10,14 @@ from collections.abc import MutableSet as AbcMutableSet
 from collections.abc import Reversible as AbcReversible
 from collections.abc import Set as AbcSet
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, time, timedelta, timezone
+from decimal import Decimal
 from enum import Enum, auto
+from fractions import Fraction
 from pathlib import Path
-from typing import Annotated, Any, Literal, Optional, Union
+from typing import Annotated, Any, Final, Literal, LiteralString, Optional, TypeVar, Union
 from unittest.mock import Mock
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import pytest
 
@@ -157,6 +163,55 @@ def test_coerce_int():
 
 
 @pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("30.0", 30),
+        ("0.9", 1),
+        ("1.49", 1),
+        ("1.5", 2),
+        ("2.5", 2),
+        ("-0.5", 0),
+        ("-1.5", -2),
+    ],
+)
+def test_coerce_int_rounds_a_decimal(value, expected):
+    assert expected == convert(int, [value])
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("12345678901234567890.0", 12345678901234567890),
+        ("9007199254740993.0e0", 9007199254740993),
+    ],
+)
+def test_coerce_int_decimal_keeps_precision(value, expected):
+    assert expected == convert(int, [value])
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("1e3", 1000),
+        ("1E6", 1000000),
+        ("-2e2", -200),
+        ("+5e0", 5),
+        ("15e-1", 2),
+        ("12345678901234567890e0", 12345678901234567890),
+    ],
+)
+def test_coerce_int_scientific_notation(value, expected):
+    """An exponent without a decimal point is read like one with it ("1e3" like "1.0e3")."""
+    assert expected == convert(int, [value])
+
+
+@pytest.mark.parametrize("value", ["1.0.0", "a.b", "inf.", "nan.", "1.0e999999999999", "1e999999999999", "e", "1e"])
+def test_coerce_int_invalid_decimal(value):
+    with pytest.raises(CoercionError):
+        convert(int, [value])
+
+
+@pytest.mark.parametrize(
     ("hint", "value"),
     [
         (int, "1.0e309"),
@@ -184,6 +239,202 @@ def test_coerce_overflow_cli(app, hint, value):
         app([f"--limit={value}"], print_error=False)
 
     assert exc.value.code == 2
+
+
+@pytest.mark.parametrize(("hint", "value"), [(Decimal, "abc"), (Decimal, "1/3"), (Decimal, ""), (Fraction, "3/0")])
+def test_coerce_arithmetic_error(hint, value):
+    # ``Decimal("abc")`` raises ``decimal.InvalidOperation`` and ``Fraction("3/0")`` raises ``ZeroDivisionError``,
+    # neither of which is a ``ValueError``.
+    with pytest.raises(CoercionError) as exc:
+        convert(hint, [value])
+
+    assert exc.value.target_type is hint
+    assert exc.value.token is not None
+    assert exc.value.token.value == value
+
+
+@pytest.mark.parametrize(("hint", "value"), [(Decimal, "abc"), (Fraction, "3/0")])
+def test_coerce_arithmetic_error_cli(app, hint, value):
+    @app.default
+    def main(*, price: hint):  # pyright: ignore[reportInvalidTypeForm]
+        pytest.fail("An invalid value must not reach the command.")
+
+    with pytest.raises(SystemExit) as exc:
+        app([f"--price={value}"], print_error=False)
+
+    assert exc.value.code == 2
+
+
+@pytest.mark.parametrize(
+    ("hint", "value", "expected"), [(Decimal, "1.50", Decimal("1.50")), (Fraction, "3/6", Fraction(1, 2))]
+)
+def test_coerce_decimal_fraction(hint, value, expected):
+    assert convert(hint, [value]) == expected
+
+
+def test_coerce_unknown_zoneinfo_key():
+    with pytest.raises(CoercionError) as exc:
+        convert(ZoneInfo, ["Not/AZone"])
+
+    assert exc.value.target_type is ZoneInfo
+    assert exc.value.token is not None
+    assert exc.value.token.value == "Not/AZone"
+
+
+def test_coerce_unknown_zoneinfo_key_cli(app):
+    @app.default
+    def main(*, tz: ZoneInfo):
+        pytest.fail("An unknown time zone must not reach the command.")
+
+    with pytest.raises(SystemExit) as exc:
+        app(["--tz=Not/AZone"], print_error=False)
+
+    assert exc.value.code == 2
+
+
+@pytest.mark.parametrize("hint", [re.Pattern, re.Pattern[str], typing.Pattern, typing.Pattern[str]])
+def test_coerce_re_pattern(hint):
+    out = convert(hint, [r"v\d+"])
+    assert out == re.compile(r"v\d+")
+
+
+@pytest.mark.parametrize("hint", [re.Pattern[bytes], typing.Pattern[bytes]])
+def test_coerce_re_pattern_bytes(hint):
+    assert convert(hint, ["ab+"]) == re.compile(b"ab+")
+
+
+@pytest.mark.parametrize("hint", [re.Pattern, re.Pattern[bytes], typing.Pattern, typing.Pattern[bytes]])
+def test_coerce_re_pattern_invalid(hint):
+    with pytest.raises(CoercionError) as exc:
+        convert(hint, ["a("])
+
+    assert exc.value.token is not None
+    assert exc.value.token.value == "a("
+
+
+@pytest.mark.parametrize("hint", [re.Pattern, typing.Pattern])
+def test_coerce_re_pattern_cli(app, assert_parse_args, hint):
+    @app.default
+    def main(
+        pattern: hint,  # pyright: ignore[reportInvalidTypeForm]
+        *,
+        only: Optional[hint] = None,  # pyright: ignore[reportInvalidTypeForm]
+        exclude: list[hint] | None = None,  # pyright: ignore[reportInvalidTypeForm]
+    ):
+        pass
+
+    assert_parse_args(
+        main,
+        "^a.*z$ --only=a --exclude=b+ --exclude=c?",
+        re.compile("^a.*z$"),
+        only=re.compile("a"),
+        exclude=[re.compile("b+"), re.compile("c?")],
+    )
+
+
+def test_coerce_re_pattern_invalid_cli(app):
+    @app.default
+    def main(pattern: re.Pattern):
+        pytest.fail("An invalid regex must not reach the command.")
+
+    with pytest.raises(SystemExit) as exc:
+        app(["a("], print_error=False)
+
+    assert exc.value.code == 2
+
+
+class _SubInt(int):
+    pass
+
+
+class _SubBytes(bytes):
+    pass
+
+
+class _SubBytearray(bytearray):
+    pass
+
+
+class _SubDate(date):
+    pass
+
+
+class _SubDatetime(datetime):
+    pass
+
+
+class _SubTimedelta(timedelta):
+    pass
+
+
+class _SubZoneInfo(ZoneInfo):
+    pass
+
+
+@pytest.mark.parametrize(
+    ("hint", "value", "expected"),
+    [
+        (_SubInt, "0x10", 16),
+        (_SubInt, "3.0", 3),
+        (_SubBytes, "ab", b"ab"),
+        (_SubBytearray, "ab", bytearray(b"ab")),
+        (_SubDate, "2024-01-02", date(2024, 1, 2)),
+        (_SubDatetime, "2024-01-02 10:30", datetime(2024, 1, 2, 10, 30)),
+        (_SubTimedelta, "1h30m", timedelta(hours=1, minutes=30)),
+        (_SubTimedelta, "-1h30m", timedelta(hours=-1, minutes=-30)),
+    ],
+)
+def test_coerce_subclass_of_builtin_converter(hint, value, expected):
+    actual = convert(hint, [value])
+    assert type(actual) is hint
+    assert actual == expected
+
+
+def test_coerce_subclass_of_zoneinfo():
+    try:
+        ZoneInfo("UTC")
+    except ZoneInfoNotFoundError:
+        pytest.skip("No time zone database available (e.g. Windows without tzdata).")
+    actual = convert(_SubZoneInfo, ["UTC"])
+    assert isinstance(actual, _SubZoneInfo)
+    assert type(actual) is _SubZoneInfo
+    assert actual.key == "UTC"
+
+
+def test_coerce_subclass_of_builtin_converter_aware_datetime():
+    actual = convert(_SubDatetime, ["2024-01-02T10:30:00+02:00"])
+    assert isinstance(actual, _SubDatetime)
+    assert type(actual) is _SubDatetime
+    assert actual == datetime.fromisoformat("2024-01-02T10:30:00+02:00")
+    assert actual.utcoffset() == timedelta(hours=2)
+
+
+def test_coerce_subclass_of_builtin_converter_validating_constructor():
+    class Port(int):
+        def __new__(cls, value):
+            if not 0 < value < 65536:
+                raise ValueError("out of range")
+            return super().__new__(cls, value)
+
+    assert convert(Port, ["0x50"]) == 80
+    assert type(convert(Port, ["0x50"])) is Port
+    with pytest.raises(CoercionError):
+        convert(Port, ["0x0"])
+
+
+def test_coerce_subclass_of_builtin_converter_bad_value():
+    with pytest.raises(CoercionError):
+        convert(_SubDatetime, ["not-a-date"])
+    with pytest.raises(CoercionError):
+        convert(_SubTimedelta, ["5sfoo"])
+
+
+def test_coerce_subclass_of_builtin_converter_cli(app, assert_parse_args):
+    @app.default
+    def main(*, delay: _SubTimedelta, count: _SubInt):
+        pass
+
+    assert_parse_args(main, "--delay -1h30m --count 0x10", delay=timedelta(hours=-1, minutes=-30), count=16)
 
 
 def test_custom_converter_overflow():
@@ -563,6 +814,24 @@ def test_coerce_path():
     assert Path("foo") == convert(Path, ["foo"])
 
 
+@pytest.mark.parametrize(
+    "type_, expected",
+    [
+        (os.PathLike, Path("foo")),
+        (os.PathLike[str], Path("foo")),
+        (Optional[os.PathLike[str]], Path("foo")),
+        (list[os.PathLike], [Path("foo")]),
+        (list[os.PathLike[str]], [Path("foo")]),
+    ],
+)
+def test_coerce_pathlike(type_, expected):
+    assert convert(type_, ["foo"]) == expected
+
+
+def test_coerce_pathlike_tuple():
+    assert convert(tuple[os.PathLike[str], int], ["foo", "3"]) == (Path("foo"), 3)
+
+
 def test_coerce_any():
     assert "foo" == convert(Any, ["foo"])
 
@@ -592,6 +861,11 @@ def test_coerce_date():
 def test_coerce_date_other_iso_formats():
     expected = date(year=2021, month=1, day=4)
     assert expected == convert(date, ["2021-W01-1"])
+
+
+@pytest.mark.parametrize("input_string", [" 1956-01-31", "1956-01-31 ", "\t1956-01-31\n"])
+def test_coerce_date_surrounding_whitespace(input_string):
+    assert date(1956, 1, 31) == convert(date, [input_string])
 
 
 @pytest.mark.parametrize(
@@ -640,6 +914,10 @@ def test_coerce_datetime(input_string, format_str):
         ("1d1d1d", timedelta(days=3)),
         # Negative duration
         ("-1h", timedelta(hours=-1)),
+        # Explicitly-positive duration, mirroring int("+5")
+        ("+1h", timedelta(hours=1)),
+        ("+1h30m", timedelta(hours=1, minutes=30)),
+        ("+1.5h", timedelta(hours=1.5)),
         # Decimal duration
         ("1.5h", timedelta(hours=1.5)),
     ],
@@ -662,11 +940,158 @@ def test_parse_timedelta_valid(input_string, expected_output):
         "garbage1h",  # Leading garbage before a valid token
         "1h!!30m",  # Garbage between valid tokens
         "1h-30m",  # Stray sign between valid tokens
+        "+",  # Sign with no duration
+        "++1h",  # Doubled sign
+        "+-1h",  # Conflicting signs
+        "-+1h",  # Conflicting signs, other order
     ],
 )
 def test_parse_timedelta_invalid(invalid_input):
     with pytest.raises(CoercionError):
         convert(timedelta, [invalid_input])
+
+
+@pytest.mark.parametrize(
+    "input_string, expected",
+    [
+        ("10:30", time(10, 30)),
+        ("10:30:15", time(10, 30, 15)),
+        ("10:30:15.500000", time(10, 30, 15, 500000)),
+        ("10:30:15+02:00", time(10, 30, 15, tzinfo=timezone(timedelta(hours=2)))),
+        ("00:00", time(0, 0)),
+    ],
+)
+def test_coerce_time(input_string, expected):
+    assert expected == convert(time, [input_string])
+
+
+@pytest.mark.parametrize("input_string", [" 10:30", "10:30 ", "\t10:30\n"])
+def test_coerce_time_surrounding_whitespace(input_string):
+    assert time(10, 30) == convert(time, [input_string])
+
+
+@pytest.mark.parametrize("input_string", ["25:00", "10:61", "noon", "", "10:30:15 PM"])
+def test_coerce_time_invalid_format(input_string):
+    with pytest.raises(CoercionError):
+        convert(time, [input_string])
+
+
+def test_coerce_subclass_of_time():
+    class Alarm(time):
+        pass
+
+    result = convert(Alarm, ["07:15"])
+    assert type(result) is Alarm
+    assert result == time(7, 15)
+
+
+@pytest.mark.parametrize(
+    "input_string, expected",
+    [
+        ("+02:00", timezone(timedelta(hours=2))),
+        ("-0530", timezone(-timedelta(hours=5, minutes=30))),
+        ("+05", timezone(timedelta(hours=5))),
+        ("+00:00", UTC),
+        ("UTC", UTC),
+        ("utc", UTC),
+        ("Z", UTC),
+        (" +01:00 ", timezone(timedelta(hours=1))),
+        ("-00:00", UTC),
+        ("+23:59", timezone(timedelta(hours=23, minutes=59))),
+        ("+02:00:30", timezone(timedelta(hours=2, seconds=30))),
+        ("-020030", timezone(-timedelta(hours=2, seconds=30))),
+        ("+02:00:30.5", timezone(timedelta(hours=2, seconds=30, milliseconds=500))),
+    ],
+)
+def test_coerce_timezone(input_string, expected):
+    assert expected == convert(timezone, [input_string])
+
+
+@pytest.mark.parametrize(
+    "input_string",
+    [
+        "",
+        "2",
+        "+24:00",
+        "+25:00",
+        "+02:00x",
+        ".5+02:00",
+        "Europe/Berlin",
+        "+02:60",
+        "+0260",
+        "+00:99",
+        "+02:00:60",
+        "+02:0030",
+        "+0200:30",
+        "+0200.5",
+        "+02:00:00.1234567",
+        "+\u0660\u0662:00",
+    ],
+)
+def test_coerce_timezone_invalid_format(input_string):
+    with pytest.raises(CoercionError):
+        convert(timezone, [input_string])
+
+
+def test_coerce_literal_string():
+    assert convert(LiteralString, ["hello"]) == "hello"
+    assert convert(list[LiteralString], ["a", "b"]) == ["a", "b"]
+    assert convert(Optional[LiteralString], ["a"]) == "a"
+    assert convert(Annotated[LiteralString, Parameter(name="--y")], ["a"]) == "a"
+
+
+def test_coerce_final():
+    assert convert(Final[int], ["3"]) == 3
+    assert convert(Annotated[Final[int], Parameter(name="--y")], ["3"]) == 3
+
+
+def test_final_dataclass_field(app, assert_parse_args):
+    @dataclass
+    class User:
+        age: Final[int] = 1
+
+    @app.default
+    def default(user: User):
+        pass
+
+    assert_parse_args(default, "--user.age 7", User(age=7))
+
+
+def test_bare_final_dataclass_field(app, assert_parse_args):
+    @dataclass
+    class User:
+        age: Final = 1
+        name: Final = "a"
+        admin: Final = False
+
+    @app.default
+    def default(user: User):
+        pass
+
+    assert_parse_args(default, "--user.age 7 --user.name x --user.admin", User(age=7, name="x", admin=True))  # pyright: ignore[reportArgumentType]
+
+
+Bounded = TypeVar("Bounded", bound=int)
+Constrained = TypeVar("Constrained", int, str)
+Unbounded = TypeVar("Unbounded")
+
+
+@pytest.mark.parametrize(
+    "hint,token,expected",
+    [
+        (Bounded, "7", 7),
+        (Constrained, "7", 7),
+        (Constrained, "a", "a"),
+        (Unbounded, "7", "7"),
+        (list[Bounded], "7", [7]),  # pyright: ignore[reportGeneralTypeIssues]
+    ],
+)
+def test_type_var(app, assert_parse_args, hint, token, expected):
+    @app.default
+    def default(value: hint):  # pyright: ignore
+        pass
+
+    assert_parse_args(default, token, expected)
 
 
 def test_coerce_date_invalid_format():
@@ -709,11 +1134,22 @@ def test_coerce_slice_valid(input_string, expected_output):
         "a:3",  # Non-integer field
         "1.5:2",  # Floats are not valid slice fields
         "1:2:c",  # Non-integer step
+        # A zero step builds a slice() fine, but every use of it raises
+        # "slice step cannot be zero", so reject it at parse time.
+        "0:10:0",
+        "::0",
+        "1:2:0",
     ],
 )
 def test_coerce_slice_invalid(invalid_input):
     with pytest.raises(CoercionError):
         convert(slice, [invalid_input])
+
+
+def test_coerce_slice_zero_step_message():
+    """A zero step is reported as such, not as a malformed slice."""
+    with pytest.raises(CoercionError, match="step cannot be zero"):
+        convert(slice, ["0:10:0"])
 
 
 @pytest.mark.parametrize(

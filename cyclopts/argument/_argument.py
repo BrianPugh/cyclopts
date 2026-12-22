@@ -6,13 +6,14 @@ import re
 import sys
 from collections.abc import Callable, Mapping, Sequence
 from contextlib import suppress
-from datetime import timedelta
+from datetime import timedelta, timezone
 from functools import partial, reduce
 from typing import TYPE_CHECKING, Any, Literal, get_args, get_origin
 
 from attrs import define, field
 
 from cyclopts._convert import (
+    _UTC_OFFSET_RE,
     _convert_entry,
     _timedelta,
     _validate_json_extra_keys,
@@ -58,7 +59,7 @@ from cyclopts.field_info import (
     get_field_infos,
     signature_parameters,
 )
-from cyclopts.parameter import ITERATIVE_BOOL_IMPLICIT_VALUE, Parameter
+from cyclopts.parameter import Parameter
 from cyclopts.token import Token
 from cyclopts.utils import UNSET, grouper, is_builtin, is_class_and_subclass, is_option_like, parse_version
 
@@ -86,9 +87,9 @@ def _admits_none(hint: Any) -> bool:
     return is_nonetype(hint)
 
 
-def _accepts_timedelta(hint: Any) -> bool:
+def _accepts_type(hint: Any, target: type) -> bool:
     hint = resolve(hint)
-    return is_class_and_subclass(hint, timedelta) or any(_accepts_timedelta(x) for x in get_args(hint))
+    return is_class_and_subclass(hint, target) or any(_accepts_type(x, target) for x in get_args(hint))
 
 
 @define(kw_only=True)
@@ -491,16 +492,22 @@ class Argument:
     def _is_option_like(self, token: str) -> bool:
         """Whether ``token`` is an option rather than a value for this argument.
 
-        A negative duration (e.g. ``-1h30m``) is a value only where a :class:`~datetime.timedelta`
-        is accepted; elsewhere it could be combined short flags (e.g. ``-1d``).
+        Negative durations and UTC offsets are values only for arguments accepting
+        the corresponding type. Elsewhere they could be options (e.g. ``-1d``).
         """
-        return not self.parameter.allow_leading_hyphen and is_option_like(token) and not self._is_duration(token)
+        return (
+            not self.parameter.allow_leading_hyphen
+            and is_option_like(token)
+            and not self._is_negative_time_value(token)
+        )
 
-    def _is_duration(self, token: str) -> bool:
-        if not _accepts_timedelta(self.hint):
+    def _is_negative_time_value(self, token: str) -> bool:
+        if _UTC_OFFSET_RE.fullmatch(token.strip()) and _accepts_type(self.hint, timezone):
+            return True
+        if not _accepts_type(self.hint, timedelta):
             return False
         try:
-            _timedelta(token)
+            _timedelta(timedelta, token)
         except ValueError:
             return False
         except OverflowError:
@@ -646,9 +653,7 @@ class Argument:
                 name = transform(name)
             if startswith(term, name):
                 trailing = term[len(name) :]
-                implicit_value = (
-                    True if self.resolved_hint is bool or self.resolved_hint in ITERATIVE_BOOL_IMPLICIT_VALUE else UNSET
-                )
+                implicit_value = True if self.parameter._is_bool_flag(self.resolved_hint) else UNSET
                 if trailing:
                     if trailing[0] == delimiter:
                         trailing = trailing[1:]
@@ -669,7 +674,7 @@ class Argument:
                         name = transform(name)
                     if startswith(term, name):
                         trailing = term[len(name) :]
-                        if hint in ITERATIVE_BOOL_IMPLICIT_VALUE:
+                        if self.parameter._is_bool_flag(hint):
                             implicit_value = False
                         elif is_nonetype(hint) or hint is None:
                             implicit_value = None
@@ -794,8 +799,11 @@ class Argument:
             target_type=self.hint,
         )
 
-    def _expand_json_object_tokens(self) -> bool:
-        """Expand keyless JSON-object tokens into the fields they set; return whether one was an empty ``{}``."""
+    def _expand_json_object_tokens(self, *, from_config: bool) -> bool:
+        """Expand keyless JSON-object tokens into the fields they set; return whether one was an empty ``{}``.
+
+        ``from_config`` enforces :attr:`.Parameter.allow_config` on those fields.
+        """
         from cyclopts.argument._collection import ArgumentCollection, _decodes_json_object, update_argument_collection
 
         if not self.children:
@@ -825,12 +833,27 @@ class Argument:
                     root_keys=(),
                     allow_unknown=False,
                     key_prefix=self.keys,
+                    from_config=from_config,
                 )
             else:
                 explicit_empty_mapping = True
                 # Placeholder so ``has_tokens`` still reports this argument as supplied.
                 self.tokens.append(token.evolve(value="", implicit_value={}))
         return explicit_empty_mapping
+
+    def _parse_count(self, token: Token) -> int:
+        """Parse an explicit count (``--verbose=3``, or a config/env value) from ``token.value``.
+
+        Plain ``int()``: a count is a number of occurrences, so fractional values like ``"1.5"``
+        are rejected rather than rounded (unlike general int coercion via ``_int``), as are negatives.
+        """
+        try:
+            count = int(token.value)
+        except ValueError:
+            raise CoercionError(token=token, argument=self, target_type=int) from None
+        if count < 0:
+            raise CoercionError(token=token, argument=self, msg="Count values must be non-negative.")
+        return count
 
     def _convert_pydantic(self):
         if self.has_tokens:
@@ -844,7 +867,11 @@ class Argument:
             keyless_value = self._keyless_json_value()
             unstructured_data = self._json() if keyless_value is UNSET else keyless_value
             try:
-                return pydantic.TypeAdapter(self.field_info.annotation).validate_python(unstructured_data)
+                adapter = pydantic.TypeAdapter(self.field_info.annotation)
+                # The dict is keyed by python field names; ``by_name`` (pydantic>=2.11) lets aliased fields accept them.
+                if parse_version(pydantic.__version__) >= (2, 11):
+                    return adapter.validate_python(unstructured_data, by_name=True)
+                return adapter.validate_python(unstructured_data)
             except pydantic.ValidationError as e:
                 self._handle_pydantic_validation_error(e, value=keyless_value)
         else:
@@ -896,7 +923,13 @@ class Argument:
         if not self.parse:
             out = UNSET
         elif self.parameter.count:
-            out = sum(token.implicit_value for token in self.tokens if token.implicit_value is not UNSET)
+            if not self.tokens:
+                return UNSET  # Absent flag: leave the function's default alone.
+            # Config and env tokens carry only a string ``value``; parse it like ``--verbose=3``.
+            out = sum(
+                self._parse_count(token) if token.implicit_value is UNSET else token.implicit_value
+                for token in self.tokens
+            )
         elif self._explicit_none:
             # The whole value is ``None``, so no child (e.g. a required field of ``Foo | None``) converts alone.
             for child in self.children_recursive:
@@ -933,7 +966,8 @@ class Argument:
             if positional:
                 if self.field_info and self.field_info.kind is self.field_info.VAR_POSITIONAL:
                     hint = get_args(self.hint)[0]
-                    tokens_per_element, _ = self.token_count()
+                    # A bool consumes no token after its keyword, but a positional bool is one token.
+                    tokens_per_element = max(self.token_count()[0], 1)
                     out = tuple(safe_converter(hint, values) for values in grouper(positional, tokens_per_element))
                 else:
                     out = safe_converter(self.hint, tuple(positional))
@@ -973,7 +1007,7 @@ class Argument:
 
             # An explicitly-supplied empty mapping (e.g. ``x = {}`` in a config file, or
             # ``--x={}`` on the cli) means "instantiate from defaults", not "missing".
-            explicit_empty_mapping = self._expand_json_object_tokens()
+            explicit_empty_mapping = self._expand_json_object_tokens(from_config=False)
 
             if self._use_pydantic_type_adapter:
                 return self._convert_pydantic()
@@ -1047,7 +1081,7 @@ class Argument:
 
             if self._enum_flag_type and member in (None, self._enum_flag_type):
                 out |= enum_flag_from_dict(self._enum_flag_type, data, self.parameter.name_transform)
-                if not out:
+                if not out and not data:
                     out = UNSET
             elif instantiate:
                 # Use resolved_hint to get the actual class type (Optional stripped)
@@ -1300,6 +1334,9 @@ class Argument:
 
     def env_var_split(self, value: str, delimiter: str | None = None) -> list[str]:
         """Split a given value with :meth:`.Parameter.env_var_split`."""
+        # A custom splitter only has to accept ``(type_, val)``, so ``delimiter`` is passed only when given.
+        if delimiter is None:
+            return self.parameter.env_var_split(self.hint, value)
         return self.parameter.env_var_split(self.hint, value, delimiter=delimiter)
 
     def _split_env_value(self, value: str, keys: tuple[str, ...] = ()) -> list[str]:

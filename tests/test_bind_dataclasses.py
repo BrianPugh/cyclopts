@@ -10,6 +10,7 @@ from cyclopts import Parameter
 from cyclopts.exceptions import (
     ArgumentOrderError,
     MissingArgumentError,
+    UnknownOptionError,
     UnusedCliTokensError,
 )
 
@@ -875,3 +876,140 @@ def test_bind_dataclass_accepts_keys_default_factory(app, assert_parse_args):
 
     assert_parse_args(cmd, "cmd")
     assert_parse_args(cmd, "cmd --config.numbers=5", Config(numbers=[5]))
+
+
+def test_bind_list_of_dataclass_with_bool_field(app, assert_parse_args):
+    """A required bool field inside a list element is one positional value, not a zero-token flag."""
+
+    @dataclass
+    class Feature:
+        name: str
+        enabled: bool
+
+    @app.command
+    def cmd(*, features: list[Feature]):
+        pass
+
+    assert_parse_args(
+        cmd,
+        "cmd --features fast true --features slow false",
+        features=[Feature("fast", True), Feature("slow", False)],
+    )
+
+    # Binding the dataclass itself (one argument per field) is unchanged.
+    @app.command
+    def single(feature: Feature):
+        pass
+
+    assert_parse_args(single, "single fast --feature.enabled", Feature("fast", True))
+    assert_parse_args(single, "single fast true", Feature("fast", True))
+
+
+def test_bind_dataclass_init_false(app, assert_parse_args, console):
+    """Fields with ``init=False`` must not be exposed on the CLI or invoke their factory at introspection."""
+    factory_calls = 0
+
+    def make_cache() -> list[int]:
+        nonlocal factory_calls
+        factory_calls += 1
+        return []
+
+    @dataclass
+    class Config:
+        host: str
+        port: int = 8080
+        url: str = field(init=False)
+        tag: str = field(init=False, default="v1")
+        cache: list[int] = field(init=False, default_factory=make_cache)
+
+        def __post_init__(self):
+            self.url = f"http://{self.host}:{self.port}"
+
+    @app.default
+    def main(cfg: Config):
+        return cfg
+
+    with console.capture() as capture:
+        app("--help", console=console)
+    help_text = capture.get()
+    assert "--cfg.url" not in help_text
+    assert "--cfg.tag" not in help_text
+    assert "--cfg.cache" not in help_text
+    assert factory_calls == 0
+
+    expected = Config(host="localhost", port=8080)
+    assert_parse_args(main, "--cfg.host localhost", cfg=expected)
+    assert_parse_args(main, "localhost", cfg=expected)
+
+    with pytest.raises(UnknownOptionError):
+        app("--cfg.host localhost --cfg.url http://override", exit_on_error=False)
+    with pytest.raises(UnknownOptionError):
+        app("--cfg.host localhost --cfg.tag v2", exit_on_error=False)
+
+
+def test_bind_dataclass_init_false_collections_and_config(app, assert_parse_args):
+    """``init=False`` fields must not count toward ``token_count`` or be required/accepted by config sources."""
+
+    @dataclass
+    class Pair:
+        a: int
+        b: int
+        total: int = field(init=False)
+
+        def __post_init__(self):
+            self.total = self.a + self.b
+
+    @app.command
+    def items_cmd(items: list[Pair]):
+        return items
+
+    @app.command
+    def pair_cmd(pair: Annotated[Pair, Parameter(accepts_keys=False)]):
+        return pair
+
+    assert_parse_args(items_cmd, "items-cmd --items 1 2 --items 3 4", items=[Pair(1, 2), Pair(3, 4)])
+    assert_parse_args(items_cmd, 'items-cmd --items \'{"a": 1, "b": 2}\'', items=[Pair(1, 2)])
+    assert_parse_args(pair_cmd, "pair-cmd --pair 1 2", pair=Pair(1, 2))
+
+    def cfg_cmd(pair: Pair):
+        return pair
+
+    cfg_app = cyclopts.App(config=cyclopts.config.Dict({"pair": {"a": 1, "b": 2}}), result_action="return_value")
+    cfg_app.default(cfg_cmd)
+    assert cfg_app([], exit_on_error=False) == Pair(1, 2)
+
+    bad_cfg_app = cyclopts.App(
+        config=cyclopts.config.Dict({"pair": {"a": 1, "b": 2, "total": 9}}),
+        result_action="return_value",
+    )
+    bad_cfg_app.default(cfg_cmd)
+    with pytest.raises(UnknownOptionError):
+        bad_cfg_app([], exit_on_error=False)
+
+
+def test_bind_pydantic_dataclass_init_false(app, console):
+    """Pydantic dataclasses route through ``_dataclass_field_infos`` and must also skip ``init=False`` fields."""
+    pydantic = pytest.importorskip("pydantic")
+
+    @pydantic.dataclasses.dataclass
+    class Config:
+        a: int
+        b: int = field(init=False)
+
+        def __post_init__(self):
+            self.b = self.a * 10
+
+    @app.default
+    def main(cfg: Config):
+        return cfg
+
+    with console.capture() as capture:
+        app("--help", console=console)
+    assert "--cfg.b" not in capture.get()
+
+    result = app("--cfg.a 5", exit_on_error=False)
+    assert result == Config(a=5)
+    assert result.b == 50
+
+    with pytest.raises(UnknownOptionError):
+        app("--cfg.a 5 --cfg.b 99", exit_on_error=False)

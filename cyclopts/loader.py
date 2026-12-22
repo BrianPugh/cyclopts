@@ -91,6 +91,12 @@ def load_app_from_script(script: str | Path) -> tuple["App", str]:
         print(f"Error: Could not load module from '{script_path}'.", file=sys.stderr)
         sys.exit(1)
 
+    # Like ``python script.py``, put the script's directory on ``sys.path`` so the script
+    # (and its lazily-loaded commands) can import sibling modules.
+    script_dir = str(script_path.parent)
+    if script_dir not in sys.path:
+        sys.path.insert(0, script_dir)
+
     module = importlib.util.module_from_spec(spec)
     sys.modules["__cyclopts_doc_module"] = module
 

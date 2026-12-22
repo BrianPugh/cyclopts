@@ -488,8 +488,11 @@ def dynamic_candidates(slot: Slot) -> list[tuple[str, str]]:
         # inflate ``ctx.index`` and mark it provided.
         typed = [(argument, list(argument.tokens)) for argument in (active, *active.children_recursive)]
         try:
+            from cyclopts.core import _canonical_command_chain
+
             configs = slot.command_app.app_stack.resolve("_config") or ()
-            _apply_sources(slot.arguments, tuple(partial(x, slot.command_app, slot.command_chain) for x in configs))
+            config_chain = _canonical_command_chain(slot.app, slot.command_chain)
+            _apply_sources(slot.arguments, tuple(partial(x, slot.command_app, config_chain) for x in configs))
         except Exception as e:
             debug(f"applying env/config sources failed (sibling values may be partial): {_exc(e)}")
         finally:

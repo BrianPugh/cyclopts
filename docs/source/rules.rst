@@ -187,7 +187,7 @@ To get :obj:`None` for the entire value:
 
 * Put :obj:`None` first in the union (e.g., ``None | list[T]``) and provide ``"none"``
 * Omit the argument entirely (use the default value)
-* Use a :attr:`negative flag <.Parameter.negative_none>` (e.g., ``--no-values``)
+* Use a :attr:`negative flag <.Parameter.negative_none>` (e.g., ``--none-values`` with ``negative_none="none-"``; not enabled by default)
 
 .. code-block:: python
 
@@ -214,9 +214,6 @@ To get :obj:`None` for the entire value:
 
    $ my-program none
    values=[None]
-
-   $ my-program --no-values
-   values=None
 
 With ``None`` first in the union:
 
@@ -296,19 +293,19 @@ Bool
 
 3. If specified as a keyword with a value attached with an ``=``, then the provided value will be parsed according to positional argument rules above (2).
 
-  .. code-block:: python
+   .. code-block:: python
 
-     from cyclopts import App
+      from cyclopts import App
 
-     app = App()
+      app = App()
 
-     @app.command
-     def foo(my_flag: bool):
-         print(my_flag)
+      @app.command
+      def foo(my_flag: bool):
+          print(my_flag)
 
       app()
 
-  .. code-block:: console
+   .. code-block:: console
 
       $ my-program foo --my-flag=true
       True
@@ -590,6 +587,11 @@ Follows the same rules as `List`_, but the resulting datatype is a :class:`set`.
 Frozenset
 *********
 Follows the same rules as `Set`_, but the resulting datatype is a :class:`frozenset`.
+
+*****
+Deque
+*****
+Follows the same rules as `List`_, but the resulting datatype is a :class:`collections.deque`.
 
 *****
 Tuple
@@ -997,6 +999,25 @@ Cyclopts supports parsing timestamps into a :class:`~datetime.datetime` object. 
 - ``%Y-%m-%dT%H:%M:%S.%f%z``  (e.g. 1956-01-31T10:00:00.123456+0000)
 
 
+****
+time
+****
+
+Cyclopts supports parsing a time of day into a :class:`~datetime.time` object. It uses :meth:`~datetime.time.fromisoformat` under the hood, so ``%H:%M`` (e.g. 10:30), ``%H:%M:%S`` (e.g. 10:30:15), ``%H:%M:%S.%f`` (with 3 or 6 digits) and a UTC offset (e.g. 10:30:15+02:00) are supported.
+If you use newer Python (>= 3.11), it also supports other formats such as ``%H%M`` and ``T10:30``, defined by ISO 8601.
+
+
+********
+timezone
+********
+
+Cyclopts supports parsing a UTC offset into a :class:`~datetime.timezone` object. The supplied value must be in one of the following formats:
+
+- ``+HH:MM`` (e.g. +02:00), ``-HHMM`` (e.g. -0530) or ``+HH`` (e.g. +05)
+- ``+HH:MM:SS[.ffffff]`` or ``+HHMMSS[.ffffff]``, for sub-minute offsets
+- ``UTC`` or ``Z``, for :attr:`datetime.timezone.utc`
+
+
 *********
 timedelta
 *********
@@ -1015,7 +1036,7 @@ Combining durations is also supported:
 - "1h30m" - 1 hour and 30 minutes
 - "1d12h" - 1 day and 12 hours
 
-A leading ``-`` makes the duration negative.
+A leading ``-`` makes the duration negative; a leading ``+`` is accepted and positive, like ``int("+5")``.
 For a parameter that accepts a :class:`~datetime.timedelta`, such a token (e.g. ``-1h30m``) is parsed as a value instead of an option.
 As a positional argument, explicitly named short flags still take priority: if ``-1`` and ``-d`` are both flags, ``-1d`` is the two flags combined.
 Directly after an option that accepts a :class:`~datetime.timedelta` (e.g. ``--offset -1d``), it is that option's value, the same as a negative number.
@@ -1032,7 +1053,23 @@ The supplied value must contain 1 or 2 colons (``start:stop`` or ``start:stop:st
 - ``::-1`` - ``slice(None, None, -1)``
 
 By default an empty range (e.g. ``3:1``) is allowed.
+A step of ``0`` is rejected, since every use of such a slice raises :class:`ValueError`.
+
 To reject empty slices, use the :class:`~cyclopts.validators.Slice` validator or the :obj:`~cyclopts.types.NonEmptySlice` convenience type.
+
+**********
+re.Pattern
+**********
+Cyclopts compiles the supplied value with :func:`re.compile` into a :class:`re.Pattern`.
+An invalid regular expression (e.g. ``a(``) is reported as a coercion error.
+``re.Pattern[bytes]`` compiles the UTF-8 encoded value.
+
+***********************
+Subclasses of the Above
+***********************
+A subclass of :class:`int`, :class:`bytes`, :class:`bytearray`, :class:`~datetime.date`, :class:`~datetime.datetime`, :class:`~datetime.time`, :class:`~datetime.timedelta` or :class:`~zoneinfo.ZoneInfo` is parsed with its nearest base's rules above, then built as the subclass.
+For example, ``class Port(int)`` accepts ``0x50``, and a ``class Duration(timedelta)`` accepts ``1h30m``.
+For :class:`int`, :class:`bytes` and :class:`bytearray`, the subclass is called with the parsed value (``Port(80)``), so a constructor that validates its input still runs.
 
 ********************
 User-Defined Classes

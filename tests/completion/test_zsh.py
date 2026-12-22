@@ -3,6 +3,7 @@ from pathlib import Path
 from typing import Annotated, Literal
 
 import pytest
+from attrs import define
 
 from cyclopts import App, Parameter
 from cyclopts.completion.zsh import generate_completion_script
@@ -1489,3 +1490,200 @@ def test_var_keyword_skipped(zsh_tester):
     assert "KEYWORD" not in tester.completion_script
     assert "--verbose" in tester.completion_script
     assert tester.validate_script_syntax()
+
+
+def test_tuple_positional_takes_one_slot_per_value(zsh_tester):
+    app = App(name="tuplepos")
+
+    @app.default
+    def main(
+        point: tuple[int, int],
+        color: Literal["red", "blue"],
+        tags: list[Literal["a", "b"]],
+    ):
+        pass
+
+    tester = zsh_tester(app, "tuplepos")
+    assert "red" not in tester.get_completions("tuplepos ")
+    assert "red" not in tester.get_completions("tuplepos 1 ")
+    assert {"red", "blue"} <= set(tester.get_completions("tuplepos 1 2 "))
+    assert {"a", "b"} <= set(tester.get_completions("tuplepos 1 2 red "))
+    assert {"a", "b"} <= set(tester.get_completions("tuplepos 1 2 red a "))
+
+
+def test_tuple_positional_in_subcommand(zsh_tester):
+    app = App(name="tuplepos")
+
+    @app.command
+    def sub(point: tuple[int, int], color: Literal["red", "blue"], /):
+        pass
+
+    tester = zsh_tester(app, "tuplepos")
+    assert "red" not in tester.get_completions("tuplepos sub 1 ")
+    assert {"red", "blue"} <= set(tester.get_completions("tuplepos sub 1 2 "))
+
+
+def test_meta_tuple_positional_before_subcommand(zsh_tester):
+    """The subcommand slot sits past every word of a launcher's tuple positional."""
+    root = App(name="tuplepos")
+    strip = App(name="strip")
+    root.command(strip.meta, name="strip")
+
+    @strip.meta.default
+    def strip_launcher(
+        point: tuple[int, int],
+        /,
+        *tokens: Annotated[str, Parameter(show=False, allow_leading_hyphen=True)],
+    ):
+        pass
+
+    @strip.command
+    def mute(color: Literal["red", "blue"], /):
+        pass
+
+    tester = zsh_tester(root, "tuplepos")
+    assert "mute" not in tester.get_completions("tuplepos strip 1 ")
+    assert "mute" in tester.get_completions("tuplepos strip 1 2 ")
+    assert {"red", "blue"} <= set(tester.get_completions("tuplepos strip 1 2 mute "))
+
+
+def test_default_tuple_positional_alongside_subcommands(zsh_tester):
+    """A default command's tuple positional shares the first word with the subcommands."""
+    app = App(name="tuplepos")
+
+    @app.default
+    def main(point: tuple[int, int], color: Literal["red", "blue"], /):
+        pass
+
+    @app.command
+    def sub():
+        pass
+
+    tester = zsh_tester(app, "tuplepos")
+    assert "sub" in tester.get_completions("tuplepos ")
+    assert "red" not in tester.get_completions("tuplepos 1 ")
+    assert {"red", "blue"} <= set(tester.get_completions("tuplepos 1 2 "))
+
+
+def test_mixed_arity_union_positional_takes_one_slot(zsh_tester):
+    """The parser picks a union's member from the tokens, so a static script assumes one word."""
+    app = App(name="unionpos")
+
+    @app.default
+    def main(value: str | tuple[int, int], color: Literal["red", "blue"], /):
+        pass
+
+    tester = zsh_tester(app, "unionpos")
+    assert {"red", "blue"} <= set(tester.get_completions("unionpos foo "))
+
+
+@pytest.mark.parametrize("choice", ["glob*", "what?", "brace{a,b}", "hash#tag", "a<b", "a>b", "caret^", "=lead"])
+def test_choice_with_pattern_or_redirection_chars(zsh_tester, choice):
+    """``_arguments`` evaluates the choice list, so glob, brace, comment and redirection characters must be escaped."""
+    app = App(name="pat")
+
+    @app.default
+    def m(pos: Literal[choice, "plain"] = "plain", /, *, opt: Literal[choice, "plain"] = "plain"):  # pyright: ignore
+        """Pattern characters in choices."""
+
+    tester = zsh_tester(app, "pat")
+    assert tester.validate_script_syntax()
+    assert sorted(tester.get_completions("pat --opt ")) == sorted([choice, "plain"])
+    assert sorted(tester.get_completions("pat ")) == sorted([choice, "plain"])
+
+
+def test_multi_word_option_value_is_not_a_positional(zsh_tester):
+    app = App(name="tupleopt")
+
+    @app.default
+    def main(
+        color: Literal["red", "blue"],
+        shape: Literal["box", "ball"] = "box",
+        *,
+        point: tuple[int, int] = (0, 0),
+        label: str = "",
+    ):
+        pass
+
+    tester = zsh_tester(app, "tupleopt")
+    assert tester.validate_script_syntax()
+    assert sorted(tester.get_completions("tupleopt --point 1 2 ")) == ["blue", "red"]
+    assert sorted(tester.get_completions("tupleopt --point 1 2 red ")) == ["ball", "box"]
+    assert sorted(tester.get_completions("tupleopt --label x red ")) == ["ball", "box"]
+
+
+def test_option_name_that_is_a_flag_elsewhere_skips_one_word(zsh_tester):
+    app = App(name="shared")
+
+    @app.command
+    def a(*, point: tuple[int, int] = (0, 0)):
+        pass
+
+    @app.command
+    def b(
+        color: Literal["red", "blue"],
+        shape: Literal["box", "ball"] = "box",
+        *,
+        point: bool = False,
+        quiet: bool = False,
+    ):
+        pass
+
+    tester = zsh_tester(app, "shared")
+    assert sorted(tester.get_completions("shared b --point --quiet red ")) == ["ball", "box"]
+
+
+def test_list_of_tuples_option_skips_one_tuple(zsh_tester):
+    app = App(name="pairs")
+
+    @app.default
+    def main(
+        color: Literal["red", "blue"],
+        shape: Literal["box", "ball"] = "box",
+        *,
+        pair: list[tuple[int, str]] | None = None,
+    ):
+        pass
+
+    tester = zsh_tester(app, "pairs")
+    assert sorted(tester.get_completions("pairs --pair 1 one ")) == ["blue", "red"]
+    assert sorted(tester.get_completions("pairs --pair 1 one red ")) == ["ball", "box"]
+
+
+@define
+class _Point:
+    x: int
+    y: int
+
+
+def test_class_option_value_is_one_word_per_field_or_one_json_word(zsh_tester):
+    app = App(name="classopt")
+
+    @app.default
+    def main(color: Literal["red", "blue"], shape: Literal["box", "ball"] = "box", *, point: _Point | None = None):
+        pass
+
+    tester = zsh_tester(app, "classopt")
+    value = '{"x":1,"y":2}'
+    assert sorted(tester.get_completions("classopt --point 1 2 ")) == ["blue", "red"]
+    assert sorted(tester.get_completions("classopt --point 1 2 red ")) == ["ball", "box"]
+    assert sorted(tester.get_completions(f"classopt --point '{value}' ")) == ["blue", "red"]
+    assert sorted(tester.get_completions(f"classopt --point '{value}' red ")) == ["ball", "box"]
+
+
+def test_list_of_tuples_option_as_one_json_word(zsh_tester):
+    app = App(name="jsonpairs")
+
+    @app.default
+    def main(
+        color: Literal["red", "blue"],
+        shape: Literal["box", "ball"] = "box",
+        *,
+        pair: list[tuple[int, int]] | None = None,
+    ):
+        pass
+
+    tester = zsh_tester(app, "jsonpairs")
+    assert sorted(tester.get_completions("jsonpairs --pair '[1,2]' ")) == ["blue", "red"]
+    assert sorted(tester.get_completions("jsonpairs --pair '[1,2]' red ")) == ["ball", "box"]
+    assert sorted(tester.get_completions("jsonpairs --pair 1 2 red ")) == ["ball", "box"]

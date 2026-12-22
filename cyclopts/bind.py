@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, NamedTuple, get_args
 
 from cyclopts._convert import _bool, _none, create_empty_instance
-from cyclopts.annotations import is_nonetype, is_union
+from cyclopts.annotations import NoneType, is_nonetype, is_union
 from cyclopts.argument import Argument, ArgumentCollection
 from cyclopts.argument._collection import earlier_source_filter, expand_json_objects
 from cyclopts.exceptions import (
@@ -91,9 +91,12 @@ def expand_argfiles(tokens: list[str], prefix: str | None, end_of_options_delimi
             if resolved in parents:
                 raise TokenizationError(msg=f"Argument file {str(path)!r} is referenced recursively.")
             try:
-                lines = path.read_text(encoding="utf-8").splitlines()
+                # "utf-8-sig" also strips the BOM that some Windows tools write.
+                lines = path.read_text(encoding="utf-8-sig").splitlines()
             except OSError as e:
                 raise TokenizationError(msg=f"Cannot read argument file {str(path)!r}: {e.strerror}.") from e
+            except UnicodeDecodeError as e:
+                raise TokenizationError(msg=f"Cannot read argument file {str(path)!r}: not valid UTF-8 text.") from e
             expand(lines, (*parents, resolved))
 
     expand(tokens, ())
@@ -639,7 +642,7 @@ def _is_optional_bool_none_assignment(match: _KeywordMatch, value: str) -> bool:
     ):
         return False
     try:
-        _none(value)
+        _none(NoneType, value)
     except CoercionError:
         return False
     return True
@@ -652,7 +655,7 @@ def _match_option(argument_collection: ArgumentCollection, cli_option: str, toke
     ------
     ValueError
         If nothing matches, or only ``**kwargs`` matches a negative number, slice, or
-        a negative duration that a positional parameter accepts.
+        a negative duration or UTC offset that a positional parameter accepts.
         ``**kwargs`` matches any hyphenated token, but such a token is a value, so
         only an explicitly named option (e.g. ``-1``) claims it.
     """
@@ -661,7 +664,9 @@ def _match_option(argument_collection: ArgumentCollection, cli_option: str, toke
         not is_option_like(token)
         or (
             not token.startswith("--")
-            and any(x.parse and x.field_info.is_positional and x._is_duration(token) for x in argument_collection)
+            and any(
+                x.parse and x.field_info.is_positional and x._is_negative_time_value(token) for x in argument_collection
+            )
         )
     ):
         raise ValueError
@@ -860,30 +865,11 @@ def _parse_kw_and_flags(
             if match.argument.parameter.count:
                 if cli_values:
                     # An attached ``=value`` (e.g. --verbose=3) explicitly sets the count.
-                    # Plain ``int()`` parse: a count is a number of occurrences, so
-                    # fractional values like "1.5" are rejected rather than rounded
-                    # (unlike general int coercion via ``_int``), as are negatives.
                     # The non-empty ``value`` marks the token as an explicit
                     # assignment, which ``Argument.append`` forbids combining with
                     # other occurrences.
-                    value = cli_values[-1]
-                    try:
-                        count_value = int(value)
-                    except ValueError:
-                        raise CoercionError(
-                            token=CliToken(keyword=match.matched_token, value=value),
-                            argument=match.argument,
-                            target_type=int,
-                        ) from None
-                    if count_value < 0:
-                        raise CoercionError(
-                            token=CliToken(keyword=match.matched_token, value=value),
-                            argument=match.argument,
-                            msg="Count values must be non-negative.",
-                        )
-                    match.argument.append(
-                        CliToken(keyword=match.matched_token, value=value, implicit_value=count_value)
-                    )
+                    token = CliToken(keyword=match.matched_token, value=cli_values[-1])
+                    match.argument.append(token.evolve(implicit_value=match.argument._parse_count(token)))
                 else:
                     match.argument.append(CliToken(keyword=match.matched_token, implicit_value=1))
             elif match.implicit_value is not UNSET:
@@ -893,7 +879,7 @@ def _parse_kw_and_flags(
                     match.argument.append(CliToken(keyword=match.matched_token, implicit_value=None))
                 elif cli_values:
                     try:
-                        coerced_value = _bool(cli_values[-1])
+                        coerced_value = _bool(bool, cli_values[-1])
                     except CoercionError as e:
                         if e.token is None:
                             e.token = CliToken(keyword=match.matched_token, value=cli_values[-1])
@@ -1292,13 +1278,13 @@ def _parse_env(argument_collection: ArgumentCollection):
 
 def _apply_sources(argument_collection: ArgumentCollection, configs):
     """Add env-var, then config values; each source fills only what earlier sources left unset."""
-    expand_json_objects(argument_collection)
+    expand_json_objects(argument_collection, from_config=False)
     _parse_env(argument_collection)
-    expand_json_objects(argument_collection)
+    expand_json_objects(argument_collection, from_config=False)
     for config in configs:
         # Each ``config`` is a partial that already has apps and commands provided.
         config(argument_collection)
-        expand_json_objects(argument_collection)
+        expand_json_objects(argument_collection, from_config=True)
 
 
 def _bind(

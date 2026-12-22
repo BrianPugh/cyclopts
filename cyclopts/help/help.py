@@ -30,7 +30,7 @@ from cyclopts.field_info import get_field_infos
 from cyclopts.group import Group
 from cyclopts.help.inline_text import InlineText
 from cyclopts.help.silent import SILENT, SilentRich
-from cyclopts.parameter import ITERATIVE_BOOL_IMPLICIT_VALUE, get_parameters
+from cyclopts.parameter import get_parameters
 from cyclopts.utils import SortHelper, frozen, resolve_callables, slice_to_str
 
 if TYPE_CHECKING:
@@ -613,7 +613,7 @@ def _resolve_metavar(argument: "Argument") -> str | None:
     # Mirror ``Argument.match``'s flag rule rather than ``token_count`` so that
     # ``Optional[bool]`` agrees with what the parser accepts.
     resolved = resolve_optional(hint)
-    if resolved is bool or resolved in ITERATIVE_BOOL_IMPLICIT_VALUE:
+    if argument.parameter._is_bool_flag(resolved):
         return None
     override = argument.parameter.metavar
     if override is not None:

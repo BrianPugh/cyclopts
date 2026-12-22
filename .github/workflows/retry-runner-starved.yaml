@@ -1,0 +1,42 @@
+# Re-run a "tests" run whose only failures are jobs GitHub never assigned a
+# runner to (cancelled with no steps, e.g. "The job was not acquired by Runner
+# of type hosted even after multiple attempts"). Hosted macOS capacity has been
+# unreliable, and these cancellations say nothing about the code. Runs with any
+# real failure are left alone.
+
+name: retry runner-starved jobs
+
+on:
+  workflow_run:
+    workflows: [tests]
+    types: [completed]
+
+permissions:
+  actions: write
+
+jobs:
+  retry:
+    if: github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.run_attempt < 3
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Re-run jobs that never got a runner
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+        run: |
+          jobs=$(gh api --paginate "repos/$GH_REPO/actions/runs/$RUN_ID/attempts/$ATTEMPT/jobs?per_page=100" --jq '.jobs[]' | jq -s .)
+          bad=$(jq '[.[] | select(.conclusion != "success" and .conclusion != "skipped")]' <<< "$jobs")
+          starved=$(jq '[.[] | select(.conclusion == "cancelled" and (.steps | length) == 0 and (.runner_name // "") == "")]' <<< "$bad")
+
+          jq -r '.[] | "\(.name): \(.conclusion)"' <<< "$bad"
+
+          if [ "$(jq length <<< "$bad")" -eq 0 ] || [ "$(jq length <<< "$bad")" -ne "$(jq length <<< "$starved")" ]; then
+            echo "Run has real failures (or nothing to retry); not re-running."
+            exit 0
+          fi
+
+          echo "All $(jq length <<< "$starved") failed job(s) never got a runner; re-running them."
+          gh run rerun "$RUN_ID" --failed

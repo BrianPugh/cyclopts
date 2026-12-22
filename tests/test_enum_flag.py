@@ -428,3 +428,36 @@ def test_flag_union_keyless_value_follows_member_order(app, assert_parse_args, h
         pass
 
     assert_parse_args(main, "--x read", x=expected)
+
+
+def test_flag_only_negated_members_is_no_flags(app, assert_parse_args):
+    """``--perms.no-read`` is given explicitly, so the value is empty, not missing."""
+
+    @app.default
+    def main(perms: Permission):
+        pass
+
+    assert_parse_args(main, "--perms.no-read", Permission(0))
+    assert_parse_args(main, "--perms.no-read --perms.no-write", Permission(0))
+
+
+def test_flag_only_negated_members_replaces_default(app, assert_parse_args):
+    @app.default
+    def main(perms: Permission = Permission.READ | Permission.WRITE):
+        pass
+
+    assert_parse_args(main, "--perms.no-read", Permission(0))
+    # given explicitly, the members replace the default
+    assert_parse_args(main, "--perms.execute", Permission.EXECUTE)
+
+
+def test_flag_only_negated_members_in_dataclass(app, assert_parse_args):
+    @dataclass
+    class Config:
+        perms: Permission
+
+    @app.default
+    def main(config: Config):
+        pass
+
+    assert_parse_args(main, "--config.perms.no-read", Config(Permission(0)))

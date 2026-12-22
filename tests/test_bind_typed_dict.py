@@ -3,7 +3,7 @@ from typing import Annotated, NotRequired, Required, TypedDict
 
 import pytest
 
-from cyclopts import MissingArgumentError, Parameter
+from cyclopts import MissingArgumentError, Parameter, ValidationError, validators
 from cyclopts.exceptions import UnknownOptionError
 
 
@@ -211,6 +211,23 @@ def test_bind_typed_dict_required(app, assert_parse_args):
         pass
 
     assert_parse_args(foo, "foo --d.my-int=5", d={"my_int": 5})
+
+
+def test_bind_typed_dict_qualifier_wrapping_annotated(app, assert_parse_args):
+    """PEP 655 allows ``Annotated`` inside a qualifier, e.g. ``NotRequired[Annotated[int, ...]]``."""
+
+    class MyDict(TypedDict):
+        my_int: Required[Annotated[int, Parameter(name="renamed")]]
+        my_count: NotRequired[Annotated[int, Parameter(validator=validators.Number(gte=0))]]
+
+    @app.command
+    def foo(d: MyDict):
+        pass
+
+    assert_parse_args(foo, "foo --d.renamed=5", d={"my_int": 5})
+
+    with pytest.raises(ValidationError):
+        app("foo --d.renamed=5 --d.my-count=-1", exit_on_error=False)
 
 
 def test_bind_typed_dict_extra_field(app, console):

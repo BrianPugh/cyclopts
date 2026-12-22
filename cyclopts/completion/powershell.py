@@ -22,6 +22,7 @@ from cyclopts.completion._base import (
     clean_choice_text,
     extract_completion_data,
     get_completion_action,
+    positional_word_count,
     strip_markup,
 )
 
@@ -346,7 +347,7 @@ def _node_body(
         rest_index = next((i for i, a in enumerate(positionals) if a.token_count()[1]), None)
     head = positionals if rest_index is None else positionals[:rest_index]
     # One slot per consumed word; a hidden positional still occupies its slots.
-    slots = [_value_entry(a) if a.show else "$null" for a in head for _ in range(max(a.token_count()[0], 1))]
+    slots = [_value_entry(a) if a.show else "$null" for a in head for _ in range(positional_word_count(a))]
     rest_owner = None if rest_index is None else positionals[rest_index]
 
     # The command name follows this path's meta-launcher positionals, when they
@@ -355,7 +356,7 @@ def _node_body(
     fixed = [a for a in launcher if not a.is_var_positional() and not a.token_count()[1]]
     command_slot = 0
     if [a.index for a in fixed] == list(range(len(fixed))) and all(a.required for a in fixed):
-        command_slot = sum(max(a.token_count()[0], 1) for a in fixed)
+        command_slot = sum(positional_word_count(a) for a in fixed)
     rest = _value_entry(rest_owner) if rest_owner is not None and rest_owner.show else "$null"
 
     return (

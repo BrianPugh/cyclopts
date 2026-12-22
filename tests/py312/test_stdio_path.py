@@ -1,13 +1,15 @@
 """Tests for StdioPath, a Path subclass that treats "-" as stdin/stdout."""
 
 import sys
+from contextlib import redirect_stdout
 from io import BytesIO, StringIO
 from pathlib import Path
 from typing import Annotated
 
+import pytest
+
 from cyclopts import Parameter
 from cyclopts.types import StdioPath
-
 
 # Basic StdioPath construction and properties
 
@@ -105,6 +107,40 @@ def test_stdio_path_open_write_text_to_stdout(capfdbinary):
     assert capfdbinary.readouterr().out == b"hello world"
 
 
+@pytest.mark.parametrize("use_open", [False, True])
+def test_stdio_path_reads_text_only_stdin(monkeypatch, use_open):
+    stdin = StringIO("café\n")
+    monkeypatch.setattr(sys, "stdin", stdin)
+    path = StdioPath("-")
+
+    if use_open:
+        with path.open("r") as stream:
+            assert stream.read() == "café\n"
+    else:
+        assert path.read_text() == "café\n"
+    assert not stdin.closed
+
+
+@pytest.mark.parametrize("use_open", [False, True])
+def test_stdio_path_writes_text_only_stdout(use_open):
+    stdout = StringIO()
+    path = StdioPath("-")
+
+    with redirect_stdout(stdout):
+        if use_open:
+            with path.open("w") as stream:
+                assert stream.write("café\n") == 5
+        else:
+            assert path.write_text("café\n") == 5
+    assert stdout.getvalue() == "café\n"
+
+
+@pytest.mark.parametrize("options", [{"encoding": "utf-8"}, {"errors": "strict"}, {"newline": ""}])
+def test_stdio_path_cannot_reconfigure_text_only_stdout(options):
+    with redirect_stdout(StringIO()), pytest.raises(ValueError, match="text-only standard stream"):
+        StdioPath("-").write_text("café", **options)
+
+
 def test_stdio_path_open_read_binary_from_stdin(monkeypatch):
     p = StdioPath("-")
     fake_stdin = type("FakeStdin", (), {"buffer": BytesIO(b"binary data")})()
@@ -172,6 +208,13 @@ def test_stdio_path_write_text_to_stdout_with_encoding(capfdbinary):
     assert capfdbinary.readouterr().out == "café".encode("latin-1")
 
 
+@pytest.mark.parametrize("newline", ["", "\r\n"])
+def test_stdio_path_write_text_returns_character_count(capfdbinary, newline):
+    data = "café\n"
+    assert StdioPath("-").write_text(data, newline=newline) == len(data)
+    assert capfdbinary.readouterr().out == data.replace("\n", newline or "\n").encode()
+
+
 def test_stdio_path_write_bytes_to_stdout(capfdbinary):
     p = StdioPath("-")
     p.write_bytes(b"binary data")
@@ -183,6 +226,19 @@ def test_stdio_path_read_text_regular_file(tmp_path):
     f.write_text("file content")
     p = StdioPath(f)
     assert p.read_text() == "file content"
+
+
+@pytest.mark.parametrize(
+    ("newline", "expected"),
+    [
+        (None, "one\ntwo\nthree\n"),
+        ("", "one\r\ntwo\rthree\n"),
+    ],
+)
+def test_stdio_path_read_text_regular_file_with_newline(tmp_path, newline, expected):
+    f = tmp_path / "lines.txt"
+    f.write_bytes(b"one\r\ntwo\rthree\n")
+    assert StdioPath(f).read_text(encoding="utf-8", newline=newline) == expected
 
 
 def test_stdio_path_read_bytes_regular_file(tmp_path):

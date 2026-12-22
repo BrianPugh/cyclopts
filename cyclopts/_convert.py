@@ -1,13 +1,18 @@
 import collections.abc
 import inspect
+import math
 import operator
+import os
 import re
 import sys
 import typing
+from collections import deque
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta, timezone
+from decimal import Decimal
 from enum import Enum, Flag
-from functools import partial, reduce
+from functools import lru_cache, partial, reduce
+from pathlib import Path
 from typing import (
     TYPE_CHECKING,
     Annotated,
@@ -32,6 +37,7 @@ from cyclopts.annotations import (
     resolve,
     resolve_new_type,
     resolve_optional,
+    resolve_type_var,
 )
 from cyclopts.exceptions import CoercionError, CycloptsError, ValidationError
 from cyclopts.field_info import FieldInfo, get_field_infos, is_structured_type
@@ -58,6 +64,7 @@ F = TypeVar("F", bound=Flag)
 _NULLABLE_TYPES: tuple[Any, ...] = (NoneType, Any)
 
 _implicit_iterable_type_mapping: dict[type, type] = {
+    deque: deque[str],
     frozenset: frozenset[str],
     list: list[str],
     set: set[str],
@@ -65,11 +72,12 @@ _implicit_iterable_type_mapping: dict[type, type] = {
     dict: dict[str, str],
 }
 
-# Mapping from abstract collection types to their concrete implementations.
-# Used to convert abstract types like collections.abc.Set to concrete types like set.
+# Mapping from types that can't be instantiated at runtime to their concrete stand-ins,
+# e.g. abstract collections like collections.abc.Set become set.
 # ``Iterator``/``Generator`` are intentionally absent: ``list`` is not a valid
 # instance of either, so there is no concrete stand-in that satisfies the hint.
-_abstract_to_concrete_type_mapping: dict[type, type] = {
+_abstract_to_concrete_type_mapping: dict[Any, type] = {
+    typing.LiteralString: str,
     Iterable: list,
     typing.Sequence: list,
     Sequence: list,
@@ -80,6 +88,7 @@ _abstract_to_concrete_type_mapping: dict[type, type] = {
     collections.abc.Reversible: list,
     collections.abc.Mapping: dict,
     collections.abc.MutableMapping: dict,
+    os.PathLike: Path,
 }
 
 NestedCliArgs = dict[str, Union[Sequence[str], "NestedCliArgs"]]
@@ -98,7 +107,7 @@ def create_empty_instance(hint: Any) -> Any:
     return type_()
 
 
-def _bool(s: str) -> bool:
+def _bool(type_: type[bool], s: str) -> bool:
     s = s.lower()
     if s in {"no", "n", "0", "false", "f"}:
         return False
@@ -109,53 +118,56 @@ def _bool(s: str) -> bool:
         raise CoercionError(target_type=bool)
 
 
-def _none(s: str) -> None:
+def _none(type_: Any, s: str) -> None:
     """Convert 'none' or 'null' strings (case-insensitive) to None."""
     if s.lower() in {"none", "null"}:
         return None
     raise CoercionError(target_type=NoneType)
 
 
-def _int(s: str) -> int:
+def _int(type_: type[int], s: str) -> int:
     s = s.lower()
     # Detect the base prefix past an optional leading sign; ``int(s, base)``
     # handles the sign itself, so negative/explicitly-positive values like
     # "-0xff" parse the same way "-255" already does.
     unsigned = s[1:] if s[:1] in ("+", "-") else s
     if unsigned.startswith("0x"):
-        return int(s, 16)
+        value = int(s, 16)
     elif unsigned.startswith("0o"):
-        return int(s, 8)
+        value = int(s, 8)
     elif unsigned.startswith("0b"):
-        return int(s, 2)
-    elif "." in s:
-        # Casting to a float first allows for things like "30.0"
-        # We handle this conditionally because very large integers can lose
-        # meaningful precision when cast to a float.
-        return int(round(float(s)))
+        value = int(s, 2)
+    elif "." in s or "e" in s:
+        # Decimal keeps large values exact. The float check keeps the accepted range bounded: an unbounded
+        # exponent like "1.0e999999999999" would otherwise build an enormous int.
+        if math.isinf(float(s)):
+            raise OverflowError(s)
+        value = round(Decimal(s))
     else:
-        return int(s)
+        value = int(s)
+    return type_(value)
 
 
-def _bytes(s: str) -> bytes:
-    return bytes(s, encoding="utf8")
+def _bytes(type_: type[bytes], s: str) -> bytes:
+    return type_(s.encode("utf8"))
 
 
-def _bytearray(s: str) -> bytearray:
-    return bytearray(_bytes(s))
+def _bytearray(type_: type[bytearray], s: str) -> bytearray:
+    return type_(s.encode("utf8"))
 
 
-def _date(s: str) -> date:
+def _date(type_: type[date], s: str) -> date:
     """Parse a date string.
 
     Returns
     -------
     datetime.date
     """
-    return date.fromisoformat(s)
+    # fromisoformat() rejects surrounding whitespace, e.g. from an env var or config value.
+    return type_.fromisoformat(s.strip())
 
 
-def _datetime(s: str) -> datetime:
+def _datetime(type_: type[datetime], s: str) -> datetime:
     """Parse a datetime string.
 
     Returns
@@ -163,19 +175,64 @@ def _datetime(s: str) -> datetime:
     datetime.datetime
     """
     try:
-        return datetime.fromisoformat(s)
+        return type_.fromisoformat(s)
     except ValueError:
         # fromisoformat() rejects surrounding whitespace; strip it and normalize the
         # date/time separator to 'T' before retrying.
-        return datetime.fromisoformat(s.strip().replace(" ", "T", 1))
+        return type_.fromisoformat(s.strip().replace(" ", "T", 1))
 
 
-def _timedelta(s: str) -> timedelta:
+def _time(type_: type[time], s: str) -> time:
+    """Parse a time of day string.
+
+    Returns
+    -------
+    datetime.time
+    """
+    return type_.fromisoformat(s.strip())
+
+
+# Separators must be consistent ("+HH:MM:SS" or "+HHMMSS"); the fraction is capped at microsecond precision.
+_UTC_OFFSET_RE = re.compile(
+    r"(?P<sign>[+-])(?P<hours>\d{2})"
+    r"(?:(?P<sep>:?)(?P<minutes>\d{2})(?:(?P=sep)(?P<seconds>\d{2})(?:\.(?P<fraction>\d{1,6}))?)?)?",
+    re.ASCII,
+)
+
+
+def _timezone(type_: type[timezone], s: str) -> timezone:
+    """Parse a UTC offset such as ``+02:00``, ``-0530`` or ``Z``, or ``UTC``.
+
+    Returns
+    -------
+    datetime.timezone
+    """
+    s = s.strip()
+    if s.upper() in ("UTC", "Z"):
+        return type_.utc
+    match = _UTC_OFFSET_RE.fullmatch(s)
+    if match is None:
+        raise ValueError(f'Unable to interpret "{s}" as a UTC offset.')
+    hours, minutes, seconds = (int(match[name] or 0) for name in ("hours", "minutes", "seconds"))
+    if minutes > 59 or seconds > 59:
+        raise ValueError(f'Unable to interpret "{s}" as a UTC offset.')
+    microseconds = int((match["fraction"] or "").ljust(6, "0"))
+    offset = timedelta(hours=hours, minutes=minutes, seconds=seconds, microseconds=microseconds)
+    # timezone() itself rejects offsets of 24 hours or more.
+    return type_(-offset if match["sign"] == "-" else offset)
+
+
+def _timedelta(type_: type[timedelta], s: str) -> timedelta:
     """Parse a timedelta string."""
     s = s.strip()
     negative = False
     if s.startswith("-"):
         negative = True
+        s = s[1:]
+    elif s.startswith("+"):
+        # An explicit "+" is accepted for symmetry with "-", matching how
+        # _int() treats a leading sign. A second sign still fails below,
+        # because the remaining text no longer reassembles into s.
         s = s[1:]
 
     matches = re.findall(r"((\d+\.\d+|\d+)([smhdwMy]))", s)
@@ -208,10 +265,10 @@ def _timedelta(s: str) -> timedelta:
 
     if negative:
         seconds = -seconds
-    return timedelta(seconds=seconds)
+    return type_(seconds=seconds)
 
 
-def _slice(s: str) -> slice:
+def _slice(type_: type[slice], s: str) -> slice:
     """Parse a string in slice notation.
 
     Examples: ``0:3``, ``:10``, ``0:100:5``, ``-10:``. Empty fields map to :obj:`None`.
@@ -223,9 +280,20 @@ def _slice(s: str) -> slice:
     parts = s.split(":")
     if 2 <= len(parts) <= 3:
         try:
-            return slice(*(int(part) if part.strip() else None for part in parts))
+            result = slice(*(int(part) if part.strip() else None for part in parts))
         except ValueError:
             pass
+        else:
+            if result.step == 0:
+                # slice() accepts a zero step, but every use of the result
+                # raises "slice step cannot be zero". Reject it here so the
+                # failure surfaces as a coercion error at parse time rather
+                # than from inside the command.
+                raise CoercionError(
+                    target_type=slice,
+                    msg=f'Unable to interpret "{s}" as a slice; the step cannot be zero.',
+                )
+            return result
     raise CoercionError(
         target_type=slice,
         msg=f'Unable to interpret "{s}" as a slice; expected "start:stop" or "start:stop:step" with integer or empty fields (e.g. "0:3", ":10", "0:100:5").',
@@ -288,7 +356,36 @@ def convert_enum_flag(
     )
 
 
-# For types that need more logic than just invoking their type
+def _zoneinfo(type_: Any, s: str):
+    try:
+        return type_(s)
+    except LookupError as e:
+        # ``ZoneInfoNotFoundError`` subclasses ``KeyError``; bad input is reported via ``ValueError``.
+        raise ValueError(str(e)) from e
+
+
+def _pattern(type_: Any, s: str) -> re.Pattern:
+    """Compile a regular expression; ``re.Pattern[bytes]`` compiles the UTF-8 encoded value."""
+    try:
+        return re.compile(s.encode("utf8") if get_args(type_) == (bytes,) else s)
+    except re.error as e:
+        # ``re.error`` doesn't subclass ``ValueError``; bad input is reported via ``ValueError``.
+        raise ValueError(str(e)) from e
+
+
+def _any(type_: Any, s: str) -> Any:
+    return s if type_ is Any else type_(s)
+
+
+def _construct(type_: Any, s: str) -> Any:
+    """Fallback converter for types without a ``_converters`` entry: call the type with the string."""
+    # ``object()`` takes no arguments; an ``object`` hint accepts any value, so keep the string like ``Any``.
+    return s if type_ is object else type_(s)
+
+
+# For types that need more logic than just invoking their type.
+# Each converter takes ``(type_, s)``; ``type_`` may be a subclass of the key (which the converter must build),
+# or a generic alias of it.
 _converters: dict[Any, Callable] = {
     bool: _bool,
     int: _int,
@@ -296,11 +393,26 @@ _converters: dict[Any, Callable] = {
     bytearray: _bytearray,
     date: _date,
     datetime: _datetime,
+    time: _time,
+    timezone: _timezone,
     timedelta: _timedelta,
     NoneType: _none,
     slice: _slice,
-    Any: str,
+    re.Pattern: _pattern,
+    Any: _any,
+    # Keyed by ``"module.qualname"`` to avoid importing the module at cyclopts import time.
+    "zoneinfo.ZoneInfo": _zoneinfo,
 }
+
+
+@lru_cache(maxsize=1024)
+def _get_converter(type_: Any) -> Callable[[Any, str], Any]:
+    # ``typing`` aliases (e.g. ``typing.Pattern``) don't proxy ``__mro__``; use their origin's.
+    for base in getattr(get_origin(type_) or type_, "__mro__", (type_,)):
+        for key in (base, f"{getattr(base, '__module__', '')}.{getattr(base, '__qualname__', '')}"):
+            if (converter := _converters.get(key)) is not None:
+                return converter
+    return _construct
 
 
 def _convert_tuple(
@@ -339,7 +451,7 @@ def _convert_tuple(
             raise CoercionError(
                 msg=f"Incorrect number of arguments: expected {inner_token_count} but got {len(tokens)}."
             )
-        args_per_convert = [token_count(x)[0] for x in inner_types]
+        args_per_convert = [_element_token_count(x) for x in inner_types]
         it = iter(tokens)
         batched = [[next(it) for _ in range(size)] for size in args_per_convert]
         batched = [elem[0] if len(elem) == 1 else elem for elem in batched]
@@ -582,6 +694,7 @@ def _convert_structured_type(
             should_break = False
         else:
             tokens_per_element, consume_all = token_count(hint)
+            tokens_per_element = max(tokens_per_element, 1)  # A bool field is one token here.
             if tokens_per_element == 1:
                 value = convert(hint, token[i])
                 i += 1
@@ -625,7 +738,8 @@ def _convert(
     converter_needs_token = getattr(converter, "_cyclopts_needs_token", False)
     # A ``NewType`` is an identity function at runtime; convert to its underlying type instead.
     # The top-level type is already resolved, but a nested one (e.g. ``list[UserId]``) is not.
-    type_ = resolve_new_type(type_)
+    # The same applies to a ``TypeVar`` such as ``list[T]``.
+    type_ = resolve_new_type(resolve_type_var(type_))
     if is_annotated(type_):
         from cyclopts.parameter import Parameter
 
@@ -680,6 +794,9 @@ def _convert(
         concrete_type = _abstract_to_concrete_type_mapping[type_]
         default_param = _implicit_iterable_type_mapping.get(concrete_type, concrete_type)
         out = convert(default_param, token)
+    elif get_origin(type_) in _abstract_to_concrete_type_mapping and origin_type not in _implicit_iterable_type_mapping:
+        # The concrete stand-in isn't generic (e.g. ``os.PathLike[str]`` -> ``Path``), so drop the type arguments.
+        out = convert(origin_type, token)
     elif TypeAliasType is not None and isinstance(type_, TypeAliasType):
         out = convert(type_.__value__, token)
     elif is_union(origin_type):
@@ -836,7 +953,7 @@ def _convert(
                         # ``CoercionError`` appends the pydantic reason from ``__cause__``.
                         raise CoercionError(token=token, target_type=type_) from e
                 elif converter is None:
-                    out = _converters.get(type_, type_)(token.value)  # pyright: ignore[reportOptionalCall]
+                    out = _get_converter(type_)(type_, token.value)
                 elif converter_needs_token:
                     out = converter(type_, token)  # pyright: ignore[reportArgumentType]
                 else:
@@ -847,7 +964,7 @@ def _convert(
                 if e.token is None:
                     e.token = token
                 raise
-            except (ValueError, OverflowError):
+            except (ValueError, ArithmeticError):
                 raise CoercionError(token=token, target_type=type_) from None
         else:
             # Convert it into a user-supplied class.
@@ -1326,7 +1443,7 @@ def _unmatched_union_token_count(union_args: tuple[Any, ...], upcoming_tokens: "
         return 1, False
     token = upcoming_tokens[0]
     try:
-        _bool(token.value)
+        _bool(bool, token.value)
     except CoercionError:
         pass
     else:
@@ -1422,6 +1539,14 @@ def takes_scalar(hint: Any) -> bool:
     return not (hint is Any or is_structured_type(hint) or (get_origin(hint) or hint) is tuple)
 
 
+def _element_token_count(type_: Any) -> int:
+    """Number of tokens one element of a composite value (a tuple item or a class field) consumes.
+
+    A bool consumes no token after its own keyword (it's a flag), but as an element of a larger value it's one token.
+    """
+    return max(token_count(type_)[0], 1)
+
+
 def token_count(
     type_: Any,
     skip_converter_params: bool = False,
@@ -1514,7 +1639,9 @@ def token_count(
     if (origin_type or type_) is tuple:
         args = get_args(type_)
         if args:
-            return sum(token_count(x)[0] for x in args if x is not ...), ... in args
+            if ... in args:
+                return sum(token_count(x)[0] for x in args if x is not ...), True
+            return sum(_element_token_count(x) for x in args), False
         else:
             return 1, True
     elif (origin_type or type_) is bool:
@@ -1589,7 +1716,7 @@ def token_count(
             elif not value.required:
                 continue
             elem_count, elem_consume_all = token_count(value.hint)
-            count += elem_count
+            count += max(elem_count, 1)  # A bool field is one token here; see ``_element_token_count``.
             consume_all |= elem_consume_all
 
         # classes like ``enum.Enum`` can slip through here with a 0 count.
