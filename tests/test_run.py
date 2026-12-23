@@ -1,5 +1,3 @@
-import sys
-
 from pytest import MonkeyPatch
 
 from cyclopts import App, run
@@ -18,14 +16,17 @@ def test_run(monkeypatch: MonkeyPatch):
     assert run(main, result_action="return_value") == 4
 
 
-def test_run_version_describes_caller(monkeypatch: MonkeyPatch, capsys):
-    """``--version`` reports the version of the package calling ``run``, not of Cyclopts."""
+def test_run_version_describes_caller(monkeypatch: MonkeyPatch):
+    """The app is attributed to the module calling ``run``, so ``--version`` reports that package's version."""
+    apps = []
 
-    def main():
-        raise NotImplementedError
+    class TestApp(App):
+        def __call__(self, tokens=None, **kwargs):
+            apps.append(self)
 
-    monkeypatch.setattr(sys.modules[__name__], "__version__", "1.2.3", raising=False)
-    monkeypatch.setattr(sys, "argv", ["my-script", "--version"])
+    monkeypatch.setitem(run.__globals__, "App", TestApp)
 
-    run(main, result_action="return_value")
-    assert capsys.readouterr().out == "1.2.3\n"
+    # Call from a module other than this one, so that only the immediate caller is correct.
+    exec("run(main)", {"__name__": "calling_module", "run": run, "main": lambda: None})
+
+    assert apps[0]._instantiating_module_name == "calling_module"

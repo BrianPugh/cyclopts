@@ -602,7 +602,7 @@ class App:
 
     Captured from the calling frame's __name__ for lazy module resolution and automatic
     version detection. Populated in __attrs_post_init__ via frame introspection.
-    An App that Cyclopts itself creates (e.g. to wrap a command function) copies its parent's value.
+    An App that Cyclopts itself creates copies its parent's value, or uses the caller of ``cyclopts.run``.
     Used by the _instantiating_module property to lazily resolve the actual module object.
 
     This optimization avoids the expensive inspect.getmodule() call at init time,
