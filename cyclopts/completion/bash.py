@@ -364,7 +364,13 @@ def _generate_completion_function_body(
 
 # Loop-body fragments for walking ``COMP_WORDS``: skip the words of an option's
 # value, stopping after the first when it is a JSON word holding the whole value.
+# Bash splits ``--opt=value`` at the ``=``, which isn't a word of the value itself.
 _SKIP_OPTION_VALUE_WORD = [
+    '    if [[ $word == "=" && ${COMP_WORDS[i-1]} == -* ]]; then',
+    "      # --opt=value: the value is the next word, even for a flag",
+    "      [[ $skip_next -gt 0 ]] || skip_next=1",
+    "      continue",
+    "    fi",
     "    if [[ $skip_next -gt 0 ]]; then",
     "      ((skip_next--))",
     "      if [[ $json_value -eq 1 ]]; then",
