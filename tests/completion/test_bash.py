@@ -959,6 +959,32 @@ def test_eq_form_space_form_still_works(bash_tester):
     assert {"dev", "staging", "prod"} <= set(completions)
 
 
+@pytest.mark.parametrize("option", ["--env=dev", "--point=1 2", "--point=[1,2]", "--verbose=true"])
+def test_eq_form_value_is_not_a_positional(bash_tester, option):
+    """The words of ``--opt=value`` must not shift the command path or the positional slots."""
+    app = App(name="eqpos")
+
+    @app.command
+    def paint(
+        color: Literal["red", "blue"],
+        shape: Literal["box", "ball"] = "box",
+        *,
+        env: str = "",
+        point: tuple[int, int] = (0, 0),
+        verbose: bool = False,
+    ):
+        """Two positionals."""
+
+    @app.command
+    def dev():
+        """Shares its name with an option value."""
+
+    tester = bash_tester(app, "eqpos")
+    assert sorted(tester.get_completions(f"eqpos paint {option} ")) == ["blue", "red"]
+    assert sorted(tester.get_completions(f"eqpos paint {option} red ")) == ["ball", "box"]
+    assert sorted(tester.get_completions(f"eqpos paint red {option} ")) == ["ball", "box"]
+
+
 # --- Repeatable value-options ----------------------------------------------
 #
 # Bash already re-offers used flags / values by design, but lock the
