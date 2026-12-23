@@ -204,6 +204,7 @@ def _render_toc(
     skip_filtered_command: bool,
     lines: list[str],
     recursive: bool = True,
+    heading_level: int = 2,
 ) -> None:
     """Generate and render table of contents.
 
@@ -225,6 +226,8 @@ def _render_toc(
         List to append TOC to.
     recursive : bool
         Whether nested subcommands get their own sections, and so TOC entries.
+    heading_level : int
+        Heading level of the "Table of Contents" heading.
     """
     toc_commands = _collect_commands_for_toc(
         app,
@@ -236,7 +239,7 @@ def _render_toc(
         recursive=recursive,
     )
     if toc_commands:
-        lines.append("## Table of Contents")
+        lines.append(f"{'#' * heading_level} Table of Contents")
         lines.append("")
         _generate_toc_entries(lines, toc_commands)
         lines.append("")
@@ -407,7 +410,8 @@ def generate_markdown_docs(
         title = base_title
 
     # Add title for all levels (unless skipping root title or skipping current level entirely)
-    if not skip_current_level and not (no_root_title and is_root):
+    title_skipped = skip_current_level or (no_root_title and is_root)
+    if not title_skipped:
         effective_level = min(heading_level, max_heading_level)
         lines.append(f"{'#' * effective_level} {title}")
         lines.append("")
@@ -435,6 +439,7 @@ def generate_markdown_docs(
             skip_current_level,
             lines,
             recursive=recursive,
+            heading_level=min(heading_level if title_skipped else heading_level + 1, max_heading_level),
         )
 
     # Get help panels for the current app (skip if skipping current level)

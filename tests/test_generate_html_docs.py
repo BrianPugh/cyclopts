@@ -696,3 +696,15 @@ def test_generate_html_docs_non_recursive_does_not_import_nested_lazy_commands()
     spec = files._commands["lazy"]
     assert isinstance(spec, CommandSpec)
     assert not spec.is_resolved
+
+
+def test_generate_html_docs_toc_heading_follows_heading_level():
+    """The Table of Contents heading sits one level below the title, capped at max_heading_level."""
+    app = App(name="myapp", help="Main app")
+    app.command(App(name="db", help="Database commands"))
+
+    docs = app.generate_docs(output_format="html", heading_level=3)
+    assert "<h4>Table of Contents</h4>" in docs
+
+    docs = app.generate_docs(output_format="html", heading_level=3, max_heading_level=3)
+    assert "<h3>Table of Contents</h3>" in docs
