@@ -27,7 +27,7 @@ def mock_editor():
 def test_basic_edit(mocker, mock_editor, monkeypatch):
     """Test basic editing functionality."""
     monkeypatch.setenv("EDITOR", "test_editor")
-    mocker.patch("shutil.which", return_value=True)
+    mocker.patch("shutil.which", side_effect=lambda cmd: cmd)
     mocker.patch("subprocess.check_call", side_effect=mock_editor)
 
     result = edit("initial text")
@@ -38,7 +38,7 @@ def test_custom_path(mocker, mock_editor, tmp_path, monkeypatch):
     """Test editing with custom path."""
     custom_path = tmp_path / "custom.txt"
     monkeypatch.setenv("EDITOR", "test_editor")
-    mocker.patch("shutil.which", return_value=True)
+    mocker.patch("shutil.which", side_effect=lambda cmd: cmd)
     mocker.patch("subprocess.check_call", side_effect=mock_editor)
 
     result = edit("initial text", path=custom_path)
@@ -61,7 +61,7 @@ def test_did_not_save(mocker, monkeypatch):
     def fake_editor(_):  # Doesn't "save"
         return 0
 
-    mocker.patch("shutil.which", return_value=True)
+    mocker.patch("shutil.which", side_effect=lambda cmd: cmd)
     mocker.patch("subprocess.check_call", side_effect=fake_editor)
 
     with pytest.raises(EditorDidNotSaveError):
@@ -78,7 +78,7 @@ def test_did_not_change(mocker, monkeypatch):
         Path(args[1]).write_text(initial_text)
         return 0
 
-    mocker.patch("shutil.which", return_value=True)
+    mocker.patch("shutil.which", side_effect=lambda cmd: cmd)
     mocker.patch("subprocess.check_call", side_effect=fake_editor)
 
     with pytest.raises(EditorDidNotChangeError):
@@ -88,7 +88,7 @@ def test_did_not_change(mocker, monkeypatch):
 def test_editor_error(mocker, monkeypatch):
     """Test handling of editor errors."""
     monkeypatch.setenv("EDITOR", "test_editor")
-    mocker.patch("shutil.which", return_value=True)
+    mocker.patch("shutil.which", side_effect=lambda cmd: cmd)
     mocker.patch("subprocess.check_call", side_effect=subprocess.CalledProcessError(1, "test_editor"))
 
     with pytest.raises(EditorError) as exc_info:
@@ -106,7 +106,7 @@ def test_custom_encoding(mocker, tmp_path, monkeypatch):
         Path(args[1]).write_text("текст", encoding="utf-16")
         return 0
 
-    mocker.patch("shutil.which", return_value=True)
+    mocker.patch("shutil.which", side_effect=lambda cmd: cmd)
     mocker.patch("subprocess.check_call", side_effect=fake_editor_with_encoding)
 
     result = edit("initial", path=test_path, encoding="utf-16")
@@ -118,14 +118,14 @@ def test_fallback_editors(mocker, mock_editor, monkeypatch):
     monkeypatch.delenv("EDITOR", raising=False)
 
     def mock_which(editor_name):
-        return editor_name == "vim"
+        return "/usr/bin/vim" if editor_name == "vim" else None
 
     mocker.patch("shutil.which", side_effect=mock_which)
     mock_check_call = mocker.patch("subprocess.check_call", side_effect=mock_editor)
 
     result = edit("test", fallback_editors=["emacs", "vim", "nano"])
     assert result == "edited content"
-    assert mock_check_call.call_args_list[0].args[0][0] == "vim"
+    assert mock_check_call.call_args_list[0].args[0][0] == "/usr/bin/vim"
 
 
 def test_editor_args(mocker, monkeypatch):
@@ -138,7 +138,7 @@ def test_editor_args(mocker, monkeypatch):
         Path(args[1]).write_text("edited with args")
         return 0
 
-    mocker.patch("shutil.which", return_value=True)
+    mocker.patch("shutil.which", side_effect=lambda cmd: cmd)
     mocker.patch("subprocess.check_call", side_effect=check_editor_args)
 
     result = edit("test", editor_args=["--no-splash"])
@@ -155,7 +155,7 @@ def test_optional_change(mocker, monkeypatch):
         Path(args[1]).write_text(initial_text)
         return 0
 
-    mocker.patch("shutil.which", return_value=True)
+    mocker.patch("shutil.which", side_effect=lambda cmd: cmd)
     mocker.patch("subprocess.check_call", side_effect=fake_editor)
 
     # Should not raise DidNotChangeError
@@ -168,7 +168,7 @@ def test_file_cleanup(mocker, tmp_path, monkeypatch, mock_editor):
     test_path = tmp_path / "cleanup_test.txt"
     monkeypatch.setenv("EDITOR", "test_editor")
 
-    mocker.patch("shutil.which", return_value=True)
+    mocker.patch("shutil.which", side_effect=lambda cmd: cmd)
     mocker.patch("subprocess.check_call", side_effect=mock_editor)
 
     edit("test", path=test_path)
@@ -183,7 +183,7 @@ def test_editor_with_flags(mocker, monkeypatch):
         return "/usr/bin/code" if cmd == "code" else None
 
     def fake_editor(args):
-        assert args[:2] == ["code", "--wait"]
+        assert args[:2] == ["/usr/bin/code", "--wait"]
         Path(args[2]).write_text("edited via code")
         return 0
 
@@ -222,7 +222,7 @@ def test_editor_with_unmatched_quote_falls_back(mocker, mock_editor, monkeypatch
     mock_check_call = mocker.patch("subprocess.check_call", side_effect=mock_editor)
 
     assert edit("initial", fallback_editors=("vim",)) == "edited content"
-    assert mock_check_call.call_args_list[0].args[0][0] == "vim"
+    assert mock_check_call.call_args_list[0].args[0][0] == "/usr/bin/vim"
 
 
 @pytest.mark.parametrize(
@@ -247,6 +247,25 @@ def test_editor_windows_path_with_flags(mocker, monkeypatch, editor, expected):
     mocker.patch("subprocess.check_call", side_effect=fake_editor)
 
     assert edit("initial", fallback_editors=()) == "edited on windows"
+
+
+@pytest.mark.parametrize("editor", ["code", "code --wait"])
+def test_editor_batch_file(mocker, mock_editor, monkeypatch, editor):
+    """Windows only starts a batch file such as VS Code's ``code.cmd`` by its path."""
+    monkeypatch.setenv("EDITOR", editor)
+    batch_file = r"C:\VS Code\bin\code.CMD"
+    args = editor.split()[1:]
+
+    def fake_editor(command):
+        if command[0] != batch_file:
+            raise FileNotFoundError(2, "The system cannot find the file specified")
+        assert command[1:-1] == args
+        return mock_editor(command[-2:])
+
+    mocker.patch("shutil.which", side_effect=lambda cmd: batch_file if cmd == "code" else None)
+    mocker.patch("subprocess.check_call", side_effect=fake_editor)
+
+    assert edit("initial", fallback_editors=()) == "edited content"
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="Backslash is a path separator on Windows")

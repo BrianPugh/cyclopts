@@ -91,15 +91,17 @@ def edit(
     for editor in (os.environ.get("EDITOR"), *fallback_editors):
         if not editor:
             continue
-        if shutil.which(editor):
-            editor_cmd = [editor]
+        # Run the path that ``which`` finds, not the name: on Windows, a name only starts an ``.exe``,
+        # and VS Code's ``code`` is ``code.cmd``.
+        if executable := shutil.which(editor):
+            editor_cmd = [executable]
             break
         try:
             parts = _split_command(editor)
         except ValueError:
             continue
-        if parts and shutil.which(parts[0]):
-            editor_cmd = parts
+        if parts and (executable := shutil.which(parts[0])):
+            editor_cmd = [executable, *parts[1:]]
             break
     else:
         raise EditorNotFoundError
