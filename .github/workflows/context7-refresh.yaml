@@ -1,0 +1,27 @@
+# Context7 re-indexes on its own schedule (up to 45 days); refresh it when a
+# release is published. An API key is used instead of the Context7 GitHub App,
+# which requires write access to the repository.
+
+name: refresh Context7 docs
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Trigger refresh
+        env:
+          CONTEXT7_API_KEY: ${{ secrets.CONTEXT7_API_KEY }}
+        run: |
+          curl --silent --show-error --fail-with-body --max-time 60 \
+            -X POST https://context7.com/api/v1/refresh \
+            -H "Content-Type: application/json" \
+            -H "Authorization: Bearer $CONTEXT7_API_KEY" \
+            -d '{"libraryName": "/brianpugh/cyclopts"}'
