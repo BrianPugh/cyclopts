@@ -4,7 +4,7 @@ from typing import TYPE_CHECKING
 from attrs import define, field
 
 from cyclopts.argument import Argument, ArgumentCollection, Token
-from cyclopts.argument._collection import _meta_arguments, earlier_source_filter
+from cyclopts.argument._collection import _meta_arguments, earlier_source_filter, is_negative
 
 if TYPE_CHECKING:
     from cyclopts.core import App
@@ -55,7 +55,9 @@ class Env:
         for candidate_env_key in candidate_env_keys:
             env_key = candidate_env_key[len(prefix) :]
             try:
-                argument, remaining_keys, _ = arguments.match(env_key, transform=_transform, delimiter=delimiter)
+                argument, remaining_keys, implicit_value = arguments.match(
+                    env_key, transform=_transform, delimiter=delimiter
+                )
             except ValueError:
                 continue
             if not argument.parameter.allow_config:
@@ -77,6 +79,13 @@ class Env:
                 remaining_keys = (delimiter.join(remaining_keys),)
 
             remaining_keys = tuple(x.lower() for x in remaining_keys)
+            if is_negative(implicit_value):
+                # e.g. ``NO_FLAG=true`` means ``FLAG=false``.
+                token = Token(keyword=candidate_env_key, value=env_value, source=self.source, keys=remaining_keys)
+                if flag_token := argument._assigned_flag_token(token, implicit_value):
+                    argument.append(flag_token)
+                continue
+
             for i, value in enumerate(argument._split_env_value(env_value, remaining_keys)):
                 token = Token(keyword=candidate_env_key, value=value, source=self.source, index=i, keys=remaining_keys)
                 argument.append(token)

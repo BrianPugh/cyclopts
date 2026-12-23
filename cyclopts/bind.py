@@ -9,7 +9,7 @@ from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, NamedTuple, get_args
 
-from cyclopts._convert import _bool, _none, create_empty_instance
+from cyclopts._convert import _none, create_empty_instance
 from cyclopts.annotations import NoneType, is_nonetype, is_union
 from cyclopts.argument import Argument, ArgumentCollection
 from cyclopts.argument._collection import earlier_source_filter, expand_json_objects
@@ -888,32 +888,11 @@ def _parse_kw_and_flags(
                     # e.g. ``--flag=none`` for ``bool | None``.
                     match.argument.append(CliToken(keyword=match.matched_token, implicit_value=None, keys=match.keys))
                 elif cli_values:
-                    try:
-                        coerced_value = _bool(bool, cli_values[-1])
-                    except CoercionError as e:
-                        if e.token is None:
-                            e.token = CliToken(keyword=match.matched_token, value=cli_values[-1])
-                        if e.argument is None:
-                            e.argument = match.argument
-                        raise
-                    if coerced_value:  # --positive-flag=true or --negative-flag=true or --empty-flag=true
-                        match.argument.append(
-                            CliToken(keyword=match.matched_token, implicit_value=match.implicit_value, keys=match.keys)
-                        )
-                    else:  # --positive-flag=false or --negative-flag=false or --empty-flag=false
-                        if isinstance(match.implicit_value, bool):
-                            match.argument.append(
-                                CliToken(
-                                    keyword=match.matched_token,
-                                    implicit_value=not match.implicit_value,
-                                    keys=match.keys,
-                                )
-                            )
-                        else:
-                            # A negative for a non-bool field doesn't really make sense;
-                            # e.g. --empty-list=False
-                            # So we'll just silently skip it, as it may make bash scripting easier.
-                            pass
+                    # An ineffective assignment, e.g. ``--empty-list=false``, is silently skipped;
+                    # it may make bash scripting easier.
+                    token = CliToken(keyword=match.matched_token, value=cli_values[-1], keys=match.keys)
+                    if flag_token := match.argument._assigned_flag_token(token, match.implicit_value):
+                        match.argument.append(flag_token)
                 else:
                     match.argument.append(
                         CliToken(keyword=match.matched_token, implicit_value=match.implicit_value, keys=match.keys)
