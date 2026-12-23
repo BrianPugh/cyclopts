@@ -51,12 +51,15 @@ class _KeywordMatch(NamedTuple):
     """Implicit value if this is a flag, otherwise UNSET."""
 
 
-def normalize_tokens(tokens: None | str | Iterable[str]) -> list[str]:
+def normalize_tokens(
+    tokens: None | str | Iterable[str],
+    split: Callable[[str], list[str]] = shlex.split,
+) -> list[str]:
     if tokens is None:
         tokens = sys.argv[1:]  # Remove the executable
     elif isinstance(tokens, str):
         try:
-            tokens = shlex.split(tokens)
+            tokens = split(tokens)
         except ValueError as e:
             raise TokenizationError(msg=f"{e}: {tokens!r}") from e
     else:
