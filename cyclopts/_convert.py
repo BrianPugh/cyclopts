@@ -872,8 +872,12 @@ def _convert(
                     element_tokens = remaining[:tc]
                     remaining = remaining[tc:]
 
-                # Convert expects single Token for tc=1, list for tc>1
-                converted = convert(inner_type, element_tokens[0] if len(element_tokens) == 1 else element_tokens)
+                # Convert expects single Token for tc=1, list for tc>1.
+                # A consume-all element (e.g. ``list[int]``) keeps its list even for one token.
+                if len(element_tokens) == 1 and not consume_all:
+                    converted = convert(inner_type, element_tokens[0])
+                else:
+                    converted = convert(inner_type, element_tokens)
                 result.append(converted)
 
                 if consume_all:
