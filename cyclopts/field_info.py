@@ -42,9 +42,15 @@ VAR_KEYWORD = inspect.Parameter.VAR_KEYWORD
 
 
 def _replace_annotated_type(src_type, dst_type):
-    if not is_annotated(src_type):
-        return dst_type
-    return Annotated[(dst_type,) + get_args(src_type)[1:]]  # pyright: ignore
+    """Replace the innermost type of ``src_type`` with ``dst_type``, keeping all ``Annotated`` metadata.
+
+    Wrappers between the ``Annotated`` layers (type aliases, ``Optional``, type qualifiers, ...) are dropped.
+    """
+    src_type = resolve(src_type, annotated=False)
+    if is_annotated(src_type):
+        inner, *metadata = get_args(src_type)
+        return Annotated[(_replace_annotated_type(inner, dst_type), *metadata)]  # pyright: ignore
+    return dst_type
 
 
 @attrs.define
