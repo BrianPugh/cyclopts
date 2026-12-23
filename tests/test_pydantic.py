@@ -1429,6 +1429,20 @@ def test_pydantic_empty_dict_config_value(app, assert_parse_args):
     assert_parse_args(main, "", Options(threshold=5))
 
 
+def test_pydantic_dict_of_models_with_several_required_fields(app):
+    """``--models.x.a`` takes one token, however many the whole model needs."""
+
+    class Config(BaseModel):
+        models: dict[str, _TwoFieldModel]
+
+    @app.default
+    def main(*, config: Annotated[Config, Parameter(name="*")]):
+        return config
+
+    actual = app("--models.x.a 1 --models.x.b 2 --models.y.a=3 --models.y.b=4", exit_on_error=False)
+    assert actual == Config(models={"x": _TwoFieldModel(a=1, b=2), "y": _TwoFieldModel(a=3, b=4)})
+
+
 def test_pydantic_default_factory_help(app, console):
     """Zero-arg ``default_factory`` values render in help, consistent with dataclass/attrs.
 

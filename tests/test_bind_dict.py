@@ -78,6 +78,29 @@ def test_bind_dict_str_to_bool_errors(app):
         app("--d.a --d.a=false", exit_on_error=False, print_error=False)
 
 
+@pytest.mark.parametrize(
+    "hint, cmd_str, expected",
+    [
+        (dict[str, dict[str, tuple[int, int]]], "--d.a.b 1 2 --d.a.c 3 4", {"a": {"b": (1, 2), "c": (3, 4)}}),
+        (dict[str, dict[str, list[int]]], "--d.a.b 1 --d.a.b 2", {"a": {"b": [1, 2]}}),
+        (dict[str, dict[str, list[bool]]], "--d.a.b true --d.a.b no", {"a": {"b": [True, False]}}),
+        (
+            Annotated[dict[str, dict[str, list[int]]], Parameter(n_tokens=2)],
+            "--d.a.b 1 2 --d.a.b 3 4",
+            {"a": {"b": [1, 2, 3, 4]}},
+        ),
+    ],
+)
+def test_bind_nested_dict_token_count(app, assert_parse_args, hint, cmd_str, expected):
+    """A value below nested keys takes the tokens which its own type needs."""
+
+    @app.default
+    def foo(d: hint):  # pyright: ignore
+        pass
+
+    assert_parse_args(foo, cmd_str, expected)
+
+
 def test_bind_dict_with_mixed_keys_and_regular_params(app, assert_parse_args):
     """Test that dict parameters with keys work alongside regular parameters."""
 
