@@ -422,6 +422,11 @@ def _app_validator_converter(
 
 @define
 class App:
+    """Cyclopts Application.
+
+    A short guide to idiomatic usage, ``cyclopts-idioms.md``, ships in the ``cyclopts`` package directory.
+    """
+
     # This can ONLY ever be Tuple[str, ...] due to converter.
     # The other types is to make mypy happy for Cyclopts users.
     _name: None | str | tuple[str, ...] = field(default=None, alias="name", converter=_app_optional_name_converter)

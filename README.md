@@ -16,6 +16,8 @@
 
 **Documentation:** https://cyclopts.readthedocs.io
 
+**AI coding assistants:** read the [idioms guide](https://cyclopts.readthedocs.io/en/latest/cyclopts-idioms.md) before writing Cyclopts code. The docs also publish [llms.txt](https://cyclopts.readthedocs.io/en/latest/llms.txt) and [llms-full.txt](https://cyclopts.readthedocs.io/en/latest/llms-full.txt).
+
 **Source Code:** https://github.com/BrianPugh/cyclopts
 
 ---
