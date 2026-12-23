@@ -51,7 +51,7 @@ else:  # pragma: no cover
 if TYPE_CHECKING:
     import json
 
-    from cyclopts.argument import Token
+    from cyclopts.argument import ArgumentCollection, Token
 
 
 T = TypeVar("T")
@@ -500,6 +500,54 @@ def _validate_json_extra_keys(
         )
 
 
+def _structured_arguments(type_: Any, name: str, name_transform: Callable[[str], str]) -> "ArgumentCollection":
+    """Build a throwaway :class:`ArgumentCollection` for ``type_``, as if it were a parameter called ``name``."""
+    from cyclopts.argument import ArgumentCollection
+    from cyclopts.group import Group
+    from cyclopts.parameter import Parameter
+
+    field_info = FieldInfo(
+        names=(name.lstrip("-"),), kind=FieldInfo.POSITIONAL_OR_KEYWORD, annotation=type_, required=True
+    )
+    collection = ArgumentCollection._from_type(
+        field_info,
+        (),
+        Parameter(name=name, name_transform=name_transform),
+        group_lookup={},
+        group_arguments=Group.create_default_arguments(),
+        group_parameters=Group.create_default_parameters(),
+        parse_docstring=False,
+        _resolve_groups=False,
+    )
+    assert not collection[0].keys
+    return collection
+
+
+def _convert_keyed_tokens(
+    type_: Any, tokens: NestedCliArgs, name_transform: Callable[[str], str], name: str | None = None
+):
+    """Convert ``--name.field`` tokens into the structured ``type_``, e.g. the value type of a ``dict[str, Dataclass]``.
+
+    The keys of ``tokens`` are field names; see :meth:`.Argument._normalize_trailing_keys`.
+    """
+    collection = _structured_arguments(type_, name or "--key", name_transform)
+
+    def assign(values, keys: tuple[str, ...]):
+        if isinstance(values, dict):
+            for key, value in values.items():
+                assign(value, (*keys, key))
+            return
+        argument = max((x for x in collection if x.keys == keys[: len(x.keys)]), key=lambda x: len(x.keys))
+        leftover = keys[len(argument.keys) :]
+        if leftover and not argument._accepts_arbitrary_keywords:
+            raise ValueError(f'Unknown field "{leftover[0]}" for {get_hint_name(type_)}.')
+        for token in values:
+            argument.append(token.evolve(keys=leftover))
+
+    assign(tokens, ())
+    return collection[0].convert_and_validate()
+
+
 def _convert_json_dict(type_: Any, token: "Token", name_transform: Callable[[str], str], name: str | None = None):
     """Convert a JSON-object token into ``type_`` via the Argument machinery.
 
@@ -524,27 +572,9 @@ def _convert_json_dict(type_: Any, token: "Token", name_transform: Callable[[str
     -------
     Instance of type_.
     """
-    from cyclopts.argument import ArgumentCollection
-    from cyclopts.group import Group
-    from cyclopts.parameter import Parameter
-
     # Reuse the originating option name so nested error messages read ``--outer.field``.
     display_name = token.keyword if token.keyword and token.keyword.startswith("-") else (name or "--json")
-    field_info = FieldInfo(
-        names=(display_name.lstrip("-"),), kind=FieldInfo.POSITIONAL_OR_KEYWORD, annotation=type_, required=True
-    )
-    collection = ArgumentCollection._from_type(
-        field_info,
-        (),
-        Parameter(name=display_name, name_transform=name_transform),
-        group_lookup={},
-        group_arguments=Group.create_default_arguments(),
-        group_parameters=Group.create_default_parameters(),
-        parse_docstring=False,
-        _resolve_groups=False,
-    )
-    argument = collection[0]
-    assert not argument.keys
+    argument = _structured_arguments(type_, display_name, name_transform)[0]
     argument.append(token.evolve(keys=()))
     return argument.convert_and_validate()
 
@@ -1329,6 +1359,10 @@ def _convert_entry(
             out = _apply_validators(Annotated[(type_, *annotations_)], out)
         return out
     elif isinstance(tokens, dict):
+        if is_structured_type(dispatch_type):
+            return _convert_keyed_tokens(
+                Annotated[(type_, *annotations_)] if annotations_ else type_, tokens, name_transform, name
+            )
         raise ValueError(f"Dictionary of tokens provided for unknown {type_!r}.")  # Programming error
     elif is_enum_flag(dispatch_origin):
         # Unlike other types that can accept multiple tokens, the result is not a sequence, it's a single

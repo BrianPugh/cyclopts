@@ -361,3 +361,107 @@ def test_bind_dict_json_object_for_mapping_value(app, hint, value, expected):
         return d
 
     assert app(["--d", value], exit_on_error=False) == expected
+
+
+@pytest.mark.parametrize(
+    "cmd_str, expected",
+    [
+        ("--d.k.a=2 --d.k.user-name=bob --d.j.a=3", {"k": (2, "bob", []), "j": (3, "", [])}),
+        ("--d.k.inner.x=1 --d.k.inner.y=2", {"k": (1, "", [("x", 1), ("y", 2)])}),
+    ],
+)
+@pytest.mark.parametrize("hint", ["dataclass", "optional", "pydantic"])
+def test_bind_dict_of_structured_type_from_keys(app, cmd_str, expected, hint):
+    """``--d.<key>.<field>`` sets a field of the class under ``<key>``."""
+    from dataclasses import dataclass, field
+
+    from pydantic import BaseModel, Field
+
+    @dataclass
+    class Options:
+        a: int = 1
+        user_name: str = ""
+        inner: dict[str, int] = field(default_factory=dict)
+
+    class Model(BaseModel):
+        a: int = 1
+        user_name: str = ""
+        inner: dict[str, int] = Field(default_factory=dict)
+
+    value_type = {"dataclass": Options, "optional": Options | None, "pydantic": Model}[hint]
+
+    @app.default
+    def main(d: dict[str, value_type]):  # pyright: ignore[reportInvalidTypeForm]
+        return {k: (v.a, v.user_name, sorted(v.inner.items())) for k, v in d.items()}
+
+    assert app(cmd_str, exit_on_error=False, result_action="return_value") == expected
+
+
+def test_bind_kwargs_of_dataclass_from_keys(app, assert_parse_args):
+    from dataclasses import dataclass
+
+    @dataclass
+    class Options:
+        a: int = 1
+
+    @app.default
+    def main(**kwargs: Options):
+        pass
+
+    assert_parse_args(main, "--k.a=2", k=Options(a=2))
+
+
+@pytest.mark.parametrize("source", ["cli", "config"])
+def test_bind_dataclass_with_dict_of_dataclass_field(app, tmp_path, source):
+    """The value of a ``dict[str, Dataclass]`` field can come from a JSON object or a config file."""
+    import json
+    from dataclasses import dataclass, field
+
+    from cyclopts.config import Json
+
+    @dataclass
+    class Server:
+        host: str
+        ports: list[int] = field(default_factory=list)
+
+    @dataclass
+    class Config:
+        servers: dict[str, Server]
+
+    @app.default
+    def main(*, config: Config):
+        return config
+
+    value = {"servers": {"web": {"host": "a.com", "ports": [80, 443]}}}
+    if source == "config":
+        path = tmp_path / "config.json"
+        path.write_text(json.dumps({"config": value}))
+        app.config = Json(path)
+    tokens = ["--config", json.dumps(value)] if source == "cli" else []
+    actual = app(tokens, exit_on_error=False, result_action="return_value")
+    assert actual == Config({"web": Server("a.com", [80, 443])})
+
+
+@pytest.mark.parametrize(
+    "cmd_str, match",
+    [
+        ("--d.k.a=foo", r'Invalid value for --d\.k\.a: unable to convert "foo" into int'),
+        ("--d.k.z=1", 'Unknown field "z" for Options'),
+        ("--d.k.a.z=1", 'Unknown field "z" for Options'),
+    ],
+)
+def test_bind_dict_of_dataclass_from_keys_errors(app, cmd_str, match):
+    from dataclasses import dataclass
+
+    from cyclopts import CoercionError
+
+    @dataclass
+    class Options:
+        a: int = 1
+
+    @app.default
+    def main(d: dict[str, Options]):
+        pass
+
+    with pytest.raises(CoercionError, match=match):
+        app(cmd_str, exit_on_error=False)
