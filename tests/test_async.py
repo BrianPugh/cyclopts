@@ -1,4 +1,6 @@
 import asyncio
+import inspect
+from functools import partial
 from typing import Annotated
 
 import sniffio
@@ -207,3 +209,103 @@ def test_run_async_with_result_action(app):
 
     result = asyncio.run(run_test())
     assert result == 42
+
+
+def test_callable_backend_receives_coroutine_and_returns_result():
+    received_coroutines = []
+
+    def backend(coro):
+        received_coroutines.append(inspect.iscoroutine(coro))
+        return asyncio.run(coro)
+
+    app = App(backend=backend, result_action="return_value")
+
+    @app.default
+    async def handler(value: int):
+        await asyncio.sleep(0)
+        return value + 1
+
+    assert app(["41"]) == 42
+    assert received_coroutines == [True]
+
+
+def test_callable_backend_can_configure_asyncio_run():
+    app = App(backend=partial(asyncio.run, debug=True), result_action="return_value")
+
+    @app.default
+    async def handler():
+        return asyncio.get_running_loop().get_debug()
+
+    assert app([]) is True
+
+
+def test_bound_runner_method_can_be_reused_as_backend():
+    loops = []
+
+    with asyncio.Runner() as runner:
+        app = App(backend=runner.run, result_action="return_value")
+
+        @app.default
+        async def handler():
+            await asyncio.sleep(0)
+            loops.append(asyncio.get_running_loop())
+            return "done"
+
+        assert app([]) == "done"
+        assert app([]) == "done"
+
+    assert len(loops) == 2
+    assert loops[0] is loops[1]
+
+
+def test_callable_backend_is_inherited_by_subcommand():
+    calls = []
+
+    def backend(coro):
+        calls.append("called")
+        return asyncio.run(coro)
+
+    app = App(backend=backend, result_action="return_value")
+    sub_app = App(name="sub")
+    app.command(sub_app)
+
+    @sub_app.default
+    async def handler():
+        return "from subcommand"
+
+    assert app(["sub"]) == "from subcommand"
+    assert calls == ["called"]
+
+
+def test_callable_backend_can_be_overridden_per_call():
+    calls = []
+
+    def backend(coro):
+        calls.append("custom")
+        return asyncio.run(coro)
+
+    app = App(result_action="return_value")
+
+    @app.default
+    async def handler():
+        return "overridden"
+
+    assert app([], backend=backend) == "overridden"
+    assert calls == ["custom"]
+
+
+def test_callable_backend_not_called_for_sync_command():
+    calls = []
+
+    def backend(coro):
+        calls.append("called")
+        coro.close()
+
+    app = App(backend=backend, result_action="return_value")
+
+    @app.default
+    def handler():
+        return "synchronous"
+
+    assert app([]) == "synchronous"
+    assert calls == []

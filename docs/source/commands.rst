@@ -358,6 +358,11 @@ Async
 -----
 Cyclopts also works with **async** commands; when an async command is encountered, an event loop will be automatically created using the specified ``backend`` parameter (default :mod:`asyncio`).
 
+For finer control over the event loop, ``backend`` may also be a callable that accepts the command's coroutine and returns its result.
+For example, ``backend=partial(asyncio.run, debug=True)`` enables asyncio debug mode, and
+``backend=runner.run`` runs each command on an :class:`asyncio.Runner` managed by the caller.
+The callable is only invoked for async commands.
+
 .. code-block:: python
 
    import asyncio
