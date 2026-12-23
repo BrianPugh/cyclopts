@@ -660,7 +660,8 @@ def _match_option(argument_collection: ArgumentCollection, cli_option: str, toke
         only an explicitly named option (e.g. ``-1``) claims it.
     """
     match = _KeywordMatch(cli_option, *argument_collection.match(cli_option))
-    if match.argument.field_info.kind is match.argument.field_info.VAR_KEYWORD and (
+    is_var_keyword = match.argument.field_info.kind is match.argument.field_info.VAR_KEYWORD
+    if is_var_keyword and (
         not is_option_like(token)
         or (
             not token.startswith("--")
@@ -670,6 +671,22 @@ def _match_option(argument_collection: ArgumentCollection, cli_option: str, toke
         )
     ):
         raise ValueError
+    if (
+        match.keys
+        and match.implicit_value is True
+        and token.startswith("--")
+        and (keys := match.argument._strip_negative_prefix(match.keys))
+    ):
+        if is_var_keyword and (
+            argument_collection._match_explicit("--" + ".".join(keys)) is not None
+            or any(
+                x is not match.argument and not x.keys and x.field_info.is_keyword and x.field_info.name == keys[0]
+                for x in argument_collection
+            )
+        ):
+            # A named parameter (by CLI or python name) doesn't have this negative; ``**kwargs`` must not set it instead.
+            raise ValueError
+        return match._replace(keys=keys, implicit_value=False)
     return match
 
 

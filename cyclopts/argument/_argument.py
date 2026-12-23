@@ -10,7 +10,7 @@ from datetime import timedelta, timezone
 from functools import partial, reduce
 from typing import TYPE_CHECKING, Any, Literal, get_args, get_origin
 
-from attrs import define, field
+from attrs import define, evolve, field
 
 from cyclopts._convert import (
     _UTC_OFFSET_RE,
@@ -60,7 +60,7 @@ from cyclopts.field_info import (
     get_field_infos,
     signature_parameters,
 )
-from cyclopts.parameter import Parameter
+from cyclopts.parameter import Parameter, get_parameters
 from cyclopts.token import Token
 from cyclopts.utils import UNSET, grouper, is_builtin, is_class_and_subclass, is_option_like, parse_version
 
@@ -706,6 +706,21 @@ class Argument:
             return True
         return UNSET
 
+    def _strip_negative_prefix(self, keys: tuple[str, ...]) -> tuple[str, ...] | None:
+        """Remove a :attr:`.Parameter.negative_bool` prefix from the last of ``keys``; :obj:`None` if it has none.
+
+        An explicit :attr:`.Parameter.negative` replaces the generated negatives, and names no key, so nothing matches.
+        """
+        parameter = Parameter.combine(self.parameter, *get_parameters(self._type_hint_for_key(keys[0]))[1])
+        if parameter.negative is not None:
+            return None
+        assert isinstance(parameter.negative_bool, tuple)
+        key = keys[-1]
+        for prefix in sorted(parameter.negative_bool, key=len, reverse=True):
+            if prefix and len(key) > len(prefix) and key.replace("_", "-").startswith(prefix.replace("_", "-")):
+                return (*keys[:-1], key[len(prefix) :])
+        return None
+
     def _match_index(self, index: int) -> tuple[tuple[str, ...], Any]:
         if self.index is None:
             raise ValueError
@@ -1322,7 +1337,14 @@ class Argument:
 
     @property
     def negatives(self):
-        """Negative flags from :meth:`.Parameter.get_negatives`."""
+        """Negative flags from :meth:`.Parameter.get_negatives`.
+
+        For ``**kwargs``, only the :attr:`.Parameter.negative_bool` prefixes that apply to its keys.
+        """
+        if self.field_info.kind is self.field_info.VAR_KEYWORD and self._accepts_arbitrary_keywords:
+            if self.parameter.negative is not None or self._implicit_value_for_keys(("[KEYWORD]",)) is UNSET:
+                return ()
+            return evolve(self.parameter, negative_alias=None).get_negatives(bool)
         return self.parameter.get_negatives(self._negatives_hint)
 
     @property

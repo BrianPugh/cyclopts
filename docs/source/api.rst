@@ -1302,6 +1302,9 @@ API
 
       Prefix for negative boolean flags. Defaults to ``"no-"``.
 
+      Also applies to the keys of ``**kwargs: bool`` and ``dict[str, bool]`` parameters (e.g. ``--no-key`` and ``--mapping.no-key``).
+      :attr:`negative_alias` does not apply to these keys, and setting :attr:`negative` disables their prefix.
+
    .. attribute:: negative_iterable
       :type: Optional[str]
       :value: None
