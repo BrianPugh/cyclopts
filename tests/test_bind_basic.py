@@ -1460,6 +1460,19 @@ def test_positional_only_list_interleaved_with_keywords_error(app):
         app.parse_args("a b c --bar 8 --baz 10 d", print_error=False, exit_on_error=False)
 
 
+@pytest.mark.parametrize("prefix", ["batch", "batch --verbose"])
+def test_positional_only_list_after_scalar(app, prefix):
+    @app.default
+    def main(batch: str, files: list[str], /, *, verbose: bool = False, output: str):
+        pass
+
+    _, bound, _ = app.parse_args(f"{prefix} a b --output out", print_error=False, exit_on_error=False)
+    assert bound.args == ("batch", ["a", "b"])
+
+    with pytest.raises(UnusedCliTokensError):
+        app.parse_args(f"{prefix} a --output out b", print_error=False, exit_on_error=False)
+
+
 def test_positional_only_list_then_keywords(app):
     """Positional tokens before keywords should work fine.
 

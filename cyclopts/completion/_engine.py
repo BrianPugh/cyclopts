@@ -267,14 +267,14 @@ def _resolve_active_argument(
     """
     active: Argument | None = None
     try:
-        unused, _, contiguous, _ = _parse_kw_and_flags(
+        unused, _, positional_gaps, _ = _parse_kw_and_flags(
             arguments, tokens, end_of_options_delimiter=end_of_options_delimiter
         )
         _parse_pos(
             arguments,
             unused,
             end_of_options_delimiter=end_of_options_delimiter,
-            contiguous_positional_count=contiguous,
+            positional_gaps=positional_gaps,
         )
     except MissingArgumentError as e:
         # A multi-token argument (e.g. ``tuple[int, int]``) raised before the
