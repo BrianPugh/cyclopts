@@ -237,7 +237,7 @@ def _merged_combined_short_scan(
     child's stream). The meta outranks intermediates, as it does for
     standalone options. Standard rules apply to the merged table:
 
-    - a flag/count match consumes its character;
+    - a flag/count match consumes its character, plus any ``=value`` after it;
     - the first value-taking match absorbs the rest of the token as an attached
       value and ends the scan (any further values come from the following
       stream tokens, claimed by the caller);
@@ -279,7 +279,10 @@ def _merged_combined_short_scan(
         owner_chars.append(char)
         if implicit is not UNSET or argument.parameter.count:
             position += 1
-            continue
+            if not chars.startswith("=", position):
+                continue
+            owner_chars.extend(chars[position:])
+            break
         # Value-taking option: the rest of the token is its attached value.
         remainder = chars[position + 1 :]
         owner_chars.extend(remainder)
