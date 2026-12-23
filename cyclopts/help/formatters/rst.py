@@ -174,9 +174,11 @@ class RstFormatter:
 
                     if metadata:
                         self._output.write(f" [{', '.join(metadata)}]")
-                    self._output.write("\n\n")
+                    self._output.write("\n")
                 elif metadata:
-                    self._output.write(f"    {', '.join(metadata)}\n\n")
+                    self._output.write(f"    {', '.join(metadata)}\n")
+                # Without a blank line, the next entry's name would continue this one's paragraph.
+                self._output.write("\n")
 
     def render_usage(
         self,
