@@ -882,6 +882,18 @@ def is_negative(implicit_value: Any) -> bool:
     return implicit_value is not UNSET and implicit_value is not True
 
 
+def _restore_dotted_keys(
+    argument: Argument, subkeys: tuple[str, ...], remaining_keys: tuple[str, ...]
+) -> tuple[str, ...]:
+    """Rejoin the ``subkeys`` containing a "." that matching split into ``remaining_keys``."""
+    n_segments = 0
+    for start in range(len(subkeys) - 1, -1, -1):
+        n_segments += subkeys[start].count(".") + 1
+        if n_segments == len(remaining_keys):
+            return argument._normalize_trailing_keys(subkeys[start:])
+    return remaining_keys
+
+
 def update_argument_collection(
     config: dict,
     source: str,
@@ -960,6 +972,8 @@ def update_argument_collection(
                 argument, remaining_keys, implicit_value = arguments.match(cli_option_name)
             except ValueError:
                 pass
+            else:
+                remaining_keys = _restore_dotted_keys(argument, subkeys, remaining_keys)
 
             is_catch_all = argument is not None and argument.field_info.kind is argument.field_info.VAR_KEYWORD
             if argument is None or is_catch_all:

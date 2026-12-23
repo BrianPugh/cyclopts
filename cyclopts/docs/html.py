@@ -513,7 +513,7 @@ def _generate_html_docs(
 
     # Render panels
     formatter = HtmlFormatter(
-        heading_level=heading_level + 1,
+        heading_level=min(heading_level + 1, max_heading_level),
         include_hidden=include_hidden,
         app_name=app_name,
         command_chain=command_chain,

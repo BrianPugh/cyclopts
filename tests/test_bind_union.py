@@ -219,6 +219,28 @@ def test_union_scalar_and_consume_all_member_multiple_tokens(app, assert_parse_a
     assert_parse_args(default, "--a 1 --a 2", a=[1, 2])
 
 
+@pytest.mark.parametrize(
+    "hint, cmd_str, expected",
+    [
+        (tuple[str, str] | str, "--x a", "a"),
+        (tuple[str, str] | str, "--x=a", "a"),
+        (tuple[str, str] | str, "--x a b", ("a", "b")),
+        (tuple[str, str] | None, "--x none", None),
+        (Annotated[list[int] | str, Parameter(consume_multiple=True)], "--x 1 2", [1, 2]),
+        (Annotated[tuple[str, str] | str, Parameter(allow_leading_hyphen=True)], "--x a -b", ("a", "-b")),
+    ],
+)
+def test_union_followed_by_option(app, assert_parse_args, hint, cmd_str, expected):
+    """The option after the values doesn't influence which member of the union is used."""
+
+    @app.default
+    def default(*, x: hint, y: int = 0):  # pyright: ignore[reportInvalidTypeForm]
+        pass
+
+    assert_parse_args(default, f"{cmd_str} --y 3", x=expected, y=3)
+    assert_parse_args(default, f"--y 3 {cmd_str}", x=expected, y=3)
+
+
 def test_union_member_order_is_per_parameter(app, assert_parse_args):
     """``int | str`` and ``str | int`` compare equal but convert differently; each
     parameter must get its own order-respecting conversion for the same token.

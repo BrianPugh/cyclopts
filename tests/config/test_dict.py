@@ -1136,6 +1136,19 @@ def test_config_dict_with_tuple_type():
     assert result == "Coordinates: (1, 2, 3)"
 
 
+@pytest.mark.parametrize("points", [[[1, 2], [3]], [[1, 2], [3, 4, 5]], [[1]]])
+def test_config_dict_with_list_of_tuple_incomplete_element(points):
+    """An element of the wrong length is reported, not silently dropped or truncated."""
+    app = App(config=Dict({"points": points}), result_action="return_value")
+
+    @app.default
+    def main(points: list[tuple[int, int]]):
+        return points
+
+    with pytest.raises(CoercionError, match="expected multiple of 2"):
+        app([], exit_on_error=False, print_error=False)
+
+
 def test_config_dict_with_set_type():
     """Test Dict config with set parameters."""
     config_data = {"tags": ["python", "cli", "config"]}
@@ -2183,3 +2196,39 @@ def test_config_dict_negative_name_invalid_value():
     with pytest.raises(CoercionError) as e:
         app([], exit_on_error=False, print_error=False)
     assert str(e.value) == 'Invalid value for [no-flag] from dict: unable to convert "maybe" into bool.'
+
+
+@dataclass
+class _Versions:
+    versions: dict[str, str]
+
+
+@pytest.mark.parametrize(
+    "hint, value, expected",
+    [
+        (dict[str, str], {"3.11": "a"}, {"3.11": "a"}),
+        (dict[str, dict[str, int]], {"3.11": {"k": 1}}, {"3.11": {"k": 1}}),
+        (dict[str, list[int]], {"3.11": [1, 2]}, {"3.11": [1, 2]}),
+        (_Versions, {"versions": {"3.11": "a"}}, _Versions({"3.11": "a"})),
+    ],
+)
+def test_config_dict_key_with_dot(hint, value, expected):
+    """A "." inside a dictionary key of a config is part of the key."""
+    app = App(config=Dict({"v": value}), result_action="return_value")
+
+    @app.default
+    def main(v: hint):  # pyright: ignore[reportInvalidTypeForm]
+        return v
+
+    assert app([], exit_on_error=False) == expected
+
+
+def test_json_dataclass_dict_key_with_dot():
+    """A "." inside a dictionary key of a CLI JSON object is part of the key."""
+    app = App(result_action="return_value")
+
+    @app.default
+    def main(v: _Versions):
+        return v
+
+    assert app(["--v", '{"versions": {"3.11": "a"}}'], exit_on_error=False) == _Versions({"3.11": "a"})
