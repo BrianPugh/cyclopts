@@ -261,3 +261,24 @@ def test_pydantic_alias_preferred_over_kwargs():
         return model, kwargs
 
     assert run(app) == (AliasModel(tagAlias="config"), {})
+
+
+def main_allowed_first(*, a: AliasModel | None = None, b: CliOnlyAliasModel | None = None, **kwargs: str):
+    return a, b, kwargs
+
+
+def main_cli_only_first(*, b: CliOnlyAliasModel | None = None, a: AliasModel | None = None, **kwargs: str):
+    return a, b, kwargs
+
+
+@pytest.mark.parametrize("main", [main_allowed_first, main_cli_only_first])
+def test_allow_config_false_alias_key_scoped_to_its_parameter(main):
+    """An aliased key under one parameter never sets a same-named aliased field of another."""
+    app = App(config=Dict({"a": {"tagAlias": "config"}}))
+    app.default(main)
+    assert run(app) == (AliasModel(tagAlias="config"), None, {})
+
+    app = App(config=Dict({"b": {"tagAlias": "config"}}))
+    app.default(main)
+    with pytest.raises(CycloptsError, match=r"cannot be set from a config; got key \[b\]\[tagAlias\]"):
+        run(app)
