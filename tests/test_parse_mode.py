@@ -1707,3 +1707,34 @@ class TestMergedShortNamespace:
 
         app.meta(["cmd", flags], exit_on_error=False)
         assert captured == expected
+
+    @pytest.mark.parametrize(
+        "flags, expected",
+        [
+            ("-xv=false", {"verbose": False, "user": "nobody", "quiet": 0, "extract": True}),
+            ("-xv=true", {"verbose": True, "user": "nobody", "quiet": 0, "extract": True}),
+            ("-vx=false", {"verbose": True, "user": "nobody", "quiet": 0, "extract": False}),
+            ("-xq=3", {"verbose": False, "user": "nobody", "quiet": 3, "extract": True}),
+        ],
+    )
+    def test_combined_flag_with_equals_value(self, flags, expected):
+        """A ``=value`` after a flag in a combined token belongs to that flag."""
+        app = App(name="demo", result_action="return_value")
+        captured: dict[str, object] = {}
+
+        @app.meta.default
+        def main(
+            *tokens: Annotated[str, Parameter(show=False, allow_leading_hyphen=True)],
+            verbose: Annotated[bool, Parameter(name=["--verbose", "-v"])] = False,
+            user: Annotated[str, Parameter(name=["--user", "-u"])] = "nobody",
+            quiet: Annotated[int, Parameter(name=["--quiet", "-q"], count=True)] = 0,
+        ):
+            captured.update(verbose=verbose, user=user, quiet=quiet)
+            return app(tokens)
+
+        @app.command
+        def cmd(*, extract: Annotated[bool, Parameter(name=["--extract", "-x"])] = False):
+            captured["extract"] = extract
+
+        app.meta(["cmd", flags], exit_on_error=False)
+        assert captured == expected
