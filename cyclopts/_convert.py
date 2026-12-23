@@ -933,7 +933,11 @@ def _convert(
                 # Each token is a complete JSON representation of the element type
                 gen = token
             elif count > 1:
-                gen = zip(*[iter(token)] * count, strict=False)
+                if len(token) % count:
+                    raise CoercionError(
+                        msg=f"Incorrect number of arguments: expected multiple of {count} but got {len(token)}."
+                    )
+                gen = grouper(token, count)
             else:
                 gen = token
             try:

@@ -237,7 +237,7 @@ def _merged_combined_short_scan(
     child's stream). The meta outranks intermediates, as it does for
     standalone options. Standard rules apply to the merged table:
 
-    - a flag/count match consumes its character;
+    - a flag/count match consumes its character, plus any ``=value`` after it;
     - the first value-taking match absorbs the rest of the token as an attached
       value and ends the scan (any further values come from the following
       stream tokens, claimed by the caller);
@@ -279,7 +279,10 @@ def _merged_combined_short_scan(
         owner_chars.append(char)
         if implicit is not UNSET or argument.parameter.count:
             position += 1
-            continue
+            if not chars.startswith("=", position):
+                continue
+            owner_chars.extend(chars[position:])
+            break
         # Value-taking option: the rest of the token is its attached value.
         remainder = chars[position + 1 :]
         owner_chars.extend(remainder)
@@ -956,8 +959,17 @@ def _parse_kw_and_flags(
                     CliToken(keyword=match.matched_token, value=v, index=j, keys=match.keys)
                     for j, v in enumerate(all_upcoming_values)
                 ]
+                # A union picks the first member which can convert the upcoming tokens, so leave out the next option.
+                next_option = next(
+                    (
+                        j
+                        for j, token in enumerate(upcoming_tokens)
+                        if j >= len(pre_extracted_values) and match.argument._is_option_like(token.value)
+                    ),
+                    None,
+                )
                 tokens_per_element, consume_all = match.argument.token_count(
-                    match.keys, upcoming_tokens=upcoming_tokens
+                    match.keys, upcoming_tokens=upcoming_tokens[:next_option]
                 )
 
                 if match.argument.parameter.requires_equals and match.matched_token.startswith("--") and not cli_values:
