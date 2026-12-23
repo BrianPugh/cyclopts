@@ -36,6 +36,7 @@ from cyclopts.annotations import (
     is_bool_flag,
     is_dataclass,
     is_enum_flag,
+    is_generic_class_alias,
     is_namedtuple,
     is_nonetype,
     is_pydantic,
@@ -292,6 +293,10 @@ class Argument:
                 if key_type is not str:
                     raise TypeError('Dictionary type annotations must have "str" keys.')
                 self._default = val_type
+            elif is_generic_class_alias(hint) and field_infos:
+                self._missing_keys_checker = missing_keys_factory(get_field_infos)
+                self._accepts_keywords = True
+                self._update_lookup(field_infos)
             elif is_typeddict(hint):
                 self._missing_keys_checker = missing_keys_factory(_typed_dict_field_infos)
                 self._accepts_keywords = True
@@ -332,7 +337,8 @@ class Argument:
 
             self._accepts_keywords = True
             self._missing_keys_checker = missing_keys_factory(_generic_class_field_infos)
-            for i, field_info in enumerate(signature_parameters(hint.__init__).values()):
+            cls = origin if is_generic_class_alias(hint) else hint
+            for i, field_info in enumerate(signature_parameters(cls.__init__).values()):
                 if i == 0 and field_info.name == "self":
                     continue
                 if field_info.kind is field_info.VAR_KEYWORD:
