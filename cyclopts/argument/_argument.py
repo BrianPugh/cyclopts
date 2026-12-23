@@ -15,6 +15,7 @@ from attrs import define, evolve, field
 
 from cyclopts._convert import (
     _UTC_OFFSET_RE,
+    _abstract_to_concrete_type_mapping,
     _convert_entry,
     _timedelta,
     _validate_json_extra_keys,
@@ -1286,6 +1287,9 @@ class Argument:
         if self.parameter.count:
             return 0, False
 
+        # E.g. the type of the field ``size`` for ``("a", "size")`` into a ``dict[str, Model]``.
+        hint = _hint_at_keys(self._type_hint_for_key(keys[0]), keys[1:]) if keys else self.hint
+
         # Check for explicit n_tokens override
         # This applies to values at any level: root values (keys=()) or nested values (keys=(...))
         # For example, **kwargs: Annotated[str, Parameter(n_tokens=2)] means each kwarg value needs 2 tokens
@@ -1294,28 +1298,17 @@ class Argument:
                 return 1, True
             else:
                 # Determine consume_all based on the hint at the requested level
-                # by recursively calling token_count on the hint
-                if len(keys) > 1:
-                    hint = self._default
-                elif len(keys) == 1:
-                    hint = self._type_hint_for_key(keys[0])
-                else:
-                    hint = self.hint
-
-                # Recursively call token_count to get the consume_all behavior
+                # by recursively calling token_count on the hint.
                 # We ignore the token count from the recursive call and use our explicit n_tokens
                 _, consume_all_from_type = token_count(hint)
                 return self.parameter.n_tokens, consume_all_from_type
 
-        if len(keys) > 1:
-            hint = self._default
-        elif len(keys) == 1:
-            hint = self._type_hint_for_key(keys[0])
-        else:
-            hint = self.hint
-            if self._enum_flag_type and not keys:
-                return 1, True
+        if self._enum_flag_type and not keys:
+            return 1, True
         tokens_per_element, consume_all = token_count(hint, upcoming_tokens=upcoming_tokens)
+        if len(keys) > 1:
+            # Only a first-level key is a flag for a bool; a deeper one takes a value (``--x.a.b true``).
+            tokens_per_element = max(tokens_per_element, 1)
         return tokens_per_element, consume_all
 
     def _scalar_hint(self, keys: tuple[str, ...] = ()) -> Any:
@@ -1645,16 +1638,19 @@ class Argument:
         """
         out = {}
         if self._accepts_keywords:
+            keyed_tokens: dict[tuple[str, ...], list[Token]] = {}
             for token in self.tokens:
                 if not token.keys:
                     # A whole-value mapping: an explicit ``{}`` from a config file, or a JSON object
                     # given to a nested field (the top-level argument decodes its own before this).
                     out.update(self._decode_json_object(token))
                     continue
+                keyed_tokens.setdefault(token.keys, []).append(token)
+            for keys, tokens in keyed_tokens.items():
                 node = out
-                for key in token.keys[:-1]:
+                for key in keys[:-1]:
                     node = node.setdefault(key, {})
-                node[token.keys[-1]] = token.value if token.implicit_value is UNSET else token.implicit_value
+                node[keys[-1]] = self._json_value_at_keys(keys, tokens)
         for child in self.children:
             child._marked = True
             if not child.has_tokens:
@@ -1691,6 +1687,28 @@ class Argument:
                 token = child.tokens[0]
                 out[keys[0]] = token.value if token.implicit_value is UNSET else token.implicit_value
         return out
+
+    def _json_value_at_keys(self, keys: tuple[str, ...], tokens: list[Token]) -> Any:
+        """The json-like value under ``keys`` (e.g. for ``dict[str, list[int]]``), given by all of ``tokens``."""
+        values = [token.value if token.implicit_value is UNSET else token.implicit_value for token in tokens]
+        hint = _hint_at_keys(self.hint, keys)
+        resolved_hint = resolve(hint)
+        origin = get_origin(resolved_hint) or resolved_hint
+        if len(values) == 1 and (
+            _abstract_to_concrete_type_mapping.get(origin, origin) not in ITERABLE_TYPES
+            or isinstance(values[0], list | dict)  # An empty container from a config.
+            or (values[0] is None and _admits_none(hint))
+        ):
+            return values[0]
+        if not any(contains_hint(arg, _TEXT_TYPES) for arg in get_args(resolved_hint)):
+            import json
+
+            # Arrays and tables inside a config's array arrive as JSON; see ``update_argument_collection``.
+            for i, value in enumerate(values):
+                if isinstance(value, str) and value.startswith(("[", "{")):
+                    with suppress(json.JSONDecodeError):
+                        values[i] = json.loads(value)
+        return values
 
     def _decode_json_object(self, token: Token) -> dict:
         if isinstance(token.implicit_value, dict):
