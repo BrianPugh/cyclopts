@@ -4,6 +4,7 @@ import functools
 import importlib
 import inspect
 import re
+import sys
 from collections.abc import Callable, Iterable, Iterator, Sequence
 from contextlib import suppress
 from operator import itemgetter
@@ -246,6 +247,18 @@ def grouper(iterable: Sequence[Any], n: int) -> Iterator[tuple[Any, ...]]:
         raise ValueError(f"{iterable!r} is not divisible by {n}.")
     iterators = [iter(iterable)] * n
     return zip(*iterators, strict=False)
+
+
+def caller_module_name(depth: int) -> str | None:
+    """Get the ``__name__`` of the module executing ``depth`` frames above the calling function.
+
+    Returns ``None`` if there is no such python frame (e.g. when called directly from C code).
+    """
+    try:
+        frame = sys._getframe(depth + 1)
+    except ValueError:
+        return None
+    return frame.f_globals.get("__name__")
 
 
 def is_option_like(token: str, *, allow_numbers=False) -> bool:

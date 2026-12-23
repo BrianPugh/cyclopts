@@ -5,6 +5,7 @@ import pytest
 from cyclopts.utils import (
     Sentinel,
     _pascal_to_snake,
+    caller_module_name,
     grouper,
     is_option_like,
     json_decode_error_verbosifier,
@@ -165,3 +166,11 @@ def test_json_decode_error_verbosifier_line_separator_in_string():
         "      bad}",
         "      ^",
     ]
+
+
+def test_caller_module_name():
+    assert caller_module_name(0) == __name__
+
+
+def test_caller_module_name_no_such_frame():
+    assert caller_module_name(1_000_000) is None

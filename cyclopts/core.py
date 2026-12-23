@@ -55,6 +55,7 @@ from cyclopts.protocols import Dispatcher
 from cyclopts.token import Token
 from cyclopts.utils import (
     UNSET,
+    caller_module_name,
     create_error_console_from_console,
     default_name_transform,
     help_formatter_converter,
@@ -601,6 +602,7 @@ class App:
 
     Captured from the calling frame's __name__ for lazy module resolution and automatic
     version detection. Populated in __attrs_post_init__ via frame introspection.
+    An App that Cyclopts itself creates (e.g. to wrap a command function) copies its parent's value.
     Used by the _instantiating_module property to lazily resolve the actual module object.
 
     This optimization avoids the expensive inspect.getmodule() call at init time,
@@ -630,15 +632,11 @@ class App:
 
         # Capture the module name from the instantiating frame.
         # This is cheap (just dict lookup) compared to inspect.getmodule().
-        # inspect.stack()[2] is needed in attrs class because the call stack is deeper:
+        # A depth of 2 is needed in attrs class because the call stack is deeper:
         # [0]: __attrs_post_init__
         # [1]: the attrs-generated __init__
         # [2]: the caller who created the instance
-        try:
-            frame = sys._getframe(2)
-            self._instantiating_module_name = frame.f_globals.get("__name__")
-        except (IndexError, AttributeError):
-            self._instantiating_module_name = None
+        self._instantiating_module_name = caller_module_name(2)
 
     ###########
     # Methods #
@@ -1159,6 +1157,7 @@ class App:
                 result_action=self.result_action,
             )
             self._meta._meta_parent = self
+            self._meta._instantiating_module_name = self._instantiating_module_name
         return self._meta
 
     def _parse_commands(
@@ -1589,6 +1588,7 @@ class App:
 
             _apply_parent_groups_to_kwargs(kwargs, self)
             app = type(self)(**kwargs)  # pyright: ignore
+            app._instantiating_module_name = self._instantiating_module_name
             # directly call the default decorator, in case we do additional processing there.
             app.default(obj)
 
