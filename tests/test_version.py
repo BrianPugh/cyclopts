@@ -1,5 +1,4 @@
 import asyncio
-import sys
 from pathlib import Path
 
 import pytest
@@ -325,7 +324,7 @@ def lazy_command():
 @pytest.mark.parametrize("tokens", ["--version", "func --version", "lazy --version", "sub leaf --version"])
 def test_command_version_derived_from_instantiating_module(monkeypatch, console, tokens):
     """Commands without an explicit version report the version of the package that defined the app."""
-    monkeypatch.setattr(sys.modules[__name__], "__version__", "1.2.3", raising=False)
+    monkeypatch.setitem(globals(), "__version__", "1.2.3")
 
     app = App(result_action="return_value")
     sub = App(name="sub")
@@ -347,7 +346,7 @@ def test_command_version_derived_from_instantiating_module(monkeypatch, console,
 
 
 def test_meta_version_print_derived_from_instantiating_module(monkeypatch, console):
-    monkeypatch.setattr(sys.modules[__name__], "__version__", "1.2.3", raising=False)
+    monkeypatch.setitem(globals(), "__version__", "1.2.3")
 
     with console.capture() as capture:
         App().meta.version_print(console)
