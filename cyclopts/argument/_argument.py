@@ -963,19 +963,15 @@ class Argument:
 
         if not self.parse:
             out = UNSET
-        elif self.parameter.count:
-            if not self.tokens:
-                return UNSET  # Absent flag: leave the function's default alone.
-            # Config and env tokens carry only a string ``value``; parse it like ``--verbose=3``.
-            out = sum(
-                self._parse_count(token) if token.implicit_value is UNSET else token.implicit_value
-                for token in self.tokens
-            )
         elif self._explicit_none:
             # The whole value is ``None``, so no child (e.g. a required field of ``Foo | None``) converts alone.
             for child in self.children_recursive:
                 child._marked = True
             return None
+        elif self.parameter.count:
+            if not self.tokens:
+                return UNSET  # Absent flag: leave the function's default alone.
+            out = self._count_value()
         elif self._lone_null and self.children:
             # A ``null`` for a non-nullable class; its fields would otherwise each report missing.
             raise CoercionError(token=self.tokens[0].evolve(value="null"), argument=self, target_type=self.hint)
@@ -1626,6 +1622,20 @@ class Argument:
         values = [token.value if token.implicit_value is UNSET else token.implicit_value for token in keyless]
         return values[0] if len(values) == 1 else values
 
+    def _count_value(self) -> int:
+        # Config and env tokens carry only a string ``value``; parse it like ``--verbose=3``.
+        total = 0
+        for token in self.tokens:
+            if token.implicit_value is UNSET:
+                total += self._parse_count(token)
+            elif isinstance(token.implicit_value, int):
+                total += token.implicit_value
+            else:
+                # ``null`` or an empty list/dict from a config; neither is a count.
+                value = "null" if token.implicit_value is None else str(token.implicit_value)
+                raise CoercionError(token=token.evolve(value=value), argument=self, target_type=self.hint)
+        return total
+
     def _json(self) -> dict:
         """Convert argument to be json-like for pydantic.
 
@@ -1652,6 +1662,8 @@ class Argument:
             keys = child.keys[len(self.keys) :]
             if child._explicit_none:
                 out[keys[0]] = None
+            elif child.parameter.count:
+                out[keys[0]] = child._count_value()
             elif child._accepts_keywords:
                 if (value := child._keyless_json_value()) is not UNSET:
                     out[keys[0]] = value
