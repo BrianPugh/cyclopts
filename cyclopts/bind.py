@@ -956,8 +956,17 @@ def _parse_kw_and_flags(
                     CliToken(keyword=match.matched_token, value=v, index=j, keys=match.keys)
                     for j, v in enumerate(all_upcoming_values)
                 ]
+                # A union picks the first member which can convert the upcoming tokens, so leave out the next option.
+                next_option = next(
+                    (
+                        j
+                        for j, token in enumerate(upcoming_tokens)
+                        if j >= len(pre_extracted_values) and match.argument._is_option_like(token.value)
+                    ),
+                    None,
+                )
                 tokens_per_element, consume_all = match.argument.token_count(
-                    match.keys, upcoming_tokens=upcoming_tokens
+                    match.keys, upcoming_tokens=upcoming_tokens[:next_option]
                 )
 
                 if match.argument.parameter.requires_equals and match.matched_token.startswith("--") and not cli_values:
