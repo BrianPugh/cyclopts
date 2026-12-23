@@ -649,6 +649,27 @@ def _is_optional_bool_none_assignment(match: _KeywordMatch, value: str) -> bool:
     return True
 
 
+def _is_short_option_group(argument_collection: ArgumentCollection, token: str) -> bool:
+    """Whether ``token`` combines declared short options, e.g. ``-la`` or ``-vofile``.
+
+    Every character up to the end of the token, or up to an option that takes the rest as its value,
+    must be a declared option; ``**kwargs`` doesn't count.
+    """
+    if token.startswith("--") or len(token) <= 2 or not is_option_like(token, allow_numbers=False):
+        return False
+    if argument_collection._match_explicit(token.split("=", 1)[0]) is not None:
+        return False
+    for char in token[1:]:
+        option = f"-{char}"
+        argument = argument_collection._match_explicit(option)
+        if argument is None:
+            return False
+        _, implicit_value = argument.match(option)
+        if implicit_value is UNSET and not argument.parameter.count:
+            return True
+    return True
+
+
 def _match_option(argument_collection: ArgumentCollection, cli_option: str, token: str) -> _KeywordMatch:
     """Match ``cli_option`` (the option part of ``token``) to its argument.
 
@@ -659,11 +680,13 @@ def _match_option(argument_collection: ArgumentCollection, cli_option: str, toke
         a negative duration or UTC offset that a positional parameter accepts.
         ``**kwargs`` matches any hyphenated token, but such a token is a value, so
         only an explicitly named option (e.g. ``-1``) claims it.
+        Nor does ``**kwargs`` claim a group of declared short options (e.g. ``-la``).
     """
     match = _KeywordMatch(cli_option, *argument_collection.match(cli_option))
     is_var_keyword = match.argument.field_info.kind is match.argument.field_info.VAR_KEYWORD
     if is_var_keyword and (
         not is_option_like(token)
+        or _is_short_option_group(argument_collection, token)
         or (
             not token.startswith("--")
             and any(
@@ -770,7 +793,7 @@ def _parse_kw_and_flags(
         allow_combined_flags = token.startswith("-") and not token.startswith("--")
 
         # Try splitting on "=" for long options or short options that match exactly
-        if "=" in token:
+        if "=" in token and not _is_short_option_group(argument_collection, token):
             cli_option, cli_value = token.split("=", 1)
             # Try to match the part before "="
             try:
