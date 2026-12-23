@@ -1,9 +1,10 @@
 import json
 import sys
+from collections.abc import MutableSequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from textwrap import dedent
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 import pydantic
 import pytest
@@ -1838,6 +1839,67 @@ def test_pydantic_dict_value_from_array():
     assert app([], exit_on_error=False) == {"k": _FlagModel(a=1)}
     app.config = ()
     assert app(["--x", '{"k": [1]}'], exit_on_error=False) == {"k": _FlagModel(a=1)}
+
+
+@pytest.mark.parametrize(
+    "hint, value, expected",
+    [
+        (dict[str, list[str]], {"k": ["a", "b"], "j": ["[1]"]}, {"k": ["a", "b"], "j": ["[1]"]}),
+        (dict[str, list[int] | None], {"k": [1, 2], "j": [], "i": None}, {"k": [1, 2], "j": [], "i": None}),
+        (dict[str, list[int | None]], {"k": [1, None], "j": [None]}, {"k": [1, None], "j": [None]}),
+        (dict[str, tuple[int, int]], {"k": [1, 2]}, {"k": (1, 2)}),
+        (dict[str, MutableSequence[int]], {"k": [1]}, {"k": [1]}),
+        (dict[str, list[tuple[int, int]]], {"k": [[1, 2], [3, 4]]}, {"k": [(1, 2), (3, 4)]}),
+        (dict[str, list[_FlagModel]], {"k": [{"a": 1}, {"a": 2}]}, {"k": [_FlagModel(a=1), _FlagModel(a=2)]}),
+        (dict[str, dict[str, list[int]]], {"k": {"j": [1, 2]}}, {"k": {"j": [1, 2]}}),
+        (dict[str, _ListFieldModel], {"k": {"vals": [1, 2]}}, {"k": _ListFieldModel(vals=[1, 2])}),
+        (dict[str, int | list[int]], {"k": [1, 2], "j": 3}, {"k": [1, 2], "j": 3}),
+        (dict[str, Any], {"k": ["a", "b"], "j": "c"}, {"k": ["a", "b"], "j": "c"}),
+    ],
+)
+def test_pydantic_config_array_in_dict_field(hint, value, expected):
+    """An array below a key of a ``dict`` field keeps all of its elements."""
+    from cyclopts import App
+    from cyclopts.config import Dict
+
+    Config = pydantic.create_model("Config", d=(hint, ...))
+    app = App(config=Dict({"config": {"d": value}}), result_action="return_value")
+
+    @app.default
+    def main(*, config: Config):  # pyright: ignore[reportInvalidTypeForm]
+        return config
+
+    assert app([], exit_on_error=False).d == expected
+
+
+@pytest.mark.parametrize(
+    "hint, tokens, expected",
+    [
+        (dict[str, list[str]], "--config.d.k a --config.d.j b --config.d.k c", {"k": ["a", "c"], "j": ["b"]}),
+        (dict[str, tuple[int, int]], "--config.d.k 1 2", {"k": (1, 2)}),
+        (dict[str, list[bool]], "--config.d.k --config.d.no-k", {"k": [True, False]}),
+    ],
+)
+def test_pydantic_cli_multiple_values_in_dict_field(app, hint, tokens, expected):
+    Config = pydantic.create_model("Config", d=(hint, ...))
+
+    @app.default
+    def main(*, config: Config):  # pyright: ignore[reportInvalidTypeForm]
+        return config
+
+    assert app(tokens, exit_on_error=False).d == expected
+
+
+def test_pydantic_cli_invalid_json_element_in_dict_field(app):
+    """Text which only looks like JSON reaches pydantic as it is."""
+    Config = pydantic.create_model("Config", d=(dict[str, list[int]], ...))
+
+    @app.default
+    def main(*, config: Config):  # pyright: ignore[reportInvalidTypeForm]
+        return config
+
+    with pytest.raises(ValidationError, match=r"input_value='\[1'"):
+        app(["--config.d.k", "[1"], exit_on_error=False)
 
 
 class _ListRoot(pydantic.RootModel[list[int]]):
