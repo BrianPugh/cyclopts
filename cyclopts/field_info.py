@@ -6,6 +6,7 @@ from typing import (  # noqa: F401
     ClassVar,
     Optional,
     Self,
+    TypeVar,
     get_args,
     get_origin,
     get_type_hints,
@@ -17,11 +18,13 @@ from attrs import field
 from cyclopts.annotations import (
     NotRequired,
     Required,
+    get_type_vars,
     is_annotated,
     is_attrs,
     is_dataclass,
     is_enum,
     is_enum_flag,
+    is_generic_class_alias,
     is_namedtuple,
     is_pydantic,
     is_pydantic_leaf,
@@ -31,6 +34,7 @@ from cyclopts.annotations import (
     is_union,
     resolve,
     resolve_annotated,
+    substitute_type_vars,
 )
 from cyclopts.utils import UNSET, is_builtin
 
@@ -172,6 +176,8 @@ def _generic_class_field_infos(
     include_var_positional=False,
     include_var_keyword=False,
 ) -> dict[str, FieldInfo]:
+    if is_generic_class_alias(f):
+        f = get_origin(f)
     out = {}
     for name, field_info in signature_parameters(f.__init__).items():
         if field_info.name == "self":
@@ -371,7 +377,49 @@ def _enum_flag_field_infos(enum_flag) -> dict[str, FieldInfo]:
     return out
 
 
+def _bind_type_arguments(hint, field_infos: dict[str, FieldInfo]) -> dict[str, FieldInfo]:
+    """Replace type variables in the annotations of ``field_infos`` with the type arguments of ``hint`` and its bases.
+
+    ``field_infos`` are those of the unsubscripted class.
+    """
+    if not any(get_type_vars(field_info.annotation) for field_info in field_infos.values()):
+        return field_infos
+
+    cls = get_origin(hint) or hint
+    annotations = {name: field_info.annotation for name, field_info in field_infos.items()}
+
+    # An inherited field uses the type variables of the base that declares it, which are
+    # unrelated to those of ``cls``; e.g. ``class Boxes(Box[list[T]], Generic[T])``.
+    for base in reversed(cls.__dict__.get("__orig_bases__", cls.__bases__)):
+        base_cls = get_origin(base) or base
+        if not getattr(base_cls, "__orig_bases__", None):
+            continue
+        base_field_infos = _get_unbound_field_infos(base_cls)
+        for name, bound in _bind_type_arguments(base, base_field_infos).items():
+            if name in field_infos and field_infos[name].annotation == base_field_infos[name].annotation:
+                annotations[name] = bound.annotation
+
+    parameters = getattr(cls, "__parameters__", ())
+    if all(isinstance(p, TypeVar) for p in parameters):
+        substitutions = dict(zip(parameters, get_args(hint), strict=False))
+    else:  # Type arguments don't map one-to-one to e.g. a ``TypeVarTuple``.
+        substitutions = {}
+    return {
+        name: field_info.evolve(annotation=substitute_type_vars(annotations[name], substitutions))
+        for name, field_info in field_infos.items()
+    }
+
+
 def get_field_infos(hint) -> dict[str, FieldInfo]:
+    cls = get_origin(hint) if is_generic_class_alias(hint) else hint
+    field_infos = _get_unbound_field_infos(cls)
+    # Pydantic binds the type arguments of its models itself.
+    if getattr(cls, "__orig_bases__", None) and not is_pydantic(cls):
+        return _bind_type_arguments(hint, field_infos)
+    return field_infos
+
+
+def _get_unbound_field_infos(hint) -> dict[str, FieldInfo]:
     # Early return for builtin types (int, str, etc.) to avoid expensive introspection.
     # Provides ~5-6x speedup for argument parsing by skipping signature_parameters() calls.
     if is_builtin(hint):

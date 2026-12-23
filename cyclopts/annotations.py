@@ -384,14 +384,33 @@ def resolve_type_alias(type_: Any) -> Any:
     origin = get_origin(type_)
     if isinstance(origin, TypeAliasType):
         substitutions = dict(zip(origin.__type_params__, get_args(type_), strict=True))
-        value = origin.__value__
-        if value in substitutions:
-            return substitutions[value]
-        parameters = getattr(value, "__parameters__", ())
-        if not parameters:
-            return value
-        return value[tuple(substitutions[p] for p in parameters)]
+        return substitute_type_vars(origin.__value__, substitutions)
     return type_
+
+
+def substitute_type_vars(type_: Any, substitutions: dict[Any, Any]) -> Any:
+    """Replace the type variables of ``type_``, e.g. ``list[T]`` -> ``list[int]``; others are left as-is."""
+    if isinstance(type_, TypeVar):
+        return substitutions.get(type_, type_)
+    parameters = get_type_vars(type_)
+    if not any(p in substitutions for p in parameters):
+        return type_
+    return type_[tuple(substitutions.get(p, p) for p in parameters)]
+
+
+def get_type_vars(type_: Any) -> tuple[Any, ...]:
+    """Type variables that ``type_`` leaves open, e.g. ``(T,)`` for ``T`` or ``list[T]``."""
+    if isinstance(type_, TypeVar):
+        return (type_,)
+    if inspect.isclass(type_) and get_origin(type_) is None:
+        return ()  # An unsubscripted generic class, e.g. ``Box``, only declares its type variables.
+    return getattr(type_, "__parameters__", ())
+
+
+def is_generic_class_alias(hint: Any) -> bool:
+    """Whether ``hint`` is a subscripted user-defined generic class, e.g. ``Box[int]`` for ``class Box(Generic[T])``."""
+    origin = get_origin(hint)
+    return inspect.isclass(origin) and bool(getattr(origin, "__parameters__", ()))
 
 
 def get_hint_name(hint) -> str:
