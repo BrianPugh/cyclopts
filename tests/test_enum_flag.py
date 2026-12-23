@@ -487,3 +487,27 @@ def test_optional_enum_flag_none_member_wins(app, assert_parse_args):
         pass
 
     assert_parse_args(default, "none", Mode.NONE)
+
+
+def test_optional_enum_flag_none_without_keys(app, assert_parse_args):
+    @app.default
+    def default(perm: Annotated[Permission | None, Parameter(accepts_keys=False)] = Permission.READ):
+        pass
+
+    assert_parse_args(default, "none", None)
+
+
+def test_optional_enum_flag_none_var_positional(app, assert_parse_args):
+    @app.default
+    def default(*perms: Permission | None):
+        pass
+
+    assert_parse_args(default, "none read", None, Permission.READ)
+
+
+def test_optional_enum_flag_none_dict_value(app, assert_parse_args):
+    @app.default
+    def default(perms: dict[str, Permission | None]):
+        pass
+
+    assert_parse_args(default, "--perms.a none --perms.b read", {"a": None, "b": Permission.READ})

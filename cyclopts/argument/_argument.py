@@ -20,6 +20,7 @@ from cyclopts._convert import (
     _validate_json_extra_keys,
     create_empty_instance,
     instantiate_from_dict,
+    is_flag_none_token,
     takes_scalar,
     token_count,
 )
@@ -1145,12 +1146,8 @@ class Argument:
             return False
 
         token = self.tokens[0]
-        if token.keys or token.implicit_value is not UNSET or token.value.lower() not in {"none", "null"}:
-            return False
-
-        # A member of that name wins over ``None``.
-        name_transform = self.parameter.name_transform
-        return name_transform(token.value) not in {name_transform(x) for x in self._enum_flag_type.__members__}
+        # ``--x.<member>`` tokens set a flag member; their value is not the flag itself.
+        return not token.keys and is_flag_none_token(self._enum_flag_type, token, self.parameter.name_transform)
 
     def convert(self, converter: Callable | None = None):
         """Converts :attr:`tokens` into :attr:`value`.

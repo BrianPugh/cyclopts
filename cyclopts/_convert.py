@@ -323,6 +323,14 @@ def get_enum_member(
     )
 
 
+def is_flag_none_token(flag_type: type[Flag], token: "Token", name_transform: Callable[[str], str]) -> bool:
+    """Whether ``token`` selects :obj:`None` for a ``flag_type | None`` hint."""
+    if token.implicit_value is not UNSET or token.value.lower() not in {"none", "null"}:
+        return False
+    # A member of that name wins over ``None``.
+    return name_transform(token.value) not in {name_transform(x) for x in flag_type.__members__}
+
+
 def convert_enum_flag(
     enum_type: type[F],
     tokens: Iterable[str] | Iterable["Token"],
@@ -1333,6 +1341,8 @@ def _convert_entry(
     elif is_enum_flag(dispatch_origin):
         # Unlike other types that can accept multiple tokens, the result is not a sequence, it's a single
         # enum.Flag object.
+        if dispatch_type is not type_ and lone and is_flag_none_token(dispatch_origin, lone, name_transform):
+            return None
         return convert_enum_flag(dispatch_origin, tokens, name_transform)
     else:
         # Structural pre-check (no upcoming_tokens): a union containing a consume_all
