@@ -472,6 +472,35 @@ def test_json_list_nested_array_raises(app):
         app(["--values", '[[{"name": "Alice", "age": 30}]]'], exit_on_error=False, print_error=False)
 
 
+@pytest.mark.parametrize(
+    "annotation, value, expected",
+    [
+        (list[tuple[int, int]], "[[1, 2], [3, 4]]", [(1, 2), (3, 4)]),
+        (tuple[tuple[int, int], ...], "[[1, 2], [3, 4]]", ((1, 2), (3, 4))),
+        (set[tuple[str, int]], '[["[a", 1]]', {("[a", 1)}),
+        (list[tuple[tuple[int, int], bool]], "[[[1, 2], true]]", [((1, 2), True)]),
+    ],
+)
+def test_json_list_of_tuples(app, assert_parse_args, monkeypatch, annotation, value, expected):
+    @app.default
+    def main(*, values: Annotated[annotation, Parameter(env_var="VALUES")]):  # pyright: ignore
+        pass
+
+    assert_parse_args(main, ["--values", value], values=expected)
+    monkeypatch.setenv("VALUES", value)
+    assert_parse_args(main, [], values=expected)
+
+
+@pytest.mark.parametrize("value", ["[[1, 2], [3]]", "[[1, 2], []]", "[[]]"])
+def test_json_list_of_incomplete_tuples_raises(app, value):
+    @app.default
+    def main(*, values: list[tuple[int, int]]):
+        pass
+
+    with pytest.raises(CoercionError, match="expected multiple of 2"):
+        app(["--values", value], exit_on_error=False, print_error=False)
+
+
 # =============================================================================
 # Single Dataclass JSON Error Cases
 # =============================================================================

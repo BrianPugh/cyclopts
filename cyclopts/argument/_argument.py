@@ -109,6 +109,10 @@ def _is_json_list(value: str) -> bool:
         return False
 
 
+def _contains_dict(value: Any) -> bool:
+    return isinstance(value, dict) or (isinstance(value, list) and any(_contains_dict(x) for x in value))
+
+
 @define(kw_only=True)
 class Argument:
     """Encapsulates functionality and additional contextual information for parsing a parameter.
@@ -1512,9 +1516,18 @@ class Argument:
                     out.append(token.evolve(value="", implicit_value=element))
                 elif isinstance(element, dict):
                     out.append(token.evolve(value=json.dumps(element)))
+                elif self._is_json_tuple(element, token.keys):
+                    # e.g. ``[1, 2]`` of ``[[1, 2], [3, 4]]`` for ``list[tuple[int, int]]``.
+                    out.extend(self._expand_json_list_tokens([token.evolve(value=json.dumps(element))]))
                 else:
                     out.append(token.evolve(value=str(element)))
         return out
+
+    def _is_json_tuple(self, element: Any, keys: tuple[str, ...]) -> bool:
+        """Whether an element of a JSON list holds the tokens of a multi-token value (e.g. ``tuple[int, int]``)."""
+        if not isinstance(element, list) or not element or _contains_dict(element):
+            return False
+        return self.token_count(keys)[0] > 1
 
     def _validate_choices(self, tokens: Sequence[Token]) -> list[Token]:
         """Reject tokens outside ``Parameter.choices``; rewrite matches to the listed spelling.
