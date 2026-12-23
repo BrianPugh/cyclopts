@@ -69,7 +69,7 @@ Copy a file.
 
 - `bool` is a flag with an automatic `--no-` form.
 - `Literal[...]` and `Enum` restrict values to choices. An `Enum` matches member *names* (`JSON_LINES` is typed `json-lines`), the reverse of Typer; use `Literal` for plain strings.
-- `int | None = None` is an optional value; `list[Path]` takes several.
+- `int | None = None` is an optional value; `list[Path]` takes several: `a b` as a positional, but `--path a --path b` as an option.
 - Dataclasses, attrs classes, Pydantic models and `TypedDict` expand into groups of options.
 - `cyclopts.types` has validated types such as `PositiveInt`, `ExistingFile` and `UInt16`.
 

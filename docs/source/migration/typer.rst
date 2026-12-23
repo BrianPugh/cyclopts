@@ -80,8 +80,9 @@ The left column is the Typer habit; the right column is the idiomatic Cyclopts r
        Move any transformation the callback did into a converter. See :ref:`Parameter Validators`.
 
    * - ``Option(parser=parse)``
-     - ``Parameter(converter=lambda type_, tokens: parse(tokens[0].value))``.
+     - ``Parameter(converter=lambda type_, tokens: parse(tokens[0].value), n_tokens=1, accepts_keys=False)``.
        A converter receives the type hint and a list of :class:`.Token`, not a single string.
+       ``n_tokens`` and ``accepts_keys`` only matter for classes, which Cyclopts otherwise builds from their ``__init__`` parameters.
 
    * - ``Option(count=True)``
      - ``Parameter(count=True)``
