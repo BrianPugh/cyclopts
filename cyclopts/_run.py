@@ -1,4 +1,5 @@
 import inspect
+import sys
 from collections.abc import Callable, Coroutine
 from functools import partial
 from typing import TYPE_CHECKING, Any, Literal, TypeVar, assert_never, overload
@@ -122,5 +123,7 @@ def run(callable, /, *, result_action: ResultAction | None = None):
         App = _App
 
     app = App(result_action=result_action)
+    # ``App`` recorded this module as its creator; ``--version`` must describe the caller's package instead.
+    app._instantiating_module_name = sys._getframe(1).f_globals.get("__name__")
     app.default(callable)
     return app()
