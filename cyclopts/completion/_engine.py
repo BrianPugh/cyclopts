@@ -267,14 +267,14 @@ def _resolve_active_argument(
     """
     active: Argument | None = None
     try:
-        unused, _, contiguous, _ = _parse_kw_and_flags(
+        unused, _, positional_gaps, _ = _parse_kw_and_flags(
             arguments, tokens, end_of_options_delimiter=end_of_options_delimiter
         )
         _parse_pos(
             arguments,
             unused,
             end_of_options_delimiter=end_of_options_delimiter,
-            contiguous_positional_count=contiguous,
+            positional_gaps=positional_gaps,
         )
     except MissingArgumentError as e:
         # A multi-token argument (e.g. ``tuple[int, int]``) raised before the
@@ -387,7 +387,8 @@ def resolve_slot(app: "App", words: list[str]) -> Slot | None:
     # slot to complete.
     prefix = ""
     parse_token = _ACTIVE_SENTINEL
-    option_name = is_option_like(incomplete)
+    # A lone "-" is a value to the parser, but here it is the start of an option name.
+    option_name = is_option_like(incomplete) or incomplete == "-"
     if option_name and "=" in incomplete:
         option, _, incomplete = incomplete.partition("=")
         prefix, parse_token, option_name = f"{option}=", f"{option}={_ACTIVE_SENTINEL}", False

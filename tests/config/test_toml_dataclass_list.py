@@ -4,6 +4,7 @@ This addresses GitHub issue #507 for TOML config files.
 """
 
 from dataclasses import dataclass
+from datetime import UTC, date, datetime
 from textwrap import dedent
 from typing import Literal, TypedDict
 
@@ -20,6 +21,13 @@ class User:
 class Config(TypedDict):
     name: str
     value: int
+
+
+@dataclass
+class Release:
+    version: str
+    day: date
+    built_at: datetime
 
 
 def test_toml_list_of_dataclasses(app, tmp_path, assert_parse_args):
@@ -306,3 +314,34 @@ def test_toml_inline_table_list(app, tmp_path, assert_parse_args):
         pass
 
     assert_parse_args(main, "", [User("alice", 22, "us"), User("bob", 33, "ca")])
+
+
+def test_toml_list_with_native_dates(app, tmp_path, assert_parse_args):
+    """TOML dates inside of a list's elements are not JSON serializable."""
+    config_fn = tmp_path / "config.toml"
+
+    config_fn.write_text(
+        dedent(
+            """\
+            holidays = [[2024-12-25, "Christmas"]]
+
+            [[releases]]
+            version = "1.0"
+            day = 2024-01-02
+            built_at = 2024-01-02T03:04:05Z
+            """
+        )
+    )
+
+    app.config = Toml(config_fn)
+
+    @app.default
+    def main(releases: list[Release], holidays: list[tuple[date, str]]):
+        pass
+
+    assert_parse_args(
+        main,
+        "",
+        [Release("1.0", date(2024, 1, 2), datetime(2024, 1, 2, 3, 4, 5, tzinfo=UTC))],
+        [(date(2024, 12, 25), "Christmas")],
+    )

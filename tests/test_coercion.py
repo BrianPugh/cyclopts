@@ -637,6 +637,13 @@ def test_coerce_list_of_tuple_str_single_2():
     _assert_tuple(("bar",), res[1])
 
 
+@pytest.mark.parametrize("type_", [list[tuple[int, int]], set[tuple[int, int]], list[tuple[int, int]] | None])
+def test_coerce_list_of_tuple_non_divisible(type_):
+    """Leftover tokens are an error, like they are for ``tuple[tuple[int, int], ...]``."""
+    with pytest.raises(CoercionError, match="expected multiple of 2 but got 3"):
+        convert(type_, ["1", "2", "3"])
+
+
 def test_coerce_bare_list():
     # Implicit element type: str
     assert ["123", "456"] == convert(list, ["123", "456"])
@@ -863,6 +870,11 @@ def test_coerce_date_other_iso_formats():
     assert expected == convert(date, ["2021-W01-1"])
 
 
+@pytest.mark.parametrize("input_string", [" 1956-01-31", "1956-01-31 ", "\t1956-01-31\n"])
+def test_coerce_date_surrounding_whitespace(input_string):
+    assert date(1956, 1, 31) == convert(date, [input_string])
+
+
 @pytest.mark.parametrize(
     "input_string, format_str",
     [
@@ -958,6 +970,11 @@ def test_parse_timedelta_invalid(invalid_input):
 )
 def test_coerce_time(input_string, expected):
     assert expected == convert(time, [input_string])
+
+
+@pytest.mark.parametrize("input_string", [" 10:30", "10:30 ", "\t10:30\n"])
+def test_coerce_time_surrounding_whitespace(input_string):
+    assert time(10, 30) == convert(time, [input_string])
 
 
 @pytest.mark.parametrize("input_string", ["25:00", "10:61", "noon", "", "10:30:15 PM"])

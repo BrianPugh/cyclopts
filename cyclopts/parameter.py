@@ -23,6 +23,7 @@ from cyclopts.annotations import (
     is_annotated,
     is_bool_flag,
     is_nonetype,
+    is_type_qualifier,
     is_union,
     resolve,
     resolve_annotated,
@@ -222,9 +223,16 @@ class Parameter:
 
         $ my-script --bar 100
         100
+
+    Most parameters need no :class:`Parameter` at all: help text comes from the function's docstring,
+    positional/keyword behavior comes from the signature, and choices come from :obj:`~typing.Literal`
+    or :class:`~enum.Enum` type hints.
+    Reach for :class:`Parameter` only to change a specific behavior, and prefer the narrowest option
+    (e.g. ``alias`` to add a short flag rather than ``name`` to replace all names).
+    A short guide to idiomatic usage, ``cyclopts-idioms.md``, ships in the ``cyclopts`` package directory.
     """
 
-    # All attribute docstrings has been moved to ``docs/api.rst`` for greater control with attrs.
+    # All attribute docstrings live in ``docs/api.rst`` for greater control with attrs.
 
     # This can ONLY ever be a Tuple[str, ...]
     # Usually starts with "--" or "-"
@@ -418,6 +426,12 @@ class Parameter:
 
     n_tokens: int | None = field(
         default=None,
+        kw_only=True,
+    )
+
+    allow_config: bool = field(
+        default=None,
+        converter=_default_if_none_true,
         kw_only=True,
     )
 
@@ -708,7 +722,8 @@ def get_parameters(hint: T, skip_converter_params: bool = False) -> tuple[T, lis
     Returns
     -------
     hint
-        Annotation hint with :obj:`Annotated`, :obj:`NewType`, and type aliases resolved.
+        Annotation hint with :obj:`Annotated`, :obj:`NewType`, type aliases, and type qualifiers
+        (e.g. :obj:`~typing.NotRequired`) resolved.
     list[Parameter]
         List of parameters discovered, ordered by priority (lowest to highest):
         converter-decoration < type-decoration < annotation.
@@ -733,6 +748,11 @@ def get_parameters(hint: T, skip_converter_params: bool = False) -> tuple[T, lis
             hint = inner[0]
             # Prepend so that more deeply nested annotations have lower priority than outer ones.
             annotated_params[:0] = [x for x in inner[1:] if isinstance(x, Parameter)]
+            continue
+        elif is_type_qualifier(get_origin(hint)):
+            # PEP 655 allows ``Annotated`` on either side of a qualifier, so look inside
+            # ``NotRequired[Annotated[int, Parameter(...)]]`` too.
+            hint = get_args(hint)[0]
             continue
         elif is_union(hint):  # pyright: ignore[reportArgumentType]
             # For Optional patterns (T | None with exactly one non-None type),

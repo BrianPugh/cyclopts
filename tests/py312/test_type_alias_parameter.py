@@ -5,7 +5,7 @@ Regression tests for https://github.com/BrianPugh/cyclopts/issues/669
 
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Annotated, Optional
+from typing import Annotated, Any, NotRequired, Optional, TypedDict
 
 import pytest
 
@@ -240,3 +240,19 @@ def test_type_alias_star_parameter_with_default(app, assert_parse_args):
         pass
 
     assert_parse_args(main, "--test", opts=Opts(test=True))
+
+
+type AnyRenamed = Annotated[Any, Parameter(name="renamed")]
+
+
+def test_type_alias_any_inside_qualifier(app, assert_parse_args):
+    """``Any`` is inferred as ``str``; the alias's ``Parameter`` must survive that replacement."""
+
+    class MyDict(TypedDict):
+        a: NotRequired[AnyRenamed]
+
+    @app.default
+    def default(d: MyDict):
+        pass
+
+    assert_parse_args(default, "--d.renamed=x", {"a": "x"})

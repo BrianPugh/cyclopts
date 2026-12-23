@@ -4,6 +4,7 @@ from functools import partial
 from typing import TYPE_CHECKING, Any, Literal, TypeVar, assert_never, overload
 
 from cyclopts._result_action import ResultAction
+from cyclopts.utils import caller_module_name
 
 if TYPE_CHECKING:
     from cyclopts.core import App
@@ -122,5 +123,7 @@ def run(callable, /, *, result_action: ResultAction | None = None):
         App = _App
 
     app = App(result_action=result_action)
+    # ``App`` recorded this module as its creator; ``--version`` must describe the caller's package.
+    app._instantiating_module_name = caller_module_name(1)
     app.default(callable)
     return app()

@@ -21,6 +21,15 @@ if TYPE_CHECKING:
     from cyclopts.core import App
 
 
+def _stringify_keys(node: Any) -> Any:
+    """Recursively convert mapping keys to strings; e.g. YAML reads the ``80`` of ``80: web`` as an integer."""
+    if isinstance(node, dict):
+        return {k if isinstance(k, str) else str(k): _stringify_keys(v) for k, v in node.items()}
+    if isinstance(node, list):
+        return [_stringify_keys(v) for v in node]
+    return node
+
+
 @define(kw_only=True)
 class ConfigBase(ABC):
     """Base class for configuration sources.
@@ -73,7 +82,7 @@ class ConfigBase(ABC):
         traversed: list[str] = []
         root = self.config
         self._ensure_mapping(root, traversed)
-        config: dict[str, Any] = root.copy()
+        config: dict[str, Any] = _stringify_keys(root)
         for key in chain(self.root_keys, commands if self.use_commands_as_keys else ()):
             try:
                 config = config[key]

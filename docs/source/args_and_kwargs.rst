@@ -86,3 +86,25 @@ Individual values are converted to the annotated type.
    $ my-script add --united-states="Washington, D.C." --canada=Ottawa
    Adding united-states with capitol Washington, D.C..
    Adding canada with capitol Ottawa.
+
+If annotated as :class:`bool`, each keyword is a flag that takes no value, and a ``--no-`` prefix sets it to :obj:`False`:
+
+.. code-block:: python
+
+   from cyclopts import App
+
+   app = App()
+
+   @app.default
+   def main(**features: bool):
+       print(features)
+
+   app()
+
+.. code-block:: console
+
+   $ my-script --cache --no-color --logs=false
+   {'cache': True, 'color': False, 'logs': False}
+
+The prefix is configured by :attr:`.Parameter.negative_bool`.
+To keep keywords as typed (e.g. ``--no-color`` sets ``no-color`` to :obj:`True`), use ``Parameter(negative=())``.

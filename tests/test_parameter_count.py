@@ -316,3 +316,93 @@ def test_count_from_env_config(app, monkeypatch):
     app.default(cmd)
     monkeypatch.setenv("APP_VERBOSE", "3")
     assert app([]) == 3
+
+
+def test_count_on_pydantic_model(app):
+    """Repeated count flags and config/env counts work on Pydantic BaseModel fields."""
+    from pydantic import BaseModel
+
+    class Config(BaseModel):
+        verbose: Annotated[int, Parameter(alias="-v", count=True)] = 0
+
+    @app.default
+    def cmd(cfg: Config):
+        return cfg
+
+    assert app(["-vvv"], exit_on_error=False) == Config(verbose=3)
+    assert app(["--cfg.verbose", "--cfg.verbose"], exit_on_error=False) == Config(verbose=2)
+    assert app(["-v=4"], exit_on_error=False) == Config(verbose=4)
+
+    app.config = Dict({"cfg": {"verbose": 3}})
+    assert app([], exit_on_error=False) == Config(verbose=3)
+
+    app.config = Dict({"cfg": {"verbose": -1}})
+    with pytest.raises(CoercionError):
+        app([], exit_on_error=False)
+
+
+def test_count_optional_explicit_none_from_config(app):
+    """Explicit null from config returns None for Optional count parameters and raises CoercionError for int."""
+    from pydantic import BaseModel
+
+    from cyclopts import App
+
+    # Top-level optional count parameter with explicit null from config
+    @app.default
+    def cmd_top(verbose: Annotated[int | None, Parameter(alias="-v", count=True)] = 0):
+        return verbose
+
+    app.config = Dict({"verbose": None})
+    assert app([], exit_on_error=False) is None
+
+    # Pydantic optional count parameter with explicit null from config
+    class OptionalConfig(BaseModel):
+        verbose: Annotated[int | None, Parameter(alias="-v", count=True)] = 0
+
+    app_opt = App(result_action="return_value", config=Dict({"cfg": {"verbose": None}}))
+
+    @app_opt.default
+    def cmd_opt(cfg: OptionalConfig):
+        return cfg
+
+    assert app_opt([], exit_on_error=False) == OptionalConfig(verbose=None)
+
+    class StrictConfig(BaseModel):
+        verbose: Annotated[int, Parameter(alias="-v", count=True)] = 0
+
+    app_strict = App(result_action="return_value", config=Dict({"cfg": {"verbose": None}}))
+
+    @app_strict.default
+    def cmd_strict(cfg: StrictConfig):
+        return cfg
+
+    with pytest.raises(CoercionError):
+        app_strict([], exit_on_error=False)
+
+
+@pytest.mark.parametrize("value", [[], {}])
+def test_count_rejects_empty_container_from_config(app, value):
+    """An empty list/dict from config raises CoercionError on both conversion paths."""
+    from pydantic import BaseModel
+
+    from cyclopts import App
+
+    class Config(BaseModel):
+        verbose: Annotated[int, Parameter(alias="-v", count=True)] = 0
+
+    @app.default
+    def cmd(verbose: Annotated[int, Parameter(alias="-v", count=True)] = 0):
+        return verbose
+
+    app.config = Dict({"verbose": value})
+    with pytest.raises(CoercionError):
+        app([], exit_on_error=False)
+
+    app_model = App(result_action="return_value", config=Dict({"cfg": {"verbose": value}}))
+
+    @app_model.default
+    def cmd_model(cfg: Config):
+        return cfg
+
+    with pytest.raises(CoercionError):
+        app_model([], exit_on_error=False)

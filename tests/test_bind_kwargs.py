@@ -24,6 +24,24 @@ def test_kwargs_int(app, assert_parse_args):
     assert_parse_args(foo, "foo 1", 1)
 
 
+def test_kwargs_bool(app, assert_parse_args):
+    @app.command
+    def foo(a: int, **kwargs: bool):
+        pass
+
+    assert_parse_args(
+        foo, "foo --cache 1 --color=yes --dry-run=false", 1, **{"cache": True, "color": True, "dry-run": False}
+    )
+
+
+def test_kwargs_list_bool(app, assert_parse_args):
+    @app.command
+    def foo(**kwargs: list[bool]):
+        pass
+
+    assert_parse_args(foo, "foo --a --a=false --b", a=[True, False], b=[True])
+
+
 def test_args_and_kwargs_int(app, assert_parse_args):
     @app.command
     def foo(a: int, *args: int, **kwargs: int):

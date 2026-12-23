@@ -2,6 +2,7 @@
 
 import inspect
 import operator
+import os
 import re
 import sys
 from collections.abc import Callable, Mapping, Sequence
@@ -10,7 +11,7 @@ from datetime import timedelta, timezone
 from functools import partial, reduce
 from typing import TYPE_CHECKING, Any, Literal, get_args, get_origin
 
-from attrs import define, field
+from attrs import define, evolve, field
 
 from cyclopts._convert import (
     _UTC_OFFSET_RE,
@@ -31,6 +32,7 @@ from cyclopts.annotations import (
     get_choices_from_hint,
     get_hint_name,
     is_attrs,
+    is_bool_flag,
     is_dataclass,
     is_enum_flag,
     is_namedtuple,
@@ -60,7 +62,7 @@ from cyclopts.field_info import (
     get_field_infos,
     signature_parameters,
 )
-from cyclopts.parameter import Parameter
+from cyclopts.parameter import Parameter, get_parameters
 from cyclopts.token import Token
 from cyclopts.utils import UNSET, grouper, is_builtin, is_class_and_subclass, is_option_like, parse_version
 
@@ -88,9 +90,22 @@ def _admits_none(hint: Any) -> bool:
     return is_nonetype(hint)
 
 
-def _accepts_type(hint: Any, target: type) -> bool:
+# Types that arbitrary text converts to, even if it starts with a ``[``.
+_TEXT_TYPES = (str, bytes, bytearray, os.PathLike, re.Pattern)
+
+
+def _accepts_type(hint: Any, target: type | tuple[type, ...]) -> bool:
     hint = resolve(hint)
     return is_class_and_subclass(hint, target) or any(_accepts_type(x, target) for x in get_args(hint))
+
+
+def _is_json_list(value: str) -> bool:
+    import json
+
+    try:
+        return isinstance(json.loads(value), list)
+    except json.JSONDecodeError:
+        return False
 
 
 @define(kw_only=True)
@@ -488,6 +503,9 @@ class Argument:
         for arg in get_args(hint) or (str,):
             if contains_hint(arg, str):
                 return False
+        if _accepts_type(hint, _TEXT_TYPES):
+            # e.g. a file named ``[id].tsx``, or the regular expression ``[a-z]+``.
+            return _is_json_list(value)
         return True
 
     def _is_option_like(self, token: str) -> bool:
@@ -642,7 +660,8 @@ class Argument:
             Implicit value.
         """
         if self.field_info.kind is self.field_info.VAR_KEYWORD and self._accepts_arbitrary_keywords:
-            return self._normalize_trailing_keys(tuple(term.lstrip("-").split(delimiter))), UNSET
+            keys = self._normalize_trailing_keys(tuple(term.lstrip("-").split(delimiter)))
+            return keys, self._implicit_value_for_keys(keys)
 
         trailing = term
         implicit_value = UNSET
@@ -696,7 +715,29 @@ class Argument:
         if not self._accepts_arbitrary_keywords:
             raise ValueError
 
-        return self._normalize_trailing_keys(tuple(trailing.split(delimiter))), implicit_value
+        keys = self._normalize_trailing_keys(tuple(trailing.split(delimiter)))
+        return keys, self._implicit_value_for_keys(keys) if implicit_value is UNSET else implicit_value
+
+    def _implicit_value_for_keys(self, keys: tuple[str, ...]) -> Any:
+        """:obj:`True` if the value under ``keys`` is a flag, e.g. for ``dict[str, bool]``, otherwise :obj:`~.UNSET`."""
+        if self.token_count(keys)[0] == 0 and is_bool_flag(self._type_hint_for_key(keys[0])):
+            return True
+        return UNSET
+
+    def _strip_negative_prefix(self, keys: tuple[str, ...]) -> tuple[str, ...] | None:
+        """Remove a :attr:`.Parameter.negative_bool` prefix from the last of ``keys``; :obj:`None` if it has none.
+
+        An explicit :attr:`.Parameter.negative` replaces the generated negatives, and names no key, so nothing matches.
+        """
+        parameter = Parameter.combine(self.parameter, *get_parameters(self._type_hint_for_key(keys[0]))[1])
+        if parameter.negative is not None:
+            return None
+        assert isinstance(parameter.negative_bool, tuple)
+        key = keys[-1]
+        for prefix in sorted(parameter.negative_bool, key=len, reverse=True):
+            if prefix and len(key) > len(prefix) and key.replace("_", "-").startswith(prefix.replace("_", "-")):
+                return (*keys[:-1], key[len(prefix) :])
+        return None
 
     def _match_index(self, index: int) -> tuple[tuple[str, ...], Any]:
         if self.index is None:
@@ -800,8 +841,11 @@ class Argument:
             target_type=self.hint,
         )
 
-    def _expand_json_object_tokens(self) -> bool:
-        """Expand keyless JSON-object tokens into the fields they set; return whether one was an empty ``{}``."""
+    def _expand_json_object_tokens(self, *, from_config: bool) -> bool:
+        """Expand keyless JSON-object tokens into the fields they set; return whether one was an empty ``{}``.
+
+        ``from_config`` enforces :attr:`.Parameter.allow_config` on those fields.
+        """
         from cyclopts.argument._collection import ArgumentCollection, _decodes_json_object, update_argument_collection
 
         if not self.children:
@@ -831,6 +875,7 @@ class Argument:
                     root_keys=(),
                     allow_unknown=False,
                     key_prefix=self.keys,
+                    from_config=from_config,
                 )
             else:
                 explicit_empty_mapping = True
@@ -919,19 +964,15 @@ class Argument:
 
         if not self.parse:
             out = UNSET
-        elif self.parameter.count:
-            if not self.tokens:
-                return UNSET  # Absent flag: leave the function's default alone.
-            # Config and env tokens carry only a string ``value``; parse it like ``--verbose=3``.
-            out = sum(
-                self._parse_count(token) if token.implicit_value is UNSET else token.implicit_value
-                for token in self.tokens
-            )
         elif self._explicit_none:
             # The whole value is ``None``, so no child (e.g. a required field of ``Foo | None``) converts alone.
             for child in self.children_recursive:
                 child._marked = True
             return None
+        elif self.parameter.count:
+            if not self.tokens:
+                return UNSET  # Absent flag: leave the function's default alone.
+            out = self._count_value()
         elif self._lone_null and self.children:
             # A ``null`` for a non-nullable class; its fields would otherwise each report missing.
             raise CoercionError(token=self.tokens[0].evolve(value="null"), argument=self, target_type=self.hint)
@@ -1004,7 +1045,7 @@ class Argument:
 
             # An explicitly-supplied empty mapping (e.g. ``x = {}`` in a config file, or
             # ``--x={}`` on the cli) means "instantiate from defaults", not "missing".
-            explicit_empty_mapping = self._expand_json_object_tokens()
+            explicit_empty_mapping = self._expand_json_object_tokens(from_config=False)
 
             if self._use_pydantic_type_adapter:
                 return self._convert_pydantic()
@@ -1246,6 +1287,9 @@ class Argument:
         if self.parameter.count:
             return 0, False
 
+        # E.g. the type of the field ``size`` for ``("a", "size")`` into a ``dict[str, Model]``.
+        hint = _hint_at_keys(self._type_hint_for_key(keys[0]), keys[1:]) if keys else self.hint
+
         # Check for explicit n_tokens override
         # This applies to values at any level: root values (keys=()) or nested values (keys=(...))
         # For example, **kwargs: Annotated[str, Parameter(n_tokens=2)] means each kwarg value needs 2 tokens
@@ -1254,28 +1298,17 @@ class Argument:
                 return 1, True
             else:
                 # Determine consume_all based on the hint at the requested level
-                # by recursively calling token_count on the hint
-                if len(keys) > 1:
-                    hint = self._default
-                elif len(keys) == 1:
-                    hint = self._type_hint_for_key(keys[0])
-                else:
-                    hint = self.hint
-
-                # Recursively call token_count to get the consume_all behavior
+                # by recursively calling token_count on the hint.
                 # We ignore the token count from the recursive call and use our explicit n_tokens
                 _, consume_all_from_type = token_count(hint)
                 return self.parameter.n_tokens, consume_all_from_type
 
-        if len(keys) > 1:
-            hint = self._default
-        elif len(keys) == 1:
-            hint = self._type_hint_for_key(keys[0])
-        else:
-            hint = self.hint
-            if self._enum_flag_type and not keys:
-                return 1, True
+        if self._enum_flag_type and not keys:
+            return 1, True
         tokens_per_element, consume_all = token_count(hint, upcoming_tokens=upcoming_tokens)
+        if len(keys) > 1:
+            # Only a first-level key is a flag for a bool; a deeper one takes a value (``--x.a.b true``).
+            tokens_per_element = max(tokens_per_element, 1)
         return tokens_per_element, consume_all
 
     def _scalar_hint(self, keys: tuple[str, ...] = ()) -> Any:
@@ -1310,7 +1343,14 @@ class Argument:
 
     @property
     def negatives(self):
-        """Negative flags from :meth:`.Parameter.get_negatives`."""
+        """Negative flags from :meth:`.Parameter.get_negatives`.
+
+        For ``**kwargs``, only the :attr:`.Parameter.negative_bool` prefixes that apply to its keys.
+        """
+        if self.field_info.kind is self.field_info.VAR_KEYWORD and self._accepts_arbitrary_keywords:
+            if self.parameter.negative is not None or self._implicit_value_for_keys(("[KEYWORD]",)) is UNSET:
+                return ()
+            return evolve(self.parameter, negative_alias=None).get_negatives(bool)
         return self.parameter.get_negatives(self._negatives_hint)
 
     @property
@@ -1575,6 +1615,20 @@ class Argument:
         values = [token.value if token.implicit_value is UNSET else token.implicit_value for token in keyless]
         return values[0] if len(values) == 1 else values
 
+    def _count_value(self) -> int:
+        # Config and env tokens carry only a string ``value``; parse it like ``--verbose=3``.
+        total = 0
+        for token in self.tokens:
+            if token.implicit_value is UNSET:
+                total += self._parse_count(token)
+            elif isinstance(token.implicit_value, int):
+                total += token.implicit_value
+            else:
+                # ``null`` or an empty list/dict from a config; neither is a count.
+                value = "null" if token.implicit_value is None else str(token.implicit_value)
+                raise CoercionError(token=token.evolve(value=value), argument=self, target_type=self.hint)
+        return total
+
     def _json(self) -> dict:
         """Convert argument to be json-like for pydantic.
 
@@ -1584,16 +1638,19 @@ class Argument:
         """
         out = {}
         if self._accepts_keywords:
+            keyed_tokens: dict[tuple[str, ...], list[Token]] = {}
             for token in self.tokens:
                 if not token.keys:
                     # A whole-value mapping: an explicit ``{}`` from a config file, or a JSON object
                     # given to a nested field (the top-level argument decodes its own before this).
                     out.update(self._decode_json_object(token))
                     continue
+                keyed_tokens.setdefault(token.keys, []).append(token)
+            for keys, tokens in keyed_tokens.items():
                 node = out
-                for key in token.keys[:-1]:
+                for key in keys[:-1]:
                     node = node.setdefault(key, {})
-                node[token.keys[-1]] = token.value if token.implicit_value is UNSET else token.implicit_value
+                node[keys[-1]] = self._json_value_at_keys(keys, tokens)
         for child in self.children:
             child._marked = True
             if not child.has_tokens:
@@ -1601,6 +1658,8 @@ class Argument:
             keys = child.keys[len(self.keys) :]
             if child._explicit_none:
                 out[keys[0]] = None
+            elif child.parameter.count:
+                out[keys[0]] = child._count_value()
             elif child._accepts_keywords:
                 if (value := child._keyless_json_value()) is not UNSET:
                     out[keys[0]] = value
@@ -1647,6 +1706,28 @@ class Argument:
                 token = child.tokens[0]
                 out[keys[0]] = token.value if token.implicit_value is UNSET else token.implicit_value
         return out
+
+    def _json_value_at_keys(self, keys: tuple[str, ...], tokens: list[Token]) -> Any:
+        """The json-like value under ``keys`` (e.g. for ``dict[str, list[int]]``), given by all of ``tokens``."""
+        values = [token.value if token.implicit_value is UNSET else token.implicit_value for token in tokens]
+        hint = _hint_at_keys(self.hint, keys)
+        resolved_hint = resolve(hint)
+        origin = get_origin(resolved_hint) or resolved_hint
+        if len(values) == 1 and (
+            _abstract_to_concrete_type_mapping.get(origin, origin) not in ITERABLE_TYPES
+            or isinstance(values[0], list | dict)  # An empty container from a config.
+            or (values[0] is None and _admits_none(hint))
+        ):
+            return values[0]
+        if not any(contains_hint(arg, _TEXT_TYPES) for arg in get_args(resolved_hint)):
+            import json
+
+            # Arrays and tables inside a config's array arrive as JSON; see ``update_argument_collection``.
+            for i, value in enumerate(values):
+                if isinstance(value, str) and value.startswith(("[", "{")):
+                    with suppress(json.JSONDecodeError):
+                        values[i] = json.loads(value)
+        return values
 
     def _decode_json_object(self, token: Token) -> dict:
         if isinstance(token.implicit_value, dict):
