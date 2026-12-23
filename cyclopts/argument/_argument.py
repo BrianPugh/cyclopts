@@ -15,6 +15,7 @@ from attrs import define, evolve, field
 
 from cyclopts._convert import (
     _UTC_OFFSET_RE,
+    _abstract_to_concrete_type_mapping,
     _convert_entry,
     _timedelta,
     _validate_json_extra_keys,
@@ -1645,16 +1646,19 @@ class Argument:
         """
         out = {}
         if self._accepts_keywords:
+            keyed_tokens: dict[tuple[str, ...], list[Token]] = {}
             for token in self.tokens:
                 if not token.keys:
                     # A whole-value mapping: an explicit ``{}`` from a config file, or a JSON object
                     # given to a nested field (the top-level argument decodes its own before this).
                     out.update(self._decode_json_object(token))
                     continue
+                keyed_tokens.setdefault(token.keys, []).append(token)
+            for keys, tokens in keyed_tokens.items():
                 node = out
-                for key in token.keys[:-1]:
+                for key in keys[:-1]:
                     node = node.setdefault(key, {})
-                node[token.keys[-1]] = token.value if token.implicit_value is UNSET else token.implicit_value
+                node[keys[-1]] = self._json_value_at_keys(keys, tokens)
         for child in self.children:
             child._marked = True
             if not child.has_tokens:
@@ -1691,6 +1695,28 @@ class Argument:
                 token = child.tokens[0]
                 out[keys[0]] = token.value if token.implicit_value is UNSET else token.implicit_value
         return out
+
+    def _json_value_at_keys(self, keys: tuple[str, ...], tokens: list[Token]) -> Any:
+        """The json-like value under ``keys`` (e.g. for ``dict[str, list[int]]``), given by all of ``tokens``."""
+        values = [token.value if token.implicit_value is UNSET else token.implicit_value for token in tokens]
+        hint = _hint_at_keys(self.hint, keys)
+        resolved_hint = resolve(hint)
+        origin = get_origin(resolved_hint) or resolved_hint
+        if len(values) == 1 and (
+            _abstract_to_concrete_type_mapping.get(origin, origin) not in ITERABLE_TYPES
+            or isinstance(values[0], list | dict)  # An empty container from a config.
+            or (values[0] is None and _admits_none(hint))
+        ):
+            return values[0]
+        if not any(contains_hint(arg, _TEXT_TYPES) for arg in get_args(resolved_hint)):
+            import json
+
+            # Arrays and tables inside a config's array arrive as JSON; see ``update_argument_collection``.
+            for i, value in enumerate(values):
+                if isinstance(value, str) and value.startswith(("[", "{")):
+                    with suppress(json.JSONDecodeError):
+                        values[i] = json.loads(value)
+        return values
 
     def _decode_json_object(self, token: Token) -> dict:
         if isinstance(token.implicit_value, dict):
