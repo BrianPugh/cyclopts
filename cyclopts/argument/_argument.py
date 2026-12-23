@@ -11,7 +11,7 @@ from datetime import timedelta, timezone
 from functools import partial, reduce
 from typing import TYPE_CHECKING, Any, Literal, get_args, get_origin
 
-from attrs import define, field
+from attrs import define, evolve, field
 
 from cyclopts._convert import (
     _UTC_OFFSET_RE,
@@ -31,6 +31,7 @@ from cyclopts.annotations import (
     get_choices_from_hint,
     get_hint_name,
     is_attrs,
+    is_bool_flag,
     is_dataclass,
     is_enum_flag,
     is_namedtuple,
@@ -60,7 +61,7 @@ from cyclopts.field_info import (
     get_field_infos,
     signature_parameters,
 )
-from cyclopts.parameter import Parameter
+from cyclopts.parameter import Parameter, get_parameters
 from cyclopts.token import Token
 from cyclopts.utils import UNSET, grouper, is_builtin, is_class_and_subclass, is_option_like, parse_version
 
@@ -658,7 +659,8 @@ class Argument:
             Implicit value.
         """
         if self.field_info.kind is self.field_info.VAR_KEYWORD and self._accepts_arbitrary_keywords:
-            return self._normalize_trailing_keys(tuple(term.lstrip("-").split(delimiter))), UNSET
+            keys = self._normalize_trailing_keys(tuple(term.lstrip("-").split(delimiter)))
+            return keys, self._implicit_value_for_keys(keys)
 
         trailing = term
         implicit_value = UNSET
@@ -712,7 +714,29 @@ class Argument:
         if not self._accepts_arbitrary_keywords:
             raise ValueError
 
-        return self._normalize_trailing_keys(tuple(trailing.split(delimiter))), implicit_value
+        keys = self._normalize_trailing_keys(tuple(trailing.split(delimiter)))
+        return keys, self._implicit_value_for_keys(keys) if implicit_value is UNSET else implicit_value
+
+    def _implicit_value_for_keys(self, keys: tuple[str, ...]) -> Any:
+        """:obj:`True` if the value under ``keys`` is a flag, e.g. for ``dict[str, bool]``, otherwise :obj:`~.UNSET`."""
+        if self.token_count(keys)[0] == 0 and is_bool_flag(self._type_hint_for_key(keys[0])):
+            return True
+        return UNSET
+
+    def _strip_negative_prefix(self, keys: tuple[str, ...]) -> tuple[str, ...] | None:
+        """Remove a :attr:`.Parameter.negative_bool` prefix from the last of ``keys``; :obj:`None` if it has none.
+
+        An explicit :attr:`.Parameter.negative` replaces the generated negatives, and names no key, so nothing matches.
+        """
+        parameter = Parameter.combine(self.parameter, *get_parameters(self._type_hint_for_key(keys[0]))[1])
+        if parameter.negative is not None:
+            return None
+        assert isinstance(parameter.negative_bool, tuple)
+        key = keys[-1]
+        for prefix in sorted(parameter.negative_bool, key=len, reverse=True):
+            if prefix and len(key) > len(prefix) and key.replace("_", "-").startswith(prefix.replace("_", "-")):
+                return (*keys[:-1], key[len(prefix) :])
+        return None
 
     def _match_index(self, index: int) -> tuple[tuple[str, ...], Any]:
         if self.index is None:
@@ -1330,7 +1354,14 @@ class Argument:
 
     @property
     def negatives(self):
-        """Negative flags from :meth:`.Parameter.get_negatives`."""
+        """Negative flags from :meth:`.Parameter.get_negatives`.
+
+        For ``**kwargs``, only the :attr:`.Parameter.negative_bool` prefixes that apply to its keys.
+        """
+        if self.field_info.kind is self.field_info.VAR_KEYWORD and self._accepts_arbitrary_keywords:
+            if self.parameter.negative is not None or self._implicit_value_for_keys(("[KEYWORD]",)) is UNSET:
+                return ()
+            return evolve(self.parameter, negative_alias=None).get_negatives(bool)
         return self.parameter.get_negatives(self._negatives_hint)
 
     @property

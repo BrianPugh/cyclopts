@@ -660,7 +660,8 @@ def _match_option(argument_collection: ArgumentCollection, cli_option: str, toke
         only an explicitly named option (e.g. ``-1``) claims it.
     """
     match = _KeywordMatch(cli_option, *argument_collection.match(cli_option))
-    if match.argument.field_info.kind is match.argument.field_info.VAR_KEYWORD and (
+    is_var_keyword = match.argument.field_info.kind is match.argument.field_info.VAR_KEYWORD
+    if is_var_keyword and (
         not is_option_like(token)
         or (
             not token.startswith("--")
@@ -670,6 +671,22 @@ def _match_option(argument_collection: ArgumentCollection, cli_option: str, toke
         )
     ):
         raise ValueError
+    if (
+        match.keys
+        and match.implicit_value is True
+        and token.startswith("--")
+        and (keys := match.argument._strip_negative_prefix(match.keys))
+    ):
+        if is_var_keyword and (
+            argument_collection._match_explicit("--" + ".".join(keys)) is not None
+            or any(
+                x is not match.argument and not x.keys and x.field_info.is_keyword and x.field_info.name == keys[0]
+                for x in argument_collection
+            )
+        ):
+            # A named parameter (by CLI or python name) doesn't have this negative; ``**kwargs`` must not set it instead.
+            raise ValueError
+        return match._replace(keys=keys, implicit_value=False)
     return match
 
 
@@ -876,7 +893,7 @@ def _parse_kw_and_flags(
                 # A flag was parsed
                 if cli_values and _is_optional_bool_none_assignment(match, cli_values[-1]):
                     # e.g. ``--flag=none`` for ``bool | None``.
-                    match.argument.append(CliToken(keyword=match.matched_token, implicit_value=None))
+                    match.argument.append(CliToken(keyword=match.matched_token, implicit_value=None, keys=match.keys))
                 elif cli_values:
                     try:
                         coerced_value = _bool(bool, cli_values[-1])
@@ -888,12 +905,16 @@ def _parse_kw_and_flags(
                         raise
                     if coerced_value:  # --positive-flag=true or --negative-flag=true or --empty-flag=true
                         match.argument.append(
-                            CliToken(keyword=match.matched_token, implicit_value=match.implicit_value)
+                            CliToken(keyword=match.matched_token, implicit_value=match.implicit_value, keys=match.keys)
                         )
                     else:  # --positive-flag=false or --negative-flag=false or --empty-flag=false
                         if isinstance(match.implicit_value, bool):
                             match.argument.append(
-                                CliToken(keyword=match.matched_token, implicit_value=not match.implicit_value)
+                                CliToken(
+                                    keyword=match.matched_token,
+                                    implicit_value=not match.implicit_value,
+                                    keys=match.keys,
+                                )
                             )
                         else:
                             # A negative for a non-bool field doesn't really make sense;
@@ -901,7 +922,9 @@ def _parse_kw_and_flags(
                             # So we'll just silently skip it, as it may make bash scripting easier.
                             pass
                 else:
-                    match.argument.append(CliToken(keyword=match.matched_token, implicit_value=match.implicit_value))
+                    match.argument.append(
+                        CliToken(keyword=match.matched_token, implicit_value=match.implicit_value, keys=match.keys)
+                    )
             elif (
                 not cli_values
                 and not match.keys
