@@ -3,6 +3,8 @@ from pathlib import Path
 
 import pytest
 
+from cyclopts import App
+
 
 def test_version_print_console_from_init(app, console):
     app.console = console
@@ -313,6 +315,43 @@ def test_subcommand_explicit_version_overrides_parent(console):
         root_app(["subcommand", "--version"], console=console)
 
     assert "3.0.0\n" == capture.get()
+
+
+def lazy_command():
+    raise NotImplementedError
+
+
+@pytest.mark.parametrize("tokens", ["--version", "func --version", "lazy --version", "sub leaf --version"])
+def test_command_version_derived_from_instantiating_module(monkeypatch, console, tokens):
+    """Commands without an explicit version report the version of the package that defined the app."""
+    monkeypatch.setitem(globals(), "__version__", "1.2.3")
+
+    app = App(result_action="return_value")
+    sub = App(name="sub")
+    app.command(sub)
+    app.command(f"{__name__}:lazy_command", name="lazy")
+
+    @app.command
+    def func():
+        raise NotImplementedError
+
+    @sub.command
+    def leaf():
+        raise NotImplementedError
+
+    with console.capture() as capture:
+        app(tokens, console=console)
+
+    assert capture.get() == "1.2.3\n"
+
+
+def test_meta_version_print_derived_from_instantiating_module(monkeypatch, console):
+    monkeypatch.setitem(globals(), "__version__", "1.2.3")
+
+    with console.capture() as capture:
+        App().meta.version_print(console)
+
+    assert capture.get() == "1.2.3\n"
 
 
 def test_function_command_inherits_parent_version(console):
