@@ -461,3 +461,29 @@ def test_flag_only_negated_members_in_dataclass(app, assert_parse_args):
         pass
 
     assert_parse_args(main, "--config.perms.no-read", Config(Permission(0)))
+
+
+@pytest.mark.parametrize(
+    "cmd_str",
+    ["none", "NULL", "--perm none", "--perm=null"],
+)
+def test_optional_enum_flag_none(app, assert_parse_args, cmd_str):
+    """``"none"``/``"null"`` select ``None`` on an optional flag, like other optional types."""
+
+    @app.default
+    def default(perm: Permission | None = Permission.READ):
+        pass
+
+    assert_parse_args(default, cmd_str, None)
+
+
+def test_optional_enum_flag_none_member_wins(app, assert_parse_args):
+    class Mode(Flag):
+        NONE = auto()
+        FAST = auto()
+
+    @app.default
+    def default(mode: Mode | None = None):
+        pass
+
+    assert_parse_args(default, "none", Mode.NONE)

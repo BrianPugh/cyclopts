@@ -1035,6 +1035,9 @@ class Argument:
                 if positional_tokens:
                     return safe_converter(self.hint, tuple(positional_tokens))
 
+            if self._is_flag_none_token():
+                return None
+
             if self._enum_flag_type:
                 out = self._enum_flag_type(0)
 
@@ -1129,6 +1132,25 @@ class Argument:
                 out = UNSET
 
         return out
+
+    def _is_flag_none_token(self) -> bool:
+        """Whether a lone ``"none"``/``"null"`` selects :obj:`None` for a ``Flag | None`` hint."""
+        if (
+            self._enum_flag_type is None
+            or len(self.tokens) != 1
+            or self.parameter.converter is not None
+            or not _admits_none(self.hint)
+            or any(child.has_tokens for child in self.children)
+        ):
+            return False
+
+        token = self.tokens[0]
+        if token.keys or token.implicit_value is not UNSET or token.value.lower() not in {"none", "null"}:
+            return False
+
+        # A member of that name wins over ``None``.
+        name_transform = self.parameter.name_transform
+        return name_transform(token.value) not in {name_transform(x) for x in self._enum_flag_type.__members__}
 
     def convert(self, converter: Callable | None = None):
         """Converts :attr:`tokens` into :attr:`value`.
