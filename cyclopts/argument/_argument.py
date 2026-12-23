@@ -1286,6 +1286,9 @@ class Argument:
         if self.parameter.count:
             return 0, False
 
+        # E.g. the type of the field ``size`` for ``("a", "size")`` into a ``dict[str, Model]``.
+        hint = _hint_at_keys(self._type_hint_for_key(keys[0]), keys[1:]) if keys else self.hint
+
         # Check for explicit n_tokens override
         # This applies to values at any level: root values (keys=()) or nested values (keys=(...))
         # For example, **kwargs: Annotated[str, Parameter(n_tokens=2)] means each kwarg value needs 2 tokens
@@ -1294,28 +1297,17 @@ class Argument:
                 return 1, True
             else:
                 # Determine consume_all based on the hint at the requested level
-                # by recursively calling token_count on the hint
-                if len(keys) > 1:
-                    hint = self._default
-                elif len(keys) == 1:
-                    hint = self._type_hint_for_key(keys[0])
-                else:
-                    hint = self.hint
-
-                # Recursively call token_count to get the consume_all behavior
+                # by recursively calling token_count on the hint.
                 # We ignore the token count from the recursive call and use our explicit n_tokens
                 _, consume_all_from_type = token_count(hint)
                 return self.parameter.n_tokens, consume_all_from_type
 
-        if len(keys) > 1:
-            hint = self._default
-        elif len(keys) == 1:
-            hint = self._type_hint_for_key(keys[0])
-        else:
-            hint = self.hint
-            if self._enum_flag_type and not keys:
-                return 1, True
+        if self._enum_flag_type and not keys:
+            return 1, True
         tokens_per_element, consume_all = token_count(hint, upcoming_tokens=upcoming_tokens)
+        if len(keys) > 1:
+            # Only a first-level key is a flag for a bool; a deeper one takes a value (``--x.a.b true``).
+            tokens_per_element = max(tokens_per_element, 1)
         return tokens_per_element, consume_all
 
     def _scalar_hint(self, keys: tuple[str, ...] = ()) -> Any:
