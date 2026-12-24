@@ -118,6 +118,35 @@ def _is_json_list(value: str) -> bool:
         return False
 
 
+def _contains_dict(value: Any) -> bool:
+    return isinstance(value, dict) or (isinstance(value, list) and any(_contains_dict(x) for x in value))
+
+
+def _json_tuple_values(hint: Any, value: list, count: int) -> list:
+    """Flatten the nested multi-token members of a JSON list into the ``count`` values that ``hint`` takes.
+
+    E.g. ``[[1, 2], 3]`` for ``tuple[tuple[int, int], int]``, or for a class with such fields.
+    """
+    if len(value) == count:
+        return value
+    hint = resolve(hint)
+    if get_origin(hint) is tuple:
+        members = get_args(hint)
+    else:
+        # The fields that ``token_count`` counts.
+        members = [field_info.hint for field_info in get_field_infos(hint).values() if field_info.required]
+    if ... in members or len(members) != len(value):
+        return value
+    out = []
+    for member, x in zip(members, value, strict=True):
+        tokens_per_element, consume_all = token_count(member)
+        if isinstance(x, list) and x and tokens_per_element > 1 and not consume_all:
+            out.extend(_json_tuple_values(member, x, tokens_per_element))
+        else:
+            out.append(x)
+    return out
+
+
 @define(kw_only=True)
 class Argument:
     """Encapsulates functionality and additional contextual information for parsing a parameter.
@@ -1087,6 +1116,12 @@ class Argument:
                     hint = get_args(self.hint)[0]
                     # A bool consumes no token after its keyword, but a positional bool is one token.
                     tokens_per_element = max(self.token_count()[0], 1)
+                    if len(positional) % tokens_per_element:
+                        raise CoercionError(
+                            msg=f"Incorrect number of arguments: expected multiple of {tokens_per_element} "
+                            f"but got {len(positional)}.",
+                            argument=self,
+                        )
                     out = tuple(safe_converter(hint, values) for values in grouper(positional, tokens_per_element))
                 else:
                     out = safe_converter(self.hint, tuple(positional))
@@ -1567,7 +1602,7 @@ class Argument:
                 raise CoercionError(token=token, target_type=self.hint)
             if not parsed_json:
                 out.append(token.evolve(value="", implicit_value=[]))
-            for element in parsed_json:
+            for element in self._json_list_values(token, parsed_json):
                 if element is None:
                     out.append(token.evolve(value="", implicit_value=element))
                 elif isinstance(element, dict):
@@ -1575,6 +1610,28 @@ class Argument:
                 else:
                     out.append(token.evolve(value=str(element)))
         return out
+
+    def _json_list_values(self, token: Token, parsed_json: list) -> list:
+        """The value of each token that a JSON list expands into, e.g. 4 for ``[[1, 2], [3, 4]]`` as 2 pairs."""
+        count, _ = self.token_count(token.keys)
+        if count <= 1:
+            return parsed_json
+        elements = [parsed_json]
+        # Only config tokens have an ``_option_name``; a config array already has one token per element.
+        if (
+            token._option_name is None
+            and all(isinstance(x, list) for x in parsed_json)
+            and not _contains_dict(parsed_json)
+        ):
+            elements = parsed_json
+            if [] in elements:
+                raise CoercionError(
+                    msg=f"Incorrect number of arguments: expected multiple of {count} but got an empty list.",
+                    token=token,
+                    argument=self,
+                )
+        element_hint = next(iter(get_args(resolve(_hint_at_keys(self.hint, token.keys)))), Any)
+        return [value for element in elements for value in _json_tuple_values(element_hint, element, count)]
 
     def _validate_choices(self, tokens: Sequence[Token]) -> list[Token]:
         """Reject tokens outside ``Parameter.choices``; rewrite matches to the listed spelling.
