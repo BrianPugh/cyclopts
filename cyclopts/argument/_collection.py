@@ -32,6 +32,7 @@ from .utils import (
     generate_short_alias,
     is_short_alias_eligible,
     reserve_explicit_shorts,
+    resolve_field_names,
     resolve_parameter_name,
     to_cli_option_name,
     walk_leaves,
@@ -371,8 +372,7 @@ class ArgumentCollection(list[Argument]):
                 Parameter(
                     name=resolve_parameter_name(
                         upstream_parameter.name,  # pyright: ignore
-                        (immediate_parameter.name or tuple(cparam.name_transform(x) for x in field_info.names))
-                        + cparam.alias,  # pyright: ignore
+                        resolve_field_names(cparam, field_info),
                     )
                 ),
             )
@@ -886,10 +886,10 @@ def _restore_dotted_keys(
     argument: Argument, subkeys: tuple[str, ...], remaining_keys: tuple[str, ...]
 ) -> tuple[str, ...]:
     """Rejoin the ``subkeys`` containing a "." that matching split into ``remaining_keys``."""
-    n_segments = 0
     for start in range(len(subkeys) - 1, -1, -1):
-        n_segments += subkeys[start].count(".") + 1
-        if n_segments == len(remaining_keys):
+        split_keys = argument._normalize_trailing_keys(tuple(".".join(subkeys[start:]).split(".")))
+        # Matching removes a negative prefix (e.g. ``no-``) from the last key.
+        if len(split_keys) == len(remaining_keys) and split_keys[:-1] == remaining_keys[:-1]:
             return argument._normalize_trailing_keys(subkeys[start:])
     return remaining_keys
 

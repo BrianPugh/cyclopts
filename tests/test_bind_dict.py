@@ -439,7 +439,7 @@ def test_bind_dict_of_structured_type_from_keys(app, cmd_str, expected, hint):
     def main(d: dict[str, value_type]):  # pyright: ignore[reportInvalidTypeForm]
         return {k: (v.a, v.user_name, sorted(v.inner.items())) for k, v in d.items()}
 
-    assert app(cmd_str, exit_on_error=False, result_action="return_value") == expected
+    assert app(cmd_str, exit_on_error=False) == expected
 
 
 def test_bind_kwargs_of_dataclass_from_keys(app, assert_parse_args):
@@ -483,8 +483,159 @@ def test_bind_dataclass_with_dict_of_dataclass_field(app, tmp_path, source):
         path.write_text(json.dumps({"config": value}))
         app.config = Json(path)
     tokens = ["--config", json.dumps(value)] if source == "cli" else []
-    actual = app(tokens, exit_on_error=False, result_action="return_value")
+    actual = app(tokens, exit_on_error=False)
     assert actual == Config({"web": Server("a.com", [80, 443])})
+
+
+@pytest.mark.parametrize("source", ["cli", "config"])
+@pytest.mark.parametrize(
+    "keys, expected",
+    [
+        ("alt", {"a": 5}),
+        ("a", {"a": 5}),  # The python field name, like a config accepts for a top-level parameter.
+        ("sub-group.alt", {"sub_group": 5}),
+        ("x", {"flat": 5}),
+        ("map.x-y", {"mapping": {"x-y": 5}}),
+        ("last-one", {"first_one": 5}),
+        ("first-one", {"last_one": 5}),
+    ],
+)
+def test_bind_dict_of_dataclass_with_renamed_fields(app, source, keys, expected):
+    """Fields below a key go by the names on the help page."""
+    from dataclasses import dataclass, field
+
+    from cyclopts.config import Dict
+
+    @dataclass
+    class Sub:
+        a: Annotated[int, Parameter(name="alt")] = 0
+
+    @dataclass
+    class Flat:
+        x: int = 0
+
+    @dataclass
+    class Options:
+        a: Annotated[int, Parameter(name="alt")] = 0
+        sub_group: Sub = field(default_factory=Sub)
+        flat: Annotated[Flat, Parameter(name="*")] = field(default_factory=Flat)
+        mapping: Annotated[dict[str, int], Parameter(name="map")] = field(default_factory=dict)
+        first_one: Annotated[int, Parameter(name="last-one")] = 0
+        last_one: Annotated[int, Parameter(name="first-one")] = 0
+
+    @app.default
+    def main(*, d: dict[str, Options]):
+        o = d["k"]
+        values = {
+            "a": o.a,
+            "sub_group": o.sub_group.a,
+            "flat": o.flat.x,
+            "mapping": o.mapping,
+            "first_one": o.first_one,
+            "last_one": o.last_one,
+        }
+        return {k: v for k, v in values.items() if v}
+
+    if source == "cli":
+        tokens = f"--d.k.{keys}=5"
+    else:
+        tokens = []
+        config = 5
+        for key in reversed(keys.split(".")):
+            config = {key: config}
+        app.config = Dict({"d": {"k": config}})
+    assert app(tokens, exit_on_error=False) == expected
+
+
+@pytest.mark.parametrize(
+    "cmd_str, expected, expected_rest",
+    [
+        ("--d.k.size 1 2 a", {"pair": (1, 2)}, ("a",)),
+        ("--d.k.item 1 --d.k.item 2 a", {"items": [1, 2]}, ("a",)),
+        ("--d.k.label x y a", {"text": ("x", "y")}, ("a",)),
+        ("--d.k.point 1 2 a", {"point": (1, 2)}, ("a",)),
+    ],
+)
+def test_bind_dict_of_dataclass_with_renamed_fields_token_count(app, cmd_str, expected, expected_rest):
+    """A renamed field takes as many tokens as its own type needs."""
+    from dataclasses import dataclass, field
+
+    @dataclass
+    class Flat:
+        point: tuple[int, int] = (0, 0)
+
+    @dataclass
+    class Options:
+        pair: Annotated[tuple[int, int], Parameter(name="size")] = (0, 0)
+        items: Annotated[list[int], Parameter(name="item")] = field(default_factory=list)
+        text: Annotated[tuple[str, str] | str, Parameter(name="label")] = ""
+        flat: Annotated[Flat, Parameter(name="*")] = field(default_factory=Flat)
+
+    @app.default
+    def main(*rest: str, d: dict[str, Options]):
+        return d["k"], rest
+
+    if "point" in expected:
+        expected = {"flat": Flat(**expected)}
+    assert app(cmd_str, exit_on_error=False) == (Options(**expected), expected_rest)  # pyright: ignore[reportArgumentType]
+
+
+def test_bind_renamed_fields_below_dict_in_pydantic_model(app):
+    from pydantic import BaseModel
+
+    class Value(BaseModel):
+        first_one: Annotated[int, Parameter(name="last-one")] = 0
+        last_one: Annotated[int, Parameter(name="first-one")] = 0
+
+    class Model(BaseModel):
+        values: dict[str, Value]
+
+    @app.default
+    def main(*, d: Model):
+        return d.values["k"]
+
+    assert app("--d.values.k.first-one=5", exit_on_error=False) == Value(last_one=5)
+
+
+def test_bind_config_dotted_keys_with_flattened_fields(app):
+    """The keys of a flattened field don't shift which part of a config key is a dictionary key."""
+    from dataclasses import dataclass, field
+
+    from cyclopts.config import Dict
+
+    @dataclass
+    class Flat:
+        mapping: dict[str, int] = field(default_factory=dict)
+
+    @dataclass
+    class Options:
+        flat: Annotated[Flat, Parameter(name="*")]
+
+    @app.default
+    def main(*, d: dict[str, dict[str, Options]]):
+        return d
+
+    app.config = Dict({"d": {"j": {"k.1": {"mapping": {"x.y": 5}}}}})
+    assert app([], exit_on_error=False) == {"j": {"k.1": Options(Flat({"x.y": 5}))}}
+
+
+def test_bind_dict_of_pydantic_alias_from_config(app):
+    from pydantic import BaseModel, Field
+
+    from cyclopts.config import Dict
+
+    class Inner(BaseModel):
+        x: int = Field(alias="xValue")
+
+    class Model(BaseModel):
+        inner: Inner = Field(alias="innerModel")
+
+    @app.default
+    def main(*, d: dict[str, Model]):
+        return d["k"].inner.x
+
+    app.config = Dict({"d": {"k": {"innerModel": {"xValue": 5}}}})
+    assert app([], exit_on_error=False) == 5
 
 
 @pytest.mark.parametrize(
@@ -493,16 +644,18 @@ def test_bind_dataclass_with_dict_of_dataclass_field(app, tmp_path, source):
         ("--d.k.a=foo", r'Invalid value for --d\.k\.a: unable to convert "foo" into int'),
         ("--d.k.z=1", 'Unknown field "z" for Options'),
         ("--d.k.a.z=1", 'Unknown field "z" for Options'),
+        ("--d.k.alt.z=1", 'Unknown field "z" for Options'),
+        ("--d.k.no-flag=true", 'Unknown field "no-flag" for Options'),
     ],
 )
 def test_bind_dict_of_dataclass_from_keys_errors(app, cmd_str, match):
     from dataclasses import dataclass
 
-    from cyclopts import CoercionError
-
     @dataclass
     class Options:
         a: int = 1
+        b: Annotated[int, Parameter(name="alt")] = 1
+        flag: bool = False
 
     @app.default
     def main(d: dict[str, Options]):

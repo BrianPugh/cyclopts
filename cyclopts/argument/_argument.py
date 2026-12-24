@@ -70,6 +70,7 @@ from cyclopts.utils import UNSET, grouper, is_builtin, is_class_and_subclass, is
 from .utils import (
     enum_flag_from_dict,
     missing_keys_factory,
+    resolve_field_names,
     startswith,
 )
 
@@ -566,67 +567,42 @@ class Argument:
         )
 
     def _normalize_trailing_keys(self, trailing: tuple[str, ...]) -> tuple[str, ...]:
-        """Map kebab-case segments back to their canonical Python field names.
+        """Replace the field names in ``trailing`` with their canonical Python field names.
 
         Walks the type hint segment-by-segment:
 
         * Dynamic ``dict`` keys pass through unchanged (advance to the value type).
         * Segments addressing a structured type (pydantic / dataclass / attrs /
-          TypedDict / NamedTuple) are looked up in a ``{name_transform(name): name}``
-          map built from the type's field_infos; on hit, the segment is replaced
-          with the canonical name and the walk advances to that field's annotation.
+          TypedDict / NamedTuple) are looked up in :func:`_fields_by_name`; on hit,
+          the segment is replaced with the canonical name (preceded by the names of
+          the ``Parameter(name="*")`` fields that contain it) and the walk advances
+          to that field's annotation.
         * On miss or when the hint is unwalkable (plain scalar, unresolved forward
-          ref, etc.) remaining segments pass through unchanged — this preserves the
-          existing raw-snake_case behavior as a backward-compat fallback.
+          ref, etc.) remaining segments pass through unchanged.
         """
         name_transform = self.parameter.name_transform
-        if name_transform is None or not trailing:
-            return trailing
 
         # Seed from ``self.hint`` (not ``field_info.annotation``): for
         # ``**kwargs: SubConfig``, the annotation is ``SubConfig`` but the hint
         # is ``dict[str, SubConfig]`` — we need the wrapped form so the first
         # trailing segment is routed as a dict key rather than a field name.
-        hint = resolve(self.hint)
+        hint = self.hint
         out: list[str] = []
-        i = 0
-        while i < len(trailing):
-            segment = trailing[i]
-            hint = resolve_optional(hint)
-
-            if get_origin(hint) is dict:
+        for i, segment in enumerate(trailing):
+            resolved_hint = resolve_optional(resolve(hint))
+            if get_origin(resolved_hint) is dict:
                 out.append(segment)
-                args = get_args(hint)
+                args = get_args(resolved_hint)
                 hint = args[1] if len(args) > 1 else str
-                i += 1
                 continue
 
-            field_infos = {}
-            try:
-                field_infos = get_field_infos(hint)
-            except Exception:
-                pass
-            if not field_infos:
-                out.extend(trailing[i:])
-                break
-
-            # Build a kebab→canonical map from ``fi.names`` only.  Cyclopts's
-            # field_info extractors populate ``names`` with exactly the names
-            # the underlying library accepts (e.g. pydantic omits the python
-            # name when ``populate_by_name=False``); trust that.
-            name_map: dict[str, tuple[str, Any]] = {}
-            for canonical_name, fi in field_infos.items():
-                for alias in fi.names:
-                    name_map.setdefault(name_transform(alias), (canonical_name, fi.annotation))
-
-            match = name_map.get(segment)
+            # This argument's own fields are separate arguments, so its first key is never one of them.
+            match = _fields_by_name(hint, name_transform).get(segment) if i else None
             if match is None:
                 out.extend(trailing[i:])
                 break
-            canonical_name, next_hint = match
-            out.append(canonical_name)
-            hint = resolve(next_hint)
-            i += 1
+            keys, hint, name_transform = match
+            out.extend(keys)
 
         return tuple(out)
 
@@ -1896,6 +1872,38 @@ def _is_json_object_token(token: Token) -> bool:
     return isinstance(token.implicit_value, dict) or (
         token.implicit_value is UNSET and token.value.lstrip().startswith("{")
     )
+
+
+def _fields_by_name(
+    hint: Any, name_transform: Callable[[str], str]
+) -> dict[str, tuple[tuple[str, ...], Any, Callable[[str], str]]]:
+    """Map each name that a field of ``hint`` goes by to its python keys, annotation, and ``name_transform``.
+
+    The names on the help page take precedence over the names of the field itself, which a config may also use.
+    """
+    hint, parameter = Parameter.from_annotation(hint, Parameter(name_transform=name_transform))
+    inherited = Parameter(name_transform=parameter.name_transform)
+    hint = resolve_optional(resolve(hint))
+    shown = {}
+    fallback = {}
+    for member in get_args(hint) if is_union(hint) else (hint,):
+        try:
+            field_infos = get_field_infos(member)
+        except Exception:  # E.g. an unresolved forward reference.
+            continue
+        for key, field_info in field_infos.items():
+            _, field_parameter = Parameter.from_annotation(field_info.annotation, inherited)
+            transform = field_parameter.name_transform
+            match = ((key,), field_info.annotation, transform)
+            for name in resolve_field_names(field_parameter, field_info):
+                if name == "*":
+                    for child_name, (keys, *child) in _fields_by_name(field_info.annotation, transform).items():
+                        shown.setdefault(child_name, ((key, *keys), *child))
+                else:
+                    shown.setdefault(name, match)
+            for name in (*map(transform, field_info.names), *field_info.names, key):
+                fallback.setdefault(name, match)
+    return fallback | shown
 
 
 def _hint_at_keys(hint: Any, keys: tuple[str, ...]) -> Any:

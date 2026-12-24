@@ -530,21 +530,16 @@ def _convert_keyed_tokens(
 
     The keys of ``tokens`` are field names; see :meth:`.Argument._normalize_trailing_keys`.
     """
-    collection = _structured_arguments(type_, name or "--key", name_transform)
+    from cyclopts.argument.utils import walk_leaves
 
-    def assign(values, keys: tuple[str, ...]):
-        if isinstance(values, dict):
-            for key, value in values.items():
-                assign(value, (*keys, key))
-            return
+    collection = _structured_arguments(type_, name or "--key", name_transform)
+    for keys, leaf_tokens in walk_leaves(tokens):
         argument = max((x for x in collection if x.keys == keys[: len(x.keys)]), key=lambda x: len(x.keys))
         leftover = keys[len(argument.keys) :]
         if leftover and not argument._accepts_arbitrary_keywords:
             raise ValueError(f'Unknown field "{leftover[0]}" for {get_hint_name(type_)}.')
-        for token in values:
+        for token in leaf_tokens:
             argument.append(token.evolve(keys=leftover))
-
-    assign(tokens, ())
     return collection[0].convert_and_validate()
 
 
