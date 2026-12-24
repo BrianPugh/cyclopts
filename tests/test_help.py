@@ -2552,6 +2552,47 @@ def test_format_plain_formatter(console):
     assert actual == expected
 
 
+@pytest.mark.parametrize("help_format", ["plaintext", "markdown", "rst"])
+def test_plain_formatter_wraps_description_once(console, help_format):
+    """A long description must wrap after the option's name is added, not also before."""
+    app = App(name="test_app", help_formatter=PlainFormatter(), help_format=help_format, version_flags=[])
+
+    @app.default
+    def main(
+        *,
+        output: Annotated[
+            str,
+            Parameter(
+                help="Directory that receives the report. It is created when it does not exist, and nothing else changes."
+            ),
+        ] = "out",
+    ):
+        pass
+
+    with console.capture() as capture:
+        app(["--help"], console=console, result_action="return_value")
+
+    actual = [line.rstrip() for line in capture.get().split("Parameters:\n")[1].rstrip().splitlines()]
+    assert actual == [
+        "  --output STR: Directory that receives the report. It is created when",
+        "it does not exist, and nothing else changes. [default: out]",
+    ]
+
+
+def test_plain_formatter_blocks_fit_console_width(console):
+    app = App(name="test_app", help_formatter=PlainFormatter(), help_format="markdown", version_flags=[])
+
+    @app.default
+    def main(*, output: Annotated[str, Parameter(help="Before.\n\n---\n\nAfter.", show_default=False)] = "out"):
+        pass
+
+    with console.capture() as capture:
+        app(["--help"], console=console, result_action="return_value")
+
+    actual = [line.rstrip() for line in capture.get().split("Parameters:\n")[1].rstrip().splitlines()]
+    assert actual == ["  --output STR: Before.", "", "  " + "-" * 68, "", "  After."]
+
+
 def test_help_format_group_parameters_sphinx_only_directives(capture_format_group_parameters):
     """Test parameters with only directives and no other text."""
 
