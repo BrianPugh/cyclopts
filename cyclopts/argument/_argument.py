@@ -463,11 +463,11 @@ class Argument:
     @property
     def _use_pydantic_type_adapter(self) -> bool:
         return bool(
-            is_pydantic(self.hint)
+            is_pydantic(get_origin(self.hint) or self.hint)
             or (
                 is_union(self.hint)
                 and (
-                    any(is_pydantic(x) for x in get_args(self.hint))
+                    any(is_pydantic(get_origin(x) or x) for x in get_args(self.hint))
                     or get_annotated_discriminator(self.field_info.annotation)
                 )
             )
