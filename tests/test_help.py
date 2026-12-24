@@ -9,6 +9,7 @@ from typing import Annotated, Literal, Optional, TypedDict
 import attrs
 import pytest
 from pydantic import BaseModel, Field
+from rich.console import Console
 
 from cyclopts import App, Group, Parameter
 from cyclopts.argument import ArgumentCollection
@@ -2550,6 +2551,34 @@ def test_format_plain_formatter(console):
         """
     )
     assert actual == expected
+
+
+@pytest.mark.parametrize("help_format", ["plaintext", "markdown", "rst"])
+def test_plain_formatter_wraps_description_once(help_format):
+    """A long description must wrap after the option's name is added, not also before."""
+    app = App(name="test_app", help_formatter=PlainFormatter(), help_format=help_format, version_flags=[])
+
+    @app.default
+    def main(
+        *,
+        output: Annotated[
+            str,
+            Parameter(
+                help="Directory that receives the report. It is created when it does not exist, and nothing else changes."
+            ),
+        ] = "out",
+    ):
+        pass
+
+    console = Console(width=70, color_system=None)
+    with console.capture() as capture:
+        app(["--help"], console=console, result_action="return_value")
+
+    actual = [line.rstrip() for line in capture.get().split("Parameters:\n")[1].rstrip().splitlines()]
+    assert actual == [
+        "  --output STR: Directory that receives the report. It is created when",
+        "it does not exist, and nothing else changes. [default: out]",
+    ]
 
 
 def test_help_format_group_parameters_sphinx_only_directives(capture_format_group_parameters):

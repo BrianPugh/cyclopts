@@ -10,7 +10,11 @@ if TYPE_CHECKING:
     from cyclopts.help import HelpEntry, HelpPanel
 
 
-def _to_plain_text(obj: Any, console: "Console") -> str:
+# Wide enough that no description wraps.
+_UNWRAPPED_WIDTH = 10_000
+
+
+def _to_plain_text(obj: Any, console: "Console", *, wrap: bool = True) -> str:
     """Extract plain text from Rich renderables.
 
     Parameters
@@ -19,6 +23,9 @@ def _to_plain_text(obj: Any, console: "Console") -> str:
         Object to convert to plain text.
     console : ~rich.console.Console
         Console for rendering Rich objects.
+    wrap : bool
+        Wrap Rich objects to the console's width.
+        Set to :obj:`False` if the caller adds text to the first line, so that printing the result wraps it only once.
 
     Returns
     -------
@@ -39,7 +46,7 @@ def _to_plain_text(obj: Any, console: "Console") -> str:
 
         plain_console = Console(
             file=io.StringIO(),
-            width=console.width,
+            width=console.width if wrap else _UNWRAPPED_WIDTH,
             height=console.height,
             tab_size=console.tab_size,
             legacy_windows=console.legacy_windows,
@@ -53,7 +60,8 @@ def _to_plain_text(obj: Any, console: "Console") -> str:
         )
         with plain_console.capture() as capture:
             plain_console.print(obj, end="")
-        return capture.get().rstrip()
+        # Some renderables (e.g. Markdown) pad each line to the console's width.
+        return "\n".join(line.rstrip() for line in capture.get().splitlines()).rstrip()
 
     # Fallback for non-Rich objects
     return str(obj).rstrip()
@@ -108,7 +116,7 @@ class PlainFormatter:
             self._print_plain(console, f"{panel.title}:")
 
         for entry in panel.entries:
-            desc = _to_plain_text(entry.description, console)
+            desc = _to_plain_text(entry.description, console, wrap=False)
 
             # Format the entry line
             if entry.display_labels:
