@@ -734,9 +734,11 @@ def test_bind_none_string_optional_list_bool_flag_errors(app):
 def test_bind_none_string_optional_dict(app, assert_parse_args, none_str, hint):
     """Test that 'none' and 'null' strings are converted to None for an optional dict."""
 
-    @app.default
-    def default(value: hint = None):
+    def default(value=None):
         pass
+
+    default.__annotations__["value"] = hint
+    app.default(default)
 
     assert_parse_args(default, f"--value={none_str}", None)
 
