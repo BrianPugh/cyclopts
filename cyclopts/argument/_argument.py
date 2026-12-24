@@ -65,7 +65,15 @@ from cyclopts.field_info import (
 )
 from cyclopts.parameter import Parameter, get_parameters
 from cyclopts.token import Token
-from cyclopts.utils import UNSET, grouper, is_builtin, is_class_and_subclass, is_option_like, parse_version
+from cyclopts.utils import (
+    UNSET,
+    grouper,
+    is_builtin,
+    is_class_and_subclass,
+    is_iterable,
+    is_option_like,
+    parse_version,
+)
 
 from .utils import (
     enum_flag_from_dict,
@@ -1677,6 +1685,8 @@ class Argument:
             if not child.has_tokens:
                 continue
             keys = child.keys[len(self.keys) :]
+            # Use resolved_hint for checking iterable types (e.g., list[str] | None -> list[str])
+            origin = get_origin(child.resolved_hint) or child.resolved_hint
             if child._explicit_none:
                 out[keys[0]] = None
             elif child.parameter.count:
@@ -1688,40 +1698,24 @@ class Argument:
                 result = child._json()
                 if result or any(not token.keys for token in child.tokens):
                     out.setdefault(keys[0], {}).update(result)
-            # Use resolved_hint for checking iterable types (e.g., list[str] | None -> list[str])
-            elif (
-                _abstract_to_concrete_type_mapping.get(
-                    origin := (get_origin(child.resolved_hint) or child.resolved_hint), origin
-                )
-                in ITERABLE_TYPES
-            ):
+            elif _abstract_to_concrete_type_mapping.get(origin, origin) in ITERABLE_TYPES:
                 elements = out.setdefault(keys[-1], [])
-                element_hint = next(iter(get_args(child.resolved_hint)), None)
-                element_origin = get_origin(element_hint) or element_hint
-                element_is_iterable = (
-                    _abstract_to_concrete_type_mapping.get(element_origin, element_origin) in ITERABLE_TYPES
-                )
                 for token in child.tokens:
-                    value = token.implicit_value
-                    if value is not UNSET:
-                        # An empty config table (``items = {}``) holds no elements, same as ``[]``.
-                        if child._is_whole_implicit_value(token) or (isinstance(value, Mapping) and not value):
-                            elements.extend(value)
+                    if token.implicit_value is not UNSET:
+                        if is_iterable(token.implicit_value):  # An empty container (``--empty-*``, ``[]``, or ``{}``).
+                            elements.extend(token.implicit_value)
                         else:
-                            elements.append(value)
-                        continue
-                    value = token.value
-                    # Deserialize JSON strings (from update_argument_collection or the CLI) back to dict/list
-                    if isinstance(value, str) and value.strip() and value.strip()[0] in ("{", "["):
-                        import json
-
-                        try:
-                            value = json.loads(value)
-                        except json.JSONDecodeError:
-                            pass
-                    if isinstance(value, list) and not element_is_iterable and child._should_attempt_json_list(token):
-                        elements.extend(value)
+                            elements.append(token.implicit_value)
                     else:
+                        value = token.value
+                        # Deserialize JSON strings (from update_argument_collection) back to dict/list
+                        if isinstance(value, str) and value.strip() and value.strip()[0] in ("{", "["):
+                            import json
+
+                            try:
+                                value = json.loads(value)
+                            except json.JSONDecodeError:
+                                pass
                         elements.append(value)
             else:
                 token = child.tokens[0]
