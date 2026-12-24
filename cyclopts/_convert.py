@@ -731,7 +731,10 @@ def _convert_structured_type(
         else:
             tokens_per_element, consume_all = token_count(hint)
             tokens_per_element = max(tokens_per_element, 1)  # A bool field is one token here.
-            if tokens_per_element == 1:
+            if consume_all:  # E.g. a list field takes every remaining token.
+                value = convert(hint, token[i:])
+                i = len(token)
+            elif tokens_per_element == 1:
                 value = convert(hint, token[i])
                 i += 1
             else:

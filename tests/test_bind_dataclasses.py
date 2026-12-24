@@ -1026,3 +1026,29 @@ def test_bind_dataclass_final_wrapping_annotated(app, assert_parse_args):
         pass
 
     assert_parse_args(default, "--c.renamed-a=1 --c.renamed-b=5", Config(a=1, b=5))
+
+
+def test_bind_dataclass_accepts_keys_false_list_field(app, assert_parse_args):
+    """A list field of a class parsed like a tuple takes every remaining token."""
+
+    @dataclass
+    class Point:
+        x: int
+        y: int
+
+    @dataclass
+    class Path:
+        name: str
+        points: list[Point]
+
+    @dataclass
+    class Batch:
+        values: list[int]
+
+    @app.default
+    def default(batch: Annotated[Batch, Parameter(accepts_keys=False)]):
+        pass
+
+    assert_parse_args(default, "1 2", Batch([1, 2]))
+    assert cyclopts.convert(Batch, ["1", "2"]) == Batch([1, 2])
+    assert cyclopts.convert(Path, ["a", "1", "2", "3", "4"]) == Path("a", [Point(1, 2), Point(3, 4)])
