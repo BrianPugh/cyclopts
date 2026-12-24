@@ -426,3 +426,59 @@ def test_nested_meta_app_command_help(console):
     # Should show help for foo command
     assert "foo" in actual.lower()
     assert "value" in actual.lower()
+
+
+@pytest.mark.parametrize(
+    "command, wrapping_metas",
+    [
+        ("", {"--meta-param", "--mm-param"}),
+        ("normal-cmd", {"--meta-param", "--mm-param"}),
+        ("meta-cmd", {"--mm-param"}),
+        ("meta-sub nested", {"--mm-param"}),
+        ("flat-cmd", {"--mm-param"}),
+        ("meta-launched nested", {"--mm-param"}),
+        ("meta-meta-cmd", set()),
+    ],
+)
+def test_nested_meta_help_shows_only_wrapping_metas(console, command, wrapping_metas):
+    """A help page shows the parameters of exactly the metas that run before the command (#688)."""
+    app = App(name="test_app", console=console, result_action="return_value")
+    sub = App(name="meta-sub")
+    flat = App(name="flat")
+    launched = App(name="meta-launched")
+
+    def cmd():
+        pass
+
+    app.default(cmd)
+    app.command(cmd, name="normal-cmd")
+    sub.command(cmd, name="nested")
+    flat.command(cmd, name="flat-cmd")
+    launched.command(cmd, name="nested")
+
+    @app.meta.default
+    def meta(
+        *tokens: Annotated[str, Parameter(show=False, allow_leading_hyphen=True)],
+        meta_param: str = "a",
+    ):
+        app(tokens)
+
+    app.meta.command(cmd, name="meta-cmd")
+    app.meta.command(sub)
+    app.meta.command(flat, name="*")
+    app.meta.command(launched.meta, name="meta-launched")
+
+    @app.meta.meta.default
+    def meta_meta(
+        *tokens: Annotated[str, Parameter(show=False, allow_leading_hyphen=True)],
+        mm_param: str = "b",
+    ):
+        app.meta(tokens)
+
+    app.meta.meta.command(cmd, name="meta-meta-cmd")
+
+    with console.capture() as capture:
+        app.meta.meta([*command.split(), "--help"])
+
+    actual = capture.get()
+    assert {x for x in ("--meta-param", "--mm-param") if x in actual} == wrapping_metas

@@ -1338,15 +1338,18 @@ class App:
                 if app not in apps:
                     apps.append(app)
 
-            # Include parent metas from the stack if they exist
-            if last_app.app_stack.stack:
-                for app in last_app.app_stack.stack[-1]:
-                    # Include the app's meta if it exists and isn't already in the list
-                    if app._meta and app._meta not in apps:
-                        # Check if last_app is a command from the meta app
-                        is_meta_command = last_app in app._meta._commands.values()
-                        if not is_meta_command:
-                            apps.append(app._meta)
+            # Include the metas that wrap each app in the stack. A command registered on a meta
+            # is only wrapped by the metas deeper than that one.
+            for meta in last_app.app_stack.current_frame:
+                wrapping: list[App] = []
+                while (meta := meta._meta) is not None:
+                    commands = _combined_meta_command_mapping(meta, recurse_meta=False, recurse_parent_meta=False)
+                    owned = (c._resolved if isinstance(c, CommandSpec) else c for c in commands.values())
+                    if any(c in execution_path for c in owned):
+                        wrapping.clear()
+                    else:
+                        wrapping.insert(0, meta)
+                apps.extend(meta for meta in wrapping if meta not in apps)
 
             if last_app.app_stack.resolve("parse_mode") == "strict":
                 # Meta apps whose _meta_parent is the command itself are retained.
