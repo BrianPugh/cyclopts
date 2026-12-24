@@ -1,6 +1,7 @@
 import json
 import sys
-from collections.abc import MutableSequence
+from collections.abc import MutableSequence, MutableSet
+from collections.abc import Set as AbstractSet
 from dataclasses import dataclass, field
 from datetime import datetime
 from textwrap import dedent
@@ -28,6 +29,7 @@ from pydantic.alias_generators import to_camel
 from pydantic_core import core_schema
 
 from cyclopts import CoercionError, MissingArgumentError, Parameter, UnknownOptionError, ValidationError, convert
+from cyclopts.config import Dict
 from cyclopts.utils import parse_version
 
 
@@ -2050,6 +2052,136 @@ def test_pydantic_alias_default_config_json(app):
         return m
 
     assert app(["--m", '{"bee": 3}'], exit_on_error=False) == _AliasDefault(bee=3)
+
+
+def test_pydantic_repeatable_bool_flag_list(app):
+    """Repeatable boolean flag collections on Pydantic models should collect scalar implicit values."""
+
+    class Config(BaseModel):
+        flags: list[bool] = Field(default_factory=list)
+
+    @app.default
+    def main(cfg: Config):
+        return cfg
+
+    assert app(["--cfg.flags", "--cfg.no-flags", "--cfg.flags"], exit_on_error=False) == Config(
+        flags=[True, False, True]
+    )
+    assert app(["--cfg", '{"flags": []}'], exit_on_error=False) == Config(flags=[])
+
+
+def test_pydantic_iterable_field_with_null_elements(app):
+    """Null elements in JSON or config lists on Pydantic models should append None instead of extending."""
+
+    class Config(BaseModel):
+        items: list[int | None] = Field(default_factory=list)
+
+    @app.default
+    def main(cfg: Config):
+        return cfg
+
+    assert app(["--cfg", '{"items": [1, null, 2]}'], exit_on_error=False) == Config(items=[1, None, 2])
+    app.config = Dict({"cfg": {"items": [1, None, 2]}})
+    assert app([], exit_on_error=False) == Config(items=[1, None, 2])
+
+
+def test_pydantic_abstract_collection_fields(app):
+    """Abstract collection annotations on Pydantic models should serialize as lists in _json()."""
+
+    class Config(BaseModel):
+        seq: MutableSequence[int] = Field(default_factory=list)
+        mset: MutableSet[str] = Field(default_factory=set)
+        tags: AbstractSet[str] = Field(default_factory=set)
+
+    @app.default
+    def main(cfg: Config):
+        return cfg
+
+    result = app(
+        [
+            "--cfg.seq",
+            "1",
+            "--cfg.seq",
+            "2",
+            "--cfg.mset",
+            "a",
+            "--cfg.mset",
+            "b",
+            "--cfg.tags",
+            "x",
+            "--cfg.tags",
+            "y",
+        ],
+        exit_on_error=False,
+    )
+    assert list(result.seq) == [1, 2]
+    assert set(result.mset) == {"a", "b"}
+    assert set(result.tags) == {"x", "y"}
+
+
+def test_pydantic_list_field_empty_config_table(app):
+    """An empty config table for a list field holds no elements."""
+
+    class Config(BaseModel):
+        items: list[int] = Field(default_factory=lambda: [1])
+
+    @app.default
+    def main(cfg: Config):
+        return cfg
+
+    app.config = Dict({"cfg": {"items": {}}})
+    assert app([], exit_on_error=False) == Config(items=[])
+
+
+@pytest.mark.parametrize(
+    "hint, expected",
+    [
+        (list[int], []),
+        (set[int], set()),
+        (tuple[int, ...], ()),
+        (tuple[list[int], ...], ()),
+        (MutableSet[int], set()),
+    ],
+)
+def test_pydantic_iterable_field_empty_list(app, hint, expected):
+    """An empty list from a config or JSON holds no elements, whatever the collection type."""
+
+    class Config(BaseModel):
+        items: hint  # pyright: ignore[reportInvalidTypeForm]
+
+    @app.default
+    def main(cfg: Config):
+        return cfg
+
+    assert app(["--cfg", '{"items": []}'], exit_on_error=False).items == expected
+    app.config = Dict({"cfg": {"items": []}})
+    assert app([], exit_on_error=False).items == expected
+
+
+@pytest.mark.parametrize(
+    "hint",
+    [
+        list[Any],
+        list[list[int]],
+        list[Annotated[list[int], Field(max_length=2)]],
+        list[list[int] | int],
+        list[list[int] | None],
+    ],
+)
+@pytest.mark.parametrize("value", [[[1, 2], [3]], [[1, 2]], [[]]])
+def test_pydantic_nested_list_field_keeps_nesting(app, hint, value):
+    """Each inner list is a single element of the outer list."""
+
+    class Config(BaseModel):
+        items: hint  # pyright: ignore[reportInvalidTypeForm]
+
+    @app.default
+    def main(cfg: Config):
+        return cfg
+
+    assert app(["--cfg", json.dumps({"items": value})], exit_on_error=False).items == value
+    app.config = Dict({"cfg": {"items": value}})
+    assert app([], exit_on_error=False).items == value
 
 
 class _TagAliasModel(BaseModel):

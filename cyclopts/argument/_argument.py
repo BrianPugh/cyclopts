@@ -65,7 +65,15 @@ from cyclopts.field_info import (
 )
 from cyclopts.parameter import Parameter, get_parameters
 from cyclopts.token import Token
-from cyclopts.utils import UNSET, grouper, is_builtin, is_class_and_subclass, is_option_like, parse_version
+from cyclopts.utils import (
+    UNSET,
+    grouper,
+    is_builtin,
+    is_class_and_subclass,
+    is_iterable,
+    is_option_like,
+    parse_version,
+)
 
 from .utils import (
     enum_flag_from_dict,
@@ -1091,7 +1099,7 @@ class Argument:
             out = UNSET
             if (
                 self._enum_flag_type
-                and is_union(self.resolved_hint)
+                and is_union(self.hint)
                 and not any(token.keys for token in self.tokens)
                 and not any(child.has_tokens for child in self.children)
             ):
@@ -1723,6 +1731,8 @@ class Argument:
             if not child.has_tokens:
                 continue
             keys = child.keys[len(self.keys) :]
+            # Use resolved_hint for checking iterable types (e.g., list[str] | None -> list[str])
+            origin = get_origin(child.resolved_hint) or child.resolved_hint
             if child._explicit_none:
                 out[keys[0]] = None
             elif child.parameter.count:
@@ -1734,11 +1744,14 @@ class Argument:
                 result = child._json()
                 if result or any(not token.keys for token in child.tokens):
                     out.setdefault(keys[0], {}).update(result)
-            # Use resolved_hint for checking iterable types (e.g., list[str] | None -> list[str])
-            elif (get_origin(child.resolved_hint) or child.resolved_hint) in ITERABLE_TYPES:
+            elif _abstract_to_concrete_type_mapping.get(origin, origin) in ITERABLE_TYPES:
+                elements = out.setdefault(keys[-1], [])
                 for token in child.tokens:
                     if token.implicit_value is not UNSET:
-                        out.setdefault(keys[-1], []).extend(token.implicit_value)
+                        if is_iterable(token.implicit_value):  # An empty container (``--empty-*``, ``[]``, or ``{}``).
+                            elements.extend(token.implicit_value)
+                        else:
+                            elements.append(token.implicit_value)
                     else:
                         value = token.value
                         # Deserialize JSON strings (from update_argument_collection) back to dict/list
@@ -1749,7 +1762,7 @@ class Argument:
                                 value = json.loads(value)
                             except json.JSONDecodeError:
                                 pass
-                        out.setdefault(keys[-1], []).append(value)
+                        elements.append(value)
             else:
                 token = child.tokens[0]
                 out[keys[0]] = token.value if token.implicit_value is UNSET else token.implicit_value
