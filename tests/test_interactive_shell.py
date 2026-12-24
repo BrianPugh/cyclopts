@@ -381,6 +381,48 @@ def test_interactive_shell_unbalanced_quote(app, mocker, console):
     )
 
 
+@pytest.mark.parametrize(
+    "line, expected",
+    [
+        (r"foo C:\data\new.txt", r"C:\data\new.txt"),
+        (r"foo --path=C:\data\new.txt", r"C:\data\new.txt"),
+        (r'foo "C:\my data\new.txt"', r"C:\my data\new.txt"),
+        (r"foo \\server\share", r"\\server\share"),
+        ("foo C:\\data\\", "C:\\data\\"),
+        ('foo "C:\\my data\\"', "C:\\my data\\"),
+    ],
+)
+def test_interactive_shell_windows_path(app, mocker, monkeypatch, line, expected):
+    """Backslashes typed on Windows are path separators, not escapes."""
+    monkeypatch.setattr("sys.platform", "win32")
+    mocker.patch("builtins.input", side_effect=[line, "quit"])
+    actual = []
+
+    @app.command
+    def foo(path: str):
+        actual.append(path)
+
+    app.interactive_shell()
+
+    assert actual == [expected]
+
+
+@pytest.mark.parametrize("platform", ["linux", "darwin"])
+def test_interactive_shell_posix_backslash_escape(app, mocker, monkeypatch, platform):
+    """Elsewhere, a backslash escapes a space, as it does in a shell."""
+    monkeypatch.setattr("sys.platform", platform)
+    mocker.patch("builtins.input", side_effect=[r"foo my\ file", "quit"])
+    actual = []
+
+    @app.command
+    def foo(path: str):
+        actual.append(path)
+
+    app.interactive_shell()
+
+    assert actual == ["my file"]
+
+
 def test_interactive_shell_keyboard_interrupt_clears_typed_line(app, mocker, readline):
     """Ctrl-C with text on the line should discard the line, not exit the shell."""
     mocker.patch("builtins.input", side_effect=[KeyboardInterrupt(), "foo 1", "quit"])

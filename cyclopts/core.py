@@ -1,6 +1,7 @@
 import importlib
 import inspect
 import os
+import shlex
 import sys
 from collections.abc import Callable, Coroutine, Iterable, Iterator, Sequence
 from contextlib import nullcontext, suppress
@@ -2167,13 +2168,17 @@ class App:
 
         return command, bound, ignored
 
-    def _normalize_tokens(self, tokens: None | str | Iterable[str]) -> list[str]:
+    def _normalize_tokens(
+        self,
+        tokens: None | str | Iterable[str],
+        split: Callable[[str], list[str]] = shlex.split,
+    ) -> list[str]:
         """Tokenize ``tokens``, reporting a failure like any other parse error.
 
         Must be called inside an :attr:`app_stack` context so error settings resolve.
         """
         try:
-            return self._expand_argfiles(normalize_tokens(tokens))
+            return self._expand_argfiles(normalize_tokens(tokens, split))
         except CycloptsError as e:
             self._handle_parse_error(e, [])
 
@@ -3136,6 +3141,8 @@ class App:
         Ctrl-C clears a partially typed line; on an empty line it exits the shell.
         Ctrl-C during a command returns to the prompt unless
         :attr:`App.suppress_keyboard_interrupt` is :obj:`False`.
+        Lines are split into tokens like in a POSIX shell, except that a backslash is an
+        ordinary character on Windows, where it is the path separator.
 
         Parameters
         ----------
@@ -3193,6 +3200,8 @@ class App:
             import readline
         except ImportError:  # pragma: no cover
             readline = None
+
+        from cyclopts._edit import _split_command
 
         if quit is None:
             quit = ["q", "quit", "exit"]
@@ -3264,7 +3273,7 @@ class App:
                     previous_line = user_input + "\n"
 
                     try:
-                        tokens = self._normalize_tokens(user_input)
+                        tokens = self._normalize_tokens(user_input, _split_command)
                     except CycloptsError:
                         # ``_normalize_tokens`` already reported the error (respecting
                         # ``exit_on_error``); keep the shell running.

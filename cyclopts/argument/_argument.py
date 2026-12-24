@@ -36,6 +36,7 @@ from cyclopts.annotations import (
     is_bool_flag,
     is_dataclass,
     is_enum_flag,
+    is_generic_class_alias,
     is_namedtuple,
     is_nonetype,
     is_pydantic,
@@ -65,7 +66,15 @@ from cyclopts.field_info import (
 )
 from cyclopts.parameter import Parameter, get_parameters
 from cyclopts.token import Token
-from cyclopts.utils import UNSET, grouper, is_builtin, is_class_and_subclass, is_option_like, parse_version
+from cyclopts.utils import (
+    UNSET,
+    grouper,
+    is_builtin,
+    is_class_and_subclass,
+    is_iterable,
+    is_option_like,
+    parse_version,
+)
 
 from .utils import (
     enum_flag_from_dict,
@@ -285,6 +294,10 @@ class Argument:
                 if key_type is not str:
                     raise TypeError('Dictionary type annotations must have "str" keys.')
                 self._default = val_type
+            elif is_generic_class_alias(hint) and field_infos:
+                self._missing_keys_checker = missing_keys_factory(get_field_infos)
+                self._accepts_keywords = True
+                self._update_lookup(field_infos)
             elif is_typeddict(hint):
                 self._missing_keys_checker = missing_keys_factory(_typed_dict_field_infos)
                 self._accepts_keywords = True
@@ -325,7 +338,8 @@ class Argument:
 
             self._accepts_keywords = True
             self._missing_keys_checker = missing_keys_factory(_generic_class_field_infos)
-            for i, field_info in enumerate(signature_parameters(hint.__init__).values()):
+            cls = origin if is_generic_class_alias(hint) else hint
+            for i, field_info in enumerate(signature_parameters(cls.__init__).values()):
                 if i == 0 and field_info.name == "self":
                     continue
                 if field_info.kind is field_info.VAR_KEYWORD:
@@ -429,6 +443,17 @@ class Argument:
     def _explicit_none(self) -> bool:
         """A lone ``null`` whose annotation allows ``None``, or whose default is ``None`` (``x: int = None``)."""
         return self._lone_null and (self._allows_none or self.field_info.default is None)
+
+    @property
+    def _is_none_string(self) -> bool:
+        """A lone keyless "none"/"null" string whose annotation allows ``None``."""
+        return (
+            len(self.tokens) == 1
+            and not self.tokens[0].keys
+            and self.tokens[0].implicit_value is UNSET
+            and self.tokens[0].value.lower() in {"none", "null"}
+            and self._allows_none
+        )
 
     @property
     def _allows_none(self) -> bool:
@@ -894,6 +919,27 @@ class Argument:
             raise CoercionError(token=token, argument=self, msg="Count values must be non-negative.")
         return count
 
+    def _pydantic_validate(self, value: Any, hint: Any = UNSET, config: Any = None) -> Any:
+        import pydantic
+
+        hint = self.field_info.annotation if hint is UNSET else hint
+        validate = pydantic.TypeAdapter(hint, config=config).validate_python
+        # ``_json`` is keyed by python field names; ``by_name`` (pydantic>=2.11) lets aliased fields accept them.
+        if parse_version(pydantic.__version__) >= (2, 11):
+            return validate(value, by_name=True)
+        return validate(value)
+
+    def _pydantic_accepts(self, value: str) -> bool:
+        """Whether this argument's type accepts the string, e.g. ``str | None``, with or without its constraints."""
+        origin = get_origin(self.resolved_hint) or self.resolved_hint
+        is_iterable = _abstract_to_concrete_type_mapping.get(origin, origin) in ITERABLE_TYPES
+        for hint in (self.field_info.annotation, self.resolved_hint | None):
+            # The model that allows arbitrary types isn't part of this argument's annotation.
+            with suppress(Exception):
+                self._pydantic_validate([value] if is_iterable else value, hint, {"arbitrary_types_allowed": True})
+                return True
+        return False
+
     def _convert_pydantic(self):
         if self.has_tokens:
             import pydantic
@@ -904,15 +950,29 @@ class Argument:
                     # listed spelling rather than the raw input (e.g. Enum ``RED`` -> ``red``).
                     child.tokens = child._validate_choices(child._expand_json_list_tokens(child.tokens))
             keyless_value = self._keyless_json_value()
-            unstructured_data = self._json() if keyless_value is UNSET else keyless_value
             try:
-                adapter = pydantic.TypeAdapter(self.field_info.annotation)
-                # The dict is keyed by python field names; ``by_name`` (pydantic>=2.11) lets aliased fields accept them.
-                if parse_version(pydantic.__version__) >= (2, 11):
-                    return adapter.validate_python(unstructured_data, by_name=True)
-                return adapter.validate_python(unstructured_data)
-            except pydantic.ValidationError as e:
-                self._handle_pydantic_validation_error(e, value=keyless_value)
+                return self._pydantic_validate(self._json() if keyless_value is UNSET else keyless_value)
+            except Exception as e:  # A user's validator may raise anything for a "none" that it doesn't expect.
+                error = e
+
+            # Pydantic doesn't read "none" as ``None``. Only a retry, since a model may accept the string itself.
+            none_arguments = [
+                x
+                for x in (self, *self.children_recursive)
+                if x._is_none_string and not x._pydantic_accepts(x.tokens[0].value)
+            ]
+            if none_arguments:
+                for argument in none_arguments:
+                    argument.tokens = [argument.tokens[0].evolve(implicit_value=None)]
+                try:
+                    return self._pydantic_validate(self._json() if keyless_value is UNSET else None)
+                except pydantic.ValidationError as e:
+                    error = e
+                except Exception:  # E.g. a user's validator that doesn't handle ``None``.
+                    pass
+            if not isinstance(error, pydantic.ValidationError):
+                raise error
+            self._handle_pydantic_validation_error(error, value=keyless_value)
         else:
             return UNSET
 
@@ -1021,7 +1081,7 @@ class Argument:
             out = UNSET
             if (
                 self._enum_flag_type
-                and is_union(self.resolved_hint)
+                and is_union(self.hint)
                 and not any(token.keys for token in self.tokens)
                 and not any(child.has_tokens for child in self.children)
             ):
@@ -1653,6 +1713,8 @@ class Argument:
             if not child.has_tokens:
                 continue
             keys = child.keys[len(self.keys) :]
+            # Use resolved_hint for checking iterable types (e.g., list[str] | None -> list[str])
+            origin = get_origin(child.resolved_hint) or child.resolved_hint
             if child._explicit_none:
                 out[keys[0]] = None
             elif child.parameter.count:
@@ -1664,11 +1726,14 @@ class Argument:
                 result = child._json()
                 if result or any(not token.keys for token in child.tokens):
                     out.setdefault(keys[0], {}).update(result)
-            # Use resolved_hint for checking iterable types (e.g., list[str] | None -> list[str])
-            elif (get_origin(child.resolved_hint) or child.resolved_hint) in ITERABLE_TYPES:
+            elif _abstract_to_concrete_type_mapping.get(origin, origin) in ITERABLE_TYPES:
+                elements = out.setdefault(keys[-1], [])
                 for token in child.tokens:
                     if token.implicit_value is not UNSET:
-                        out.setdefault(keys[-1], []).extend(token.implicit_value)
+                        if is_iterable(token.implicit_value):  # An empty container (``--empty-*``, ``[]``, or ``{}``).
+                            elements.extend(token.implicit_value)
+                        else:
+                            elements.append(token.implicit_value)
                     else:
                         value = token.value
                         # Deserialize JSON strings (from update_argument_collection) back to dict/list
@@ -1679,7 +1744,7 @@ class Argument:
                                 value = json.loads(value)
                             except json.JSONDecodeError:
                                 pass
-                        out.setdefault(keys[-1], []).append(value)
+                        elements.append(value)
             else:
                 token = child.tokens[0]
                 out[keys[0]] = token.value if token.implicit_value is UNSET else token.implicit_value

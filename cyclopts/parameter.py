@@ -595,7 +595,8 @@ class Parameter:
     def resolve_converter(self, type_: type) -> Callable | None:
         """Resolve this parameter's converter, handling string converters.
 
-        If the converter is a string, it is looked up as a method on the given type.
+        If the converter is a string, it is looked up as a method on the given type,
+        ignoring any ``Annotated``, ``Optional``, or ``NewType`` wrapper.
 
         Parameters
         ----------
@@ -617,7 +618,7 @@ class Parameter:
         if callable(self.converter):
             return self.converter
         # String converter - resolve to method on type (raises AttributeError if not found)
-        return getattr(type_, self.converter)
+        return getattr(resolve(type_), self.converter)
 
     def __call__(self, obj: T) -> T:
         """Decorator interface for annotating a function/class with a :class:`Parameter`.
