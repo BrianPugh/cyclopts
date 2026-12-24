@@ -430,6 +430,21 @@ class Argument:
         return self._lone_null and (self._allows_none or self.field_info.default is None)
 
     @property
+    def _explicit_none_string(self) -> bool:
+        """A lone keyless "none"/"null" string given to an optional dict or Pydantic model."""
+        if not (
+            len(self.tokens) == 1
+            and not self.tokens[0].keys
+            and self.tokens[0].implicit_value is UNSET
+            and self.tokens[0].value.lower() in ("none", "null")
+            and not any(child.has_tokens for child in self.children)
+            and self._allows_none
+        ):
+            return False
+        resolved = self.resolved_hint
+        return dict in (resolved, get_origin(resolved)) or is_pydantic(resolved)
+
+    @property
     def _allows_none(self) -> bool:
         if self.field_info.is_any:  # ``self.hint`` reads these as ``str``.
             return True
@@ -985,7 +1000,7 @@ class Argument:
 
         if not self.parse:
             out = UNSET
-        elif self._explicit_none:
+        elif self._explicit_none or self._explicit_none_string:
             # The whole value is ``None``, so no child (e.g. a required field of ``Foo | None``) converts alone.
             for child in self.children_recursive:
                 child._marked = True
@@ -1677,7 +1692,7 @@ class Argument:
             if not child.has_tokens:
                 continue
             keys = child.keys[len(self.keys) :]
-            if child._explicit_none:
+            if child._explicit_none or child._explicit_none_string:
                 out[keys[0]] = None
             elif child.parameter.count:
                 out[keys[0]] = child._count_value()

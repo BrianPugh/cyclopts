@@ -727,3 +727,115 @@ def test_bind_none_string_optional_list_bool_flag_errors(app):
 
     with pytest.raises(CoercionError):
         app.parse_args(["--flag", "--flag=none"], exit_on_error=False)
+
+
+@pytest.mark.parametrize("none_str", NONE_STRINGS)
+@pytest.mark.parametrize("hint", [dict[str, int] | None, None | dict[str, int], dict | None])
+def test_bind_none_string_optional_dict(app, assert_parse_args, none_str, hint):
+    """Test that 'none' and 'null' strings are converted to None for an optional dict."""
+
+    @app.default
+    def default(value: hint = None):
+        pass
+
+    assert_parse_args(default, f"--value={none_str}", None)
+
+
+def test_bind_none_string_dict_still_rejected(app):
+    from cyclopts.exceptions import CoercionError
+
+    @app.default
+    def default(value: dict[str, int] | None = None):
+        pass
+
+    with pytest.raises(CoercionError):
+        app.parse_args(["--value", "abc"], exit_on_error=False)
+
+
+def test_bind_none_string_non_optional_dict_rejected(app):
+    from cyclopts.exceptions import CoercionError
+
+    @app.default
+    def non_optional(value: dict[str, int]):
+        pass
+
+    with pytest.raises(CoercionError):
+        app.parse_args(["--value", "none"], exit_on_error=False)
+
+
+def test_bind_none_string_dict_or_str_or_none_stays_str(app, assert_parse_args):
+    @app.default
+    def default(value: dict[str, int] | str | None = None):
+        pass
+
+    assert_parse_args(default, "--value=none", "none")
+
+
+def test_bind_none_string_optional_dict_from_config():
+    from cyclopts import App
+    from cyclopts.config import Dict
+
+    app = App(config=Dict({"value": "none"}))
+
+    @app.default
+    def default(value: dict[str, int] | None = None):
+        pass
+
+    _, bound, _ = app.parse_args([], exit_on_error=False)
+    assert bound.arguments["value"] is None
+
+
+def test_bind_none_string_optional_dict_field(app, assert_parse_args):
+    from dataclasses import dataclass
+
+    @dataclass
+    class Options:
+        mapping: dict[str, int] | None = None
+
+    @app.default
+    def default(options: Options | None = None):
+        pass
+
+    assert_parse_args(default, "--options.mapping=none", Options(mapping=None))
+
+
+pydantic = pytest.importorskip("pydantic")
+
+
+class Model(pydantic.BaseModel):
+    a: int = 1
+
+
+class Container(pydantic.BaseModel):
+    model: Model | None = None
+    mapping: dict[str, int] | None = None
+
+
+@pytest.mark.parametrize("none_str", NONE_STRINGS)
+def test_bind_none_string_optional_pydantic_model(app, assert_parse_args, none_str):
+    """Test that 'none' and 'null' strings are converted to None for an optional Pydantic model."""
+
+    @app.default
+    def default(value: Model | None = None):
+        pass
+
+    assert_parse_args(default, f"--value={none_str}", None)
+
+
+def test_bind_none_string_optional_pydantic_model_rejects_other_strings(app):
+    from cyclopts.exceptions import CycloptsError
+
+    @app.default
+    def default(value: Model | None = None):
+        pass
+
+    with pytest.raises(CycloptsError):
+        app.parse_args(["--value", "abc"], exit_on_error=False)
+
+
+def test_bind_none_string_optional_pydantic_fields(app, assert_parse_args):
+    @app.default
+    def default(container: Container):
+        pass
+
+    assert_parse_args(default, "--container.model=none --container.mapping=null", Container(model=None, mapping=None))
