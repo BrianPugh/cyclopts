@@ -145,6 +145,7 @@ class CommandSpec:
             _apply_parent_groups_to_kwargs(app_kwargs, parent_app)
 
             self._resolved = App(name=self.name, **app_kwargs)
+            self._resolved._instantiating_module_name = parent_app._instantiating_module_name
             self._resolved.default(target)
 
         # Apply registration-time overrides to the resolved App

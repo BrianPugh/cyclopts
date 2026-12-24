@@ -1,4 +1,7 @@
 import inspect
+import os
+import re
+import typing
 from collections.abc import Collection as AbcCollection
 from collections.abc import Container as AbcContainer
 from collections.abc import Iterable, Sequence
@@ -12,7 +15,7 @@ from decimal import Decimal
 from enum import Enum, auto
 from fractions import Fraction
 from pathlib import Path
-from typing import Annotated, Any, Literal, Optional, Union
+from typing import Annotated, Any, Final, Literal, LiteralString, Optional, TypeVar, Union
 from unittest.mock import Mock
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -160,6 +163,55 @@ def test_coerce_int():
 
 
 @pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("30.0", 30),
+        ("0.9", 1),
+        ("1.49", 1),
+        ("1.5", 2),
+        ("2.5", 2),
+        ("-0.5", 0),
+        ("-1.5", -2),
+    ],
+)
+def test_coerce_int_rounds_a_decimal(value, expected):
+    assert expected == convert(int, [value])
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("12345678901234567890.0", 12345678901234567890),
+        ("9007199254740993.0e0", 9007199254740993),
+    ],
+)
+def test_coerce_int_decimal_keeps_precision(value, expected):
+    assert expected == convert(int, [value])
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("1e3", 1000),
+        ("1E6", 1000000),
+        ("-2e2", -200),
+        ("+5e0", 5),
+        ("15e-1", 2),
+        ("12345678901234567890e0", 12345678901234567890),
+    ],
+)
+def test_coerce_int_scientific_notation(value, expected):
+    """An exponent without a decimal point is read like one with it ("1e3" like "1.0e3")."""
+    assert expected == convert(int, [value])
+
+
+@pytest.mark.parametrize("value", ["1.0.0", "a.b", "inf.", "nan.", "1.0e999999999999", "1e999999999999", "e", "1e"])
+def test_coerce_int_invalid_decimal(value):
+    with pytest.raises(CoercionError):
+        convert(int, [value])
+
+
+@pytest.mark.parametrize(
     ("hint", "value"),
     [
         (int, "1.0e309"),
@@ -236,6 +288,57 @@ def test_coerce_unknown_zoneinfo_key_cli(app):
 
     with pytest.raises(SystemExit) as exc:
         app(["--tz=Not/AZone"], print_error=False)
+
+    assert exc.value.code == 2
+
+
+@pytest.mark.parametrize("hint", [re.Pattern, re.Pattern[str], typing.Pattern, typing.Pattern[str]])
+def test_coerce_re_pattern(hint):
+    out = convert(hint, [r"v\d+"])
+    assert out == re.compile(r"v\d+")
+
+
+@pytest.mark.parametrize("hint", [re.Pattern[bytes], typing.Pattern[bytes]])
+def test_coerce_re_pattern_bytes(hint):
+    assert convert(hint, ["ab+"]) == re.compile(b"ab+")
+
+
+@pytest.mark.parametrize("hint", [re.Pattern, re.Pattern[bytes], typing.Pattern, typing.Pattern[bytes]])
+def test_coerce_re_pattern_invalid(hint):
+    with pytest.raises(CoercionError) as exc:
+        convert(hint, ["a("])
+
+    assert exc.value.token is not None
+    assert exc.value.token.value == "a("
+
+
+@pytest.mark.parametrize("hint", [re.Pattern, typing.Pattern])
+def test_coerce_re_pattern_cli(app, assert_parse_args, hint):
+    @app.default
+    def main(
+        pattern: hint,  # pyright: ignore[reportInvalidTypeForm]
+        *,
+        only: Optional[hint] = None,  # pyright: ignore[reportInvalidTypeForm]
+        exclude: list[hint] | None = None,  # pyright: ignore[reportInvalidTypeForm]
+    ):
+        pass
+
+    assert_parse_args(
+        main,
+        "^a.*z$ --only=a --exclude=b+ --exclude=c?",
+        re.compile("^a.*z$"),
+        only=re.compile("a"),
+        exclude=[re.compile("b+"), re.compile("c?")],
+    )
+
+
+def test_coerce_re_pattern_invalid_cli(app):
+    @app.default
+    def main(pattern: re.Pattern):
+        pytest.fail("An invalid regex must not reach the command.")
+
+    with pytest.raises(SystemExit) as exc:
+        app(["a("], print_error=False)
 
     assert exc.value.code == 2
 
@@ -534,6 +637,13 @@ def test_coerce_list_of_tuple_str_single_2():
     _assert_tuple(("bar",), res[1])
 
 
+@pytest.mark.parametrize("type_", [list[tuple[int, int]], set[tuple[int, int]], list[tuple[int, int]] | None])
+def test_coerce_list_of_tuple_non_divisible(type_):
+    """Leftover tokens are an error, like they are for ``tuple[tuple[int, int], ...]``."""
+    with pytest.raises(CoercionError, match="expected multiple of 2 but got 3"):
+        convert(type_, ["1", "2", "3"])
+
+
 def test_coerce_bare_list():
     # Implicit element type: str
     assert ["123", "456"] == convert(list, ["123", "456"])
@@ -711,6 +821,24 @@ def test_coerce_path():
     assert Path("foo") == convert(Path, ["foo"])
 
 
+@pytest.mark.parametrize(
+    "type_, expected",
+    [
+        (os.PathLike, Path("foo")),
+        (os.PathLike[str], Path("foo")),
+        (Optional[os.PathLike[str]], Path("foo")),
+        (list[os.PathLike], [Path("foo")]),
+        (list[os.PathLike[str]], [Path("foo")]),
+    ],
+)
+def test_coerce_pathlike(type_, expected):
+    assert convert(type_, ["foo"]) == expected
+
+
+def test_coerce_pathlike_tuple():
+    assert convert(tuple[os.PathLike[str], int], ["foo", "3"]) == (Path("foo"), 3)
+
+
 def test_coerce_any():
     assert "foo" == convert(Any, ["foo"])
 
@@ -740,6 +868,11 @@ def test_coerce_date():
 def test_coerce_date_other_iso_formats():
     expected = date(year=2021, month=1, day=4)
     assert expected == convert(date, ["2021-W01-1"])
+
+
+@pytest.mark.parametrize("input_string", [" 1956-01-31", "1956-01-31 ", "\t1956-01-31\n"])
+def test_coerce_date_surrounding_whitespace(input_string):
+    assert date(1956, 1, 31) == convert(date, [input_string])
 
 
 @pytest.mark.parametrize(
@@ -839,6 +972,11 @@ def test_coerce_time(input_string, expected):
     assert expected == convert(time, [input_string])
 
 
+@pytest.mark.parametrize("input_string", [" 10:30", "10:30 ", "\t10:30\n"])
+def test_coerce_time_surrounding_whitespace(input_string):
+    assert time(10, 30) == convert(time, [input_string])
+
+
 @pytest.mark.parametrize("input_string", ["25:00", "10:61", "noon", "", "10:30:15 PM"])
 def test_coerce_time_invalid_format(input_string):
     with pytest.raises(CoercionError):
@@ -900,6 +1038,67 @@ def test_coerce_timezone(input_string, expected):
 def test_coerce_timezone_invalid_format(input_string):
     with pytest.raises(CoercionError):
         convert(timezone, [input_string])
+
+
+def test_coerce_literal_string():
+    assert convert(LiteralString, ["hello"]) == "hello"
+    assert convert(list[LiteralString], ["a", "b"]) == ["a", "b"]
+    assert convert(Optional[LiteralString], ["a"]) == "a"
+    assert convert(Annotated[LiteralString, Parameter(name="--y")], ["a"]) == "a"
+
+
+def test_coerce_final():
+    assert convert(Final[int], ["3"]) == 3
+    assert convert(Annotated[Final[int], Parameter(name="--y")], ["3"]) == 3
+
+
+def test_final_dataclass_field(app, assert_parse_args):
+    @dataclass
+    class User:
+        age: Final[int] = 1
+
+    @app.default
+    def default(user: User):
+        pass
+
+    assert_parse_args(default, "--user.age 7", User(age=7))
+
+
+def test_bare_final_dataclass_field(app, assert_parse_args):
+    @dataclass
+    class User:
+        age: Final = 1
+        name: Final = "a"
+        admin: Final = False
+
+    @app.default
+    def default(user: User):
+        pass
+
+    assert_parse_args(default, "--user.age 7 --user.name x --user.admin", User(age=7, name="x", admin=True))  # pyright: ignore[reportArgumentType]
+
+
+Bounded = TypeVar("Bounded", bound=int)
+Constrained = TypeVar("Constrained", int, str)
+Unbounded = TypeVar("Unbounded")
+
+
+@pytest.mark.parametrize(
+    "hint,token,expected",
+    [
+        (Bounded, "7", 7),
+        (Constrained, "7", 7),
+        (Constrained, "a", "a"),
+        (Unbounded, "7", "7"),
+        (list[Bounded], "7", [7]),  # pyright: ignore[reportGeneralTypeIssues]
+    ],
+)
+def test_type_var(app, assert_parse_args, hint, token, expected):
+    @app.default
+    def default(value: hint):  # pyright: ignore
+        pass
+
+    assert_parse_args(default, token, expected)
 
 
 def test_coerce_date_invalid_format():

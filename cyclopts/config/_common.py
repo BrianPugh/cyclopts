@@ -21,6 +21,15 @@ if TYPE_CHECKING:
     from cyclopts.core import App
 
 
+def _stringify_keys(node: Any) -> Any:
+    """Recursively convert mapping keys to strings; e.g. YAML reads the ``80`` of ``80: web`` as an integer."""
+    if isinstance(node, dict):
+        return {k if isinstance(k, str) else str(k): _stringify_keys(v) for k, v in node.items()}
+    if isinstance(node, list):
+        return [_stringify_keys(v) for v in node]
+    return node
+
+
 @define(kw_only=True)
 class ConfigBase(ABC):
     """Base class for configuration sources.
@@ -73,7 +82,7 @@ class ConfigBase(ABC):
         traversed: list[str] = []
         root = self.config
         self._ensure_mapping(root, traversed)
-        config: dict[str, Any] = root.copy()
+        config: dict[str, Any] = _stringify_keys(root)
         for key in chain(self.root_keys, commands if self.use_commands_as_keys else ()):
             try:
                 config = config[key]
@@ -94,7 +103,8 @@ class ConfigBase(ABC):
             self.source,
             arguments,
             app.app_stack.stack[-1],
-            root_keys=self.root_keys,
+            # Every key descended through, command keys included, so messages name the full path.
+            root_keys=traversed,
             allow_unknown=self.allow_unknown,
         )
 
@@ -142,6 +152,9 @@ class ConfigFromFile(ConfigBase):
     _config_cache_key: FileCacheKey | None = field(default=None, init=False, repr=False)
     "Conditions under which ``_config`` was loaded."
 
+    _found_path: Path | None = field(default=None, init=False, repr=False)
+    "File located by the most recent ``config`` lookup, which may be in a parent directory."
+
     @abstractmethod
     def _load_config(self, path: Path) -> dict[str, Any]:
         """Load the config dictionary from path.
@@ -169,9 +182,10 @@ class ConfigFromFile(ConfigBase):
         for parent in (directory, *directory.parents):
             candidate = parent / self.path.name
             if candidate.exists():
+                self._found_path = candidate
                 cache_key = FileCacheKey(candidate)
                 if self._config_cache_key == cache_key:
-                    return self._config or {}
+                    return {} if self._config is None else self._config
 
                 try:
                     self._config = self._load_config(candidate)
@@ -186,12 +200,13 @@ class ConfigFromFile(ConfigBase):
                             msg += ": "
                         msg += exception_msg
                     raise CycloptsError(msg=msg) from e
-                return self._config or {}
+                return {} if self._config is None else self._config
             if not self.search_parents:
                 # Only look at the specified path; do not walk parent directories.
                 break
 
         # No matching file was found.
+        self._found_path = None
         if self.must_exist:
             raise FileNotFoundError(errno.ENOENT, os.strerror(errno.ENOENT), str(self.path))
 
@@ -204,6 +219,8 @@ class ConfigFromFile(ConfigBase):
         """Return a string identifying the configuration source for error messages."""
         if self._source is not None:
             return self._source
+        if self._found_path is not None:
+            return str(self._found_path)
         assert isinstance(self.path, Path)
         return str(self.path.absolute())
 

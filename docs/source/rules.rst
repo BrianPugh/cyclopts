@@ -293,19 +293,19 @@ Bool
 
 3. If specified as a keyword with a value attached with an ``=``, then the provided value will be parsed according to positional argument rules above (2).
 
-  .. code-block:: python
+   .. code-block:: python
 
-     from cyclopts import App
+      from cyclopts import App
 
-     app = App()
+      app = App()
 
-     @app.command
-     def foo(my_flag: bool):
-         print(my_flag)
+      @app.command
+      def foo(my_flag: bool):
+          print(my_flag)
 
       app()
 
-  .. code-block:: console
+   .. code-block:: console
 
       $ my-program foo --my-flag=true
       True
@@ -653,6 +653,8 @@ Cyclopts can populate dictionaries using keyword dot-notation:
 
    $ my_program 'Hello Cyclopts users!' --mapping.Hello Hey --mapping.users developers
    Hey Cyclopts developers!
+
+The keys of a ``dict[str, bool]`` are flags: ``--mapping.key`` sets ``key`` to :obj:`True`, and ``--mapping.no-key`` sets it to :obj:`False` (see :attr:`.Parameter.negative_bool`).
 
 Due to the way of specifying keys, it is recommended to make dict parameters keyword-only; dicts **cannot** be populated positionally.
 If you do not wish for the user to be able to specify arbitrary keys, see `User-Defined Classes`_.
@@ -1056,6 +1058,13 @@ By default an empty range (e.g. ``3:1``) is allowed.
 A step of ``0`` is rejected, since every use of such a slice raises :class:`ValueError`.
 
 To reject empty slices, use the :class:`~cyclopts.validators.Slice` validator or the :obj:`~cyclopts.types.NonEmptySlice` convenience type.
+
+**********
+re.Pattern
+**********
+Cyclopts compiles the supplied value with :func:`re.compile` into a :class:`re.Pattern`.
+An invalid regular expression (e.g. ``a(``) is reported as a coercion error.
+``re.Pattern[bytes]`` compiles the UTF-8 encoded value.
 
 ***********************
 Subclasses of the Above

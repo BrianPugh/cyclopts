@@ -55,6 +55,7 @@ from cyclopts.protocols import Dispatcher
 from cyclopts.token import Token
 from cyclopts.utils import (
     UNSET,
+    caller_module_name,
     create_error_console_from_console,
     default_name_transform,
     help_formatter_converter,
@@ -246,6 +247,22 @@ def _combined_meta_command_mapping(
     return command_mapping
 
 
+def _canonical_command_chain(app: "App", command_chain: Sequence[str], recurse_parent_meta=True) -> tuple[str, ...]:
+    """Replace each command alias in ``command_chain`` with the command's primary name.
+
+    Config sources key their values by command name, so ``app d`` must read the same
+    keys and environment variables as ``app deploy`` when ``d`` is an alias of ``deploy``.
+    """
+    canonical = []
+    for token in command_chain:
+        command_mapping = _combined_meta_command_mapping(app, recurse_parent_meta=recurse_parent_meta)
+        target = command_mapping[token]
+        # The primary name is registered before any alias, so it is the first key for ``target``.
+        canonical.append(next(name for name, value in command_mapping.items() if value is target))
+        app = target.resolve(app) if isinstance(target, CommandSpec) else target
+    return tuple(canonical)
+
+
 def _walk_metas(app: "App"):
     """Typically the result looks like [app] or [meta_app, app].
 
@@ -406,6 +423,11 @@ def _app_validator_converter(
 
 @define
 class App:
+    """Cyclopts Application.
+
+    A short guide to idiomatic usage, ``cyclopts-idioms.md``, ships in the ``cyclopts`` package directory.
+    """
+
     # This can ONLY ever be Tuple[str, ...] due to converter.
     # The other types is to make mypy happy for Cyclopts users.
     _name: None | str | tuple[str, ...] = field(default=None, alias="name", converter=_app_optional_name_converter)
@@ -580,6 +602,7 @@ class App:
 
     Captured from the calling frame's __name__ for lazy module resolution and automatic
     version detection. Populated in __attrs_post_init__ via frame introspection.
+    An App that Cyclopts itself creates copies its parent's value, or uses the caller of ``cyclopts.run``.
     Used by the _instantiating_module property to lazily resolve the actual module object.
 
     This optimization avoids the expensive inspect.getmodule() call at init time,
@@ -609,15 +632,11 @@ class App:
 
         # Capture the module name from the instantiating frame.
         # This is cheap (just dict lookup) compared to inspect.getmodule().
-        # inspect.stack()[2] is needed in attrs class because the call stack is deeper:
+        # A depth of 2 is needed in attrs class because the call stack is deeper:
         # [0]: __attrs_post_init__
         # [1]: the attrs-generated __init__
         # [2]: the caller who created the instance
-        try:
-            frame = sys._getframe(2)
-            self._instantiating_module_name = frame.f_globals.get("__name__")
-        except (IndexError, AttributeError):
-            self._instantiating_module_name = None
+        self._instantiating_module_name = caller_module_name(2)
 
     ###########
     # Methods #
@@ -1070,6 +1089,21 @@ class App:
                 return True
         return False
 
+    def _raise_if_registered(self, name: str) -> None:
+        """Raise :exc:`CommandCollisionError` if ``name`` is taken here or by this app's meta.
+
+        ``__contains__`` skips the meta's own commands, which would otherwise shadow a later registration.
+        Help/version flags shared by this app and its meta are exempt, since the meta copies them.
+        """
+        meta = self._meta
+        in_meta = (
+            meta is not None
+            and name in meta
+            and name not in {*meta._help_flags, *meta._version_flags} & {*self._help_flags, *self._version_flags}
+        )
+        if name in self or in_meta:
+            raise CommandCollisionError(f'Command "{name}" already registered.')
+
     def __iter__(self) -> Iterator[str]:
         """Iterate over command & meta command names.
 
@@ -1123,6 +1157,7 @@ class App:
                 result_action=self.result_action,
             )
             self._meta._meta_parent = self
+            self._meta._instantiating_module_name = self._instantiating_module_name
         return self._meta
 
     def _parse_commands(
@@ -1530,8 +1565,7 @@ class App:
 
             # Register the CommandSpec
             for n in name + alias:
-                if n in self:
-                    raise CommandCollisionError(f'Command "{n}" already registered.')
+                self._raise_if_registered(n)
                 self._commands[n] = spec
 
             return None
@@ -1554,6 +1588,7 @@ class App:
 
             _apply_parent_groups_to_kwargs(kwargs, self)
             app = type(self)(**kwargs)  # pyright: ignore
+            app._instantiating_module_name = self._instantiating_module_name
             # directly call the default decorator, in case we do additional processing there.
             app.default(obj)
 
@@ -1574,8 +1609,7 @@ class App:
             alias = to_tuple_converter(alias)
 
         for n in name + alias:  # pyright: ignore[reportOperatorIssue]
-            if n in self:
-                raise CommandCollisionError(f'Command "{n}" already registered.')
+            self._raise_if_registered(n)
             self._commands[n] = app
 
         return obj  # pyright: ignore[reportReturnType]
@@ -1800,7 +1834,8 @@ class App:
 
         with self.app_stack(apps_for_context):
             config: tuple[Callable, ...] = command_app.app_stack.resolve("_config") or ()
-            config = tuple(partial(x, command_app, command_chain) for x in config)
+            config_chain = _canonical_command_chain(self, command_chain, recurse_parent_meta=False)
+            config = tuple(partial(x, command_app, config_chain) for x in config)
             end_of_options_delimiter = self.app_stack.resolve("end_of_options_delimiter", fallback="--")
 
             # Assemble the resolved command's argument collection once (inside the
@@ -1929,7 +1964,7 @@ class App:
                         # level itself) but the meta-aware parse found subcommands
                         # that this level will forward tokens to.
                         parse_mode = self.app_stack.resolve("parse_mode", fallback="fallthrough")
-                        scoped: tuple[list[str], list[str], int | None] | None = None
+                        scoped: tuple[list[str], list[str], tuple[int, ...]] | None = None
                         if hier_child_app is not None:
                             if hier_child_app.default_command and child_argument_collection is None:
                                 # The child's signature couldn't be assembled
@@ -1963,7 +1998,7 @@ class App:
                         # as protected.
                         preserve_delimiter = command_app._meta_parent is not None
                         if scoped is not None:
-                            meta_kw_tokens, positional_tokens, positional_contiguous_count = scoped
+                            meta_kw_tokens, positional_tokens, scoped_gaps = scoped
                             bound, unused_tokens = create_bound_arguments(
                                 command_app.default_command,
                                 argument_collection,
@@ -1971,7 +2006,7 @@ class App:
                                 config,
                                 end_of_options_delimiter=end_of_options_delimiter,
                                 positional_tokens=positional_tokens,
-                                positional_contiguous_count=positional_contiguous_count,
+                                scoped_gaps=scoped_gaps,
                                 preserve_delimiter=preserve_delimiter,
                             )
                         else:
@@ -2517,6 +2552,7 @@ class App:
 
         command_chain, execution_path, _ = self.parse_commands(tokens)
         command_app = execution_path[-1]
+        config_chain = _canonical_command_chain(self, command_chain)
 
         help_format = command_app.app_stack.resolve("help_format", help_format, DEFAULT_FORMAT)
 
@@ -2563,8 +2599,10 @@ class App:
             configs: tuple[Callable, ...] = subapp.app_stack.resolve("_config") or ()
             env_configs = tuple(x for x in configs if isinstance(x, Env) and x.show)
             for argument in argument_collection:
+                if not argument.parameter.allow_config:
+                    continue
                 for env_config in env_configs:
-                    env_var = env_config._convert_argument(command_chain, argument)
+                    env_var = env_config._convert_argument(config_chain, argument)
                     assert isinstance(argument.parameter.env_var, tuple)
                     argument.parameter = Parameter.combine(
                         argument.parameter,
@@ -3170,7 +3208,7 @@ class App:
 
         overrides = {}
         if result_action is not None:
-            overrides["result_action"] = result_action
+            overrides["result_action"] = _result_action_converter(result_action)
         if console is not None:
             overrides["_console"] = console
         if error_console is not None:

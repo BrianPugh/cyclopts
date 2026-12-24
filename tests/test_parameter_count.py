@@ -5,13 +5,13 @@ from typing import Annotated, Optional
 import pytest
 
 from cyclopts import Parameter
-from cyclopts.exceptions import MissingArgumentError, UnknownOptionError
+from cyclopts.config import Dict, Env
+from cyclopts.exceptions import CoercionError, MissingArgumentError, RepeatArgumentError, UnknownOptionError
 
 
 @pytest.mark.parametrize(
     "tokens,expected",
     [
-        ("", 0),
         ("-v", 1),
         ("-vv", 2),
         ("-vvv", 3),
@@ -65,7 +65,6 @@ def test_count_equals_value_mixed_with_repeats(app, tokens):
     ``=`` reads as assignment; silently summing it with repeats (or another
     assignment) would surprise, so mixing raises instead.
     """
-    from cyclopts.exceptions import RepeatArgumentError
 
     def cmd(verbose: Annotated[int, Parameter(name=("--verbose", "-v"), count=True)] = 0):
         pass
@@ -82,7 +81,6 @@ def test_count_equals_value_mixed_error_message(app):
     custom message and the stock "specified multiple times" text rendered
     concatenated.
     """
-    from cyclopts.exceptions import RepeatArgumentError
 
     def cmd(verbose: Annotated[int, Parameter(name=("--verbose", "-v"), count=True)] = 0):
         pass
@@ -97,7 +95,6 @@ def test_count_equals_value_mixed_error_message(app):
 
 def test_count_allow_repeating_true_still_rejects_equals_mix(app):
     """``allow_repeating=True`` does not exempt an explicit ``=value`` from exclusivity."""
-    from cyclopts.exceptions import RepeatArgumentError
 
     def cmd(
         verbose: Annotated[int, Parameter(name=("--verbose", "-v"), count=True, allow_repeating=True)] = 0,
@@ -111,7 +108,6 @@ def test_count_allow_repeating_true_still_rejects_equals_mix(app):
 
 def test_count_allow_repeating_false_rejects_bare_repeats(app, assert_parse_args):
     """``allow_repeating=False`` still forbids plain repeats of a count flag."""
-    from cyclopts.exceptions import RepeatArgumentError
 
     def cmd(
         verbose: Annotated[int, Parameter(name=("--verbose", "-v"), count=True, allow_repeating=False)] = 0,
@@ -132,7 +128,6 @@ def test_count_equals_value_invalid(app, value):
     count is a number of occurrences, so ``--verbose=1.5`` and ``--verbose=-1``
     are treated as user errors.
     """
-    from cyclopts.exceptions import CoercionError
 
     def cmd(verbose: Annotated[int, Parameter(name=("--verbose", "-v"), count=True)] = 0):
         pass
@@ -188,9 +183,9 @@ def test_count_multiple_parameters(app, assert_parse_args):
         pass
 
     app.default(cmd)
-    assert_parse_args(cmd, "", 0, 0)
-    assert_parse_args(cmd, "-vvv", 3, 0)
-    assert_parse_args(cmd, "-qq", 0, 2)
+    assert_parse_args(cmd, "")
+    assert_parse_args(cmd, "-vvv", 3)
+    assert_parse_args(cmd, "-qq", quiet=2)
     assert_parse_args(cmd, "-vv -qqq", 2, 3)
 
 
@@ -234,3 +229,180 @@ def test_count_help_text(app, console):
 
     assert "increase verbosity" in help_text.lower()
     assert "verbose" in help_text.lower()
+
+
+def test_count_absent_keeps_function_default(app):
+    """An absent count flag leaves the function default alone, like any other parameter."""
+
+    def cmd(verbose: Annotated[int, Parameter(name="-v", count=True)] = 2):
+        return verbose
+
+    app.default(cmd)
+    assert app([]) == 2
+    assert app("-vvv") == 3
+    assert app("-v") == 1
+
+
+def test_count_absent_with_zero_default(app):
+    """With the usual ``= 0`` default an absent flag still gives 0."""
+
+    def cmd(verbose: Annotated[int, Parameter(name="-v", count=True)] = 0):
+        return verbose
+
+    app.default(cmd)
+    assert app([]) == 0
+
+
+def test_count_absent_keeps_none_default(app):
+    """``Optional[int] = None`` can come back as ``None`` when the flag is absent."""
+
+    def cmd(verbose: Annotated[Optional[int], Parameter(name="-v", count=True)] = None):
+        return verbose
+
+    app.default(cmd)
+    assert app([]) is None
+    assert app("-vv") == 2
+
+
+def test_count_absent_keeps_positional_default(app):
+    def cmd(verbose: Annotated[int, Parameter(count=True)] = 5, /):
+        return verbose
+
+    app.default(cmd)
+    assert app([]) == 5
+
+
+@pytest.mark.parametrize("value", [3, "3"])
+def test_count_from_config(app, value):
+    """A config value is converted as an int, like ``--verbose=3``."""
+
+    def cmd(verbose: Annotated[int, Parameter(name=("--verbose", "-v"), count=True)] = 2):
+        return verbose
+
+    app.config = Dict({"verbose": value})
+    app.default(cmd)
+    assert app([]) == 3
+    assert app("-v") == 1  # The CLI wins over config.
+
+
+@pytest.mark.parametrize("value", ["garbage", "-1", "1.5"])
+def test_count_from_config_invalid(app, value):
+    def cmd(verbose: Annotated[int, Parameter(name=("--verbose", "-v"), count=True)] = 2):
+        return verbose
+
+    app.config = Dict({"verbose": value})
+    app.default(cmd)
+    with pytest.raises(CoercionError):
+        app([], exit_on_error=False)
+
+
+def test_count_from_env_var(app, monkeypatch):
+    def cmd(verbose: Annotated[int, Parameter(name=("--verbose", "-v"), count=True, env_var="MY_VERBOSE")] = 2):
+        return verbose
+
+    app.default(cmd)
+    monkeypatch.setenv("MY_VERBOSE", "3")
+    assert app([]) == 3
+    monkeypatch.setenv("MY_VERBOSE", "garbage")
+    with pytest.raises(CoercionError):
+        app([], exit_on_error=False)
+
+
+def test_count_from_env_config(app, monkeypatch):
+    def cmd(verbose: Annotated[int, Parameter(name=("--verbose", "-v"), count=True)] = 2):
+        return verbose
+
+    app.config = Env("APP_")
+    app.default(cmd)
+    monkeypatch.setenv("APP_VERBOSE", "3")
+    assert app([]) == 3
+
+
+def test_count_on_pydantic_model(app):
+    """Repeated count flags and config/env counts work on Pydantic BaseModel fields."""
+    from pydantic import BaseModel
+
+    class Config(BaseModel):
+        verbose: Annotated[int, Parameter(alias="-v", count=True)] = 0
+
+    @app.default
+    def cmd(cfg: Config):
+        return cfg
+
+    assert app(["-vvv"], exit_on_error=False) == Config(verbose=3)
+    assert app(["--cfg.verbose", "--cfg.verbose"], exit_on_error=False) == Config(verbose=2)
+    assert app(["-v=4"], exit_on_error=False) == Config(verbose=4)
+
+    app.config = Dict({"cfg": {"verbose": 3}})
+    assert app([], exit_on_error=False) == Config(verbose=3)
+
+    app.config = Dict({"cfg": {"verbose": -1}})
+    with pytest.raises(CoercionError):
+        app([], exit_on_error=False)
+
+
+def test_count_optional_explicit_none_from_config(app):
+    """Explicit null from config returns None for Optional count parameters and raises CoercionError for int."""
+    from pydantic import BaseModel
+
+    from cyclopts import App
+
+    # Top-level optional count parameter with explicit null from config
+    @app.default
+    def cmd_top(verbose: Annotated[int | None, Parameter(alias="-v", count=True)] = 0):
+        return verbose
+
+    app.config = Dict({"verbose": None})
+    assert app([], exit_on_error=False) is None
+
+    # Pydantic optional count parameter with explicit null from config
+    class OptionalConfig(BaseModel):
+        verbose: Annotated[int | None, Parameter(alias="-v", count=True)] = 0
+
+    app_opt = App(result_action="return_value", config=Dict({"cfg": {"verbose": None}}))
+
+    @app_opt.default
+    def cmd_opt(cfg: OptionalConfig):
+        return cfg
+
+    assert app_opt([], exit_on_error=False) == OptionalConfig(verbose=None)
+
+    class StrictConfig(BaseModel):
+        verbose: Annotated[int, Parameter(alias="-v", count=True)] = 0
+
+    app_strict = App(result_action="return_value", config=Dict({"cfg": {"verbose": None}}))
+
+    @app_strict.default
+    def cmd_strict(cfg: StrictConfig):
+        return cfg
+
+    with pytest.raises(CoercionError):
+        app_strict([], exit_on_error=False)
+
+
+@pytest.mark.parametrize("value", [[], {}])
+def test_count_rejects_empty_container_from_config(app, value):
+    """An empty list/dict from config raises CoercionError on both conversion paths."""
+    from pydantic import BaseModel
+
+    from cyclopts import App
+
+    class Config(BaseModel):
+        verbose: Annotated[int, Parameter(alias="-v", count=True)] = 0
+
+    @app.default
+    def cmd(verbose: Annotated[int, Parameter(alias="-v", count=True)] = 0):
+        return verbose
+
+    app.config = Dict({"verbose": value})
+    with pytest.raises(CoercionError):
+        app([], exit_on_error=False)
+
+    app_model = App(result_action="return_value", config=Dict({"cfg": {"verbose": value}}))
+
+    @app_model.default
+    def cmd_model(cfg: Config):
+        return cfg
+
+    with pytest.raises(CoercionError):
+        app_model([], exit_on_error=False)

@@ -7,7 +7,7 @@ import pytest
 from rich.console import Console
 
 from cyclopts import CycloptsPanel, Parameter
-from cyclopts.exceptions import CoercionError, ConsumeMultipleError, MissingArgumentError
+from cyclopts.exceptions import CoercionError, ConsumeMultipleError, MissingArgumentError, UnknownOptionError
 
 
 @pytest.mark.parametrize(
@@ -116,6 +116,19 @@ def test_abstract_iterable_empty_flag(app, hint, expected, assert_parse_args):
         pass
 
     assert_parse_args(foo, "--empty-values", values=expected)
+
+
+def test_fixed_length_tuple_has_no_empty_flag(app, assert_parse_args):
+    """A fixed-length tuple can never be empty, so ``--empty-*`` must not produce ``()``."""
+
+    @app.default
+    def foo(*, coords: tuple[int, int] = (0, 0), values: tuple[int, ...] = (1,)):
+        pass
+
+    assert_parse_args(foo, "--empty-values", values=())
+
+    with pytest.raises(UnknownOptionError):
+        app.parse_args("--empty-coords", print_error=False, exit_on_error=False)
 
 
 def test_unconstructible_empty_container_raises_cyclopts_error(app):

@@ -2,6 +2,8 @@
 
 from textwrap import dedent
 
+import pytest
+
 from cyclopts.help import HelpEntry, HelpPanel, MarkdownFormatter
 
 
@@ -485,3 +487,33 @@ def test_escape_markdown_in_descriptions():
         """)
 
     assert output == expected
+
+
+def test_parameter_metadata_values_are_escaped():
+    """Choices, env vars and defaults are literal values, not markdown."""
+    markdown = pytest.importorskip("markdown")
+
+    formatter = MarkdownFormatter()
+    panel = HelpPanel(
+        format="parameter",
+        title="Parameters",
+        entries=[
+            HelpEntry(
+                positive_names=("--pattern",),
+                description="Glob",
+                choices=("*.py", "_private", "a`b", "__main__", "[a](b)"),
+                env_var=("MY_APP_PATTERN",),
+                default="<stdout> & *",
+            ),
+        ],
+    )
+
+    formatter(None, None, panel)
+    output = formatter.get_output()
+
+    expected_metadata = r"*[choices: \*.py, \_private, a\`b, \_\_main\_\_, \[a\](b)]* *[env: MY_APP_PATTERN]* *[default: &lt;stdout&gt; &amp; \*]*"
+    assert expected_metadata in output
+    html = markdown.markdown(output)
+    assert "<em>[choices: *.py, _private, a`b, __main__, [a](b)]</em>" in html
+    assert "<em>[env: MY_APP_PATTERN]</em>" in html
+    assert "<em>[default: &lt;stdout&gt; &amp; *]</em>" in html

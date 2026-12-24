@@ -1,5 +1,5 @@
 import inspect
-from typing import Annotated, Optional
+from typing import Annotated, Optional, Tuple  # noqa: UP035
 
 import attrs
 import pytest
@@ -16,6 +16,19 @@ def test_parameter_get_negatives_bool_default():
 def test_parameter_get_negatives_iterable_default(type_):
     p = Parameter(name=("--foo", "--bar"))
     assert ("--empty-foo", "--empty-bar") == p.get_negatives(type_)
+
+
+@pytest.mark.parametrize("type_", [tuple, Tuple, tuple[str, ...], tuple[int, ...]])  # noqa: UP006
+def test_parameter_get_negatives_variadic_tuple(type_):
+    p = Parameter(name=("--foo", "--bar"))
+    assert ("--empty-foo", "--empty-bar") == p.get_negatives(type_)
+
+
+@pytest.mark.parametrize("type_", [tuple[int], tuple[int, str], Optional[tuple[int, int]]])
+def test_parameter_get_negatives_fixed_length_tuple(type_):
+    """A fixed-length tuple can never be empty, so it gets no ``--empty-*`` flag."""
+    p = Parameter(name=("--foo", "--bar"))
+    assert () == p.get_negatives(type_)
 
 
 @pytest.mark.parametrize("type_", [list, set, list[str], set[str]])

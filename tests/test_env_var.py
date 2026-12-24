@@ -1,5 +1,6 @@
+import os
 from collections.abc import Iterable
-from pathlib import Path
+from pathlib import Path, PosixPath, PurePosixPath
 from typing import Annotated, Optional
 
 import pytest
@@ -24,6 +25,8 @@ def test_env_var_split_path_windows(mocker):
         tuple[Path, ...],
         tuple[Path | None, ...],
         Annotated[list[Path], "test annotation"],
+        list[os.PathLike],
+        list[os.PathLike[str]],
     ],
 )
 def test_env_var_split_path_posix_multiple(mocker, type_):
@@ -33,6 +36,30 @@ def test_env_var_split_path_posix_multiple(mocker, type_):
         "/foo/bar;",
         "/fizz/buzz",
     ]
+
+
+@pytest.mark.parametrize("pathsep", [":", ";"])
+def test_env_var_split_strips_whitespace_around_delimiter(mocker, pathsep):
+    """Leading/trailing whitespace of each split element is stripped, per the docstring."""
+    mocker.patch("cyclopts._env_var.os.pathsep", pathsep)
+
+    value = f" /foo/bar{pathsep} /fizz/buzz "
+    assert env_var_split(list[Path], value) == [
+        "/foo/bar",
+        "/fizz/buzz",
+    ]
+
+
+@pytest.mark.parametrize("value", ["/a:/b:", "/a::/b", ":/a: :/b"])
+def test_env_var_split_drops_empty_elements(mocker, value):
+    """Empty elements are dropped instead of becoming ``Path(".")``."""
+    mocker.patch("cyclopts._env_var.os.pathsep", ":")
+
+    assert env_var_split(list[Path], value) == ["/a", "/b"]
+
+
+def test_env_var_split_explicit_delimiter_strips_whitespace():
+    assert env_var_split(list[str], " one , two ", delimiter=",") == ["one", "two"]
 
 
 def test_env_var_split_path_posix_single(mocker):
@@ -68,3 +95,10 @@ def test_env_var_split_path_general():
     assert ["foo", "bar"] == env_var_split(tuple[str, ...], "foo bar")
     assert ["foo", "bar"] == env_var_split(Iterable[str], "foo bar")
     assert ["1"] == env_var_split(int, "1")
+
+
+@pytest.mark.parametrize("type_", [list[PurePosixPath], list[PosixPath], tuple[PosixPath, ...]])
+def test_env_var_split_path_subclass(type_, monkeypatch):
+    """Subclasses of ``Path`` are split on ``os.pathsep`` like ``Path``."""
+    monkeypatch.setattr("os.pathsep", ":")
+    assert env_var_split(type_, "/a:/b") == ["/a", "/b"]

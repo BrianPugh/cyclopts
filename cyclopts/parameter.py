@@ -1,14 +1,11 @@
-import collections.abc
 import inspect
 import re
 from collections.abc import Callable, Iterable, Sequence
 from copy import deepcopy
-from typing import (  # noqa: UP035
+from typing import (
     TYPE_CHECKING,
     Any,
-    List,
     Self,
-    Tuple,
     TypeVar,
     cast,
     get_args,
@@ -24,7 +21,9 @@ from cyclopts.annotations import (
     NoneType,
     get_choices_from_hint,
     is_annotated,
+    is_bool_flag,
     is_nonetype,
+    is_type_qualifier,
     is_union,
     resolve,
     resolve_annotated,
@@ -44,18 +43,6 @@ from cyclopts.utils import (
 if TYPE_CHECKING:
     from cyclopts.completion._engine import CompletionContext
 
-ITERATIVE_BOOL_IMPLICIT_VALUE = frozenset(
-    {
-        Iterable[bool],
-        Sequence[bool],
-        collections.abc.Sequence[bool],
-        list[bool],
-        List[bool],  # noqa: UP006
-        tuple[bool, ...],
-        Tuple[bool, ...],  # noqa: UP006
-    }
-)
-
 
 T = TypeVar("T")
 
@@ -73,7 +60,6 @@ _NEGATIVE_FLAG_TYPES = frozenset(
         NoneType,
         *ITERABLE_TYPES,
         *_ABSTRACT_NEGATIVE_FLAG_TYPES,
-        *ITERATIVE_BOOL_IMPLICIT_VALUE,
     ]
 )
 
@@ -237,9 +223,16 @@ class Parameter:
 
         $ my-script --bar 100
         100
+
+    Most parameters need no :class:`Parameter` at all: help text comes from the function's docstring,
+    positional/keyword behavior comes from the signature, and choices come from :obj:`~typing.Literal`
+    or :class:`~enum.Enum` type hints.
+    Reach for :class:`Parameter` only to change a specific behavior, and prefer the narrowest option
+    (e.g. ``alias`` to add a short flag rather than ``name`` to replace all names).
+    A short guide to idiomatic usage, ``cyclopts-idioms.md``, ships in the ``cyclopts`` package directory.
     """
 
-    # All attribute docstrings has been moved to ``docs/api.rst`` for greater control with attrs.
+    # All attribute docstrings live in ``docs/api.rst`` for greater control with attrs.
 
     # This can ONLY ever be a Tuple[str, ...]
     # Usually starts with "--" or "-"
@@ -436,6 +429,12 @@ class Parameter:
         kw_only=True,
     )
 
+    allow_config: bool = field(
+        default=None,
+        converter=_default_if_none_true,
+        kw_only=True,
+    )
+
     # Populated by the record_attrs_init_args decorator.
     _provided_args: tuple[str, ...] = field(factory=tuple, init=False, eq=False)
 
@@ -450,6 +449,12 @@ class Parameter:
     @property
     def name_transform(self):
         return self._name_transform if self._name_transform else default_name_transform
+
+    def _is_bool_flag(self, type_) -> bool:
+        """Whether ``type_`` is a valueless flag, honoring an explicit :attr:`n_tokens` on collections."""
+        if not is_bool_flag(type_):
+            return False
+        return not self.n_tokens or resolve(type_, optional=False) is bool
 
     def get_negatives(self, type_) -> tuple[str, ...]:
         if self.count and self.negative is None:
@@ -493,10 +498,13 @@ class Parameter:
             name = name[2:]
             name_components = name.split(".")
 
-            if type_ is bool or type_ in ITERATIVE_BOOL_IMPLICIT_VALUE:
+            if self._is_bool_flag(type_):
                 negative_prefixes = self.negative_bool
             elif is_nonetype(type_) or type_ is None:
                 negative_prefixes = self.negative_none
+            elif origin is tuple and get_args(type_) and ... not in get_args(type_):
+                # A fixed-length tuple (e.g. ``tuple[int, str]``) can never be empty.
+                negative_prefixes = ()
             else:
                 negative_prefixes = self.negative_iterable
             name_prefix = ".".join(name_components[:-1])
@@ -714,7 +722,8 @@ def get_parameters(hint: T, skip_converter_params: bool = False) -> tuple[T, lis
     Returns
     -------
     hint
-        Annotation hint with :obj:`Annotated`, :obj:`NewType`, and type aliases resolved.
+        Annotation hint with :obj:`Annotated`, :obj:`NewType`, type aliases, and type qualifiers
+        (e.g. :obj:`~typing.NotRequired`) resolved.
     list[Parameter]
         List of parameters discovered, ordered by priority (lowest to highest):
         converter-decoration < type-decoration < annotation.
@@ -739,6 +748,11 @@ def get_parameters(hint: T, skip_converter_params: bool = False) -> tuple[T, lis
             hint = inner[0]
             # Prepend so that more deeply nested annotations have lower priority than outer ones.
             annotated_params[:0] = [x for x in inner[1:] if isinstance(x, Parameter)]
+            continue
+        elif is_type_qualifier(get_origin(hint)):
+            # PEP 655 allows ``Annotated`` on either side of a qualifier, so look inside
+            # ``NotRequired[Annotated[int, Parameter(...)]]`` too.
+            hint = get_args(hint)[0]
             continue
         elif is_union(hint):  # pyright: ignore[reportArgumentType]
             # For Optional patterns (T | None with exactly one non-None type),

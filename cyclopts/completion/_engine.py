@@ -267,14 +267,14 @@ def _resolve_active_argument(
     """
     active: Argument | None = None
     try:
-        unused, _, contiguous, _ = _parse_kw_and_flags(
+        unused, _, positional_gaps, _ = _parse_kw_and_flags(
             arguments, tokens, end_of_options_delimiter=end_of_options_delimiter
         )
         _parse_pos(
             arguments,
             unused,
             end_of_options_delimiter=end_of_options_delimiter,
-            contiguous_positional_count=contiguous,
+            positional_gaps=positional_gaps,
         )
     except MissingArgumentError as e:
         # A multi-token argument (e.g. ``tuple[int, int]``) raised before the
@@ -387,7 +387,8 @@ def resolve_slot(app: "App", words: list[str]) -> Slot | None:
     # slot to complete.
     prefix = ""
     parse_token = _ACTIVE_SENTINEL
-    option_name = is_option_like(incomplete)
+    # A lone "-" is a value to the parser, but here it is the start of an option name.
+    option_name = is_option_like(incomplete) or incomplete == "-"
     if option_name and "=" in incomplete:
         option, _, incomplete = incomplete.partition("=")
         prefix, parse_token, option_name = f"{option}=", f"{option}={_ACTIVE_SENTINEL}", False
@@ -488,8 +489,11 @@ def dynamic_candidates(slot: Slot) -> list[tuple[str, str]]:
         # inflate ``ctx.index`` and mark it provided.
         typed = [(argument, list(argument.tokens)) for argument in (active, *active.children_recursive)]
         try:
+            from cyclopts.core import _canonical_command_chain
+
             configs = slot.command_app.app_stack.resolve("_config") or ()
-            _apply_sources(slot.arguments, tuple(partial(x, slot.command_app, slot.command_chain) for x in configs))
+            config_chain = _canonical_command_chain(slot.app, slot.command_chain)
+            _apply_sources(slot.arguments, tuple(partial(x, slot.command_app, config_chain) for x in configs))
         except Exception as e:
             debug(f"applying env/config sources failed (sibling values may be partial): {_exc(e)}")
         finally:

@@ -16,16 +16,12 @@ def _selects_nothing(s: slice) -> bool:
         return False
 
     start, stop = s.start, s.stop
-    if step > 0:
-        if start is None:
-            start = 0
-        if stop is None:
-            # Extends to the end of the sequence; non-empty for any non-empty sequence.
-            return False
-    else:  # step < 0
-        if start is None or stop is None:
-            # Unbounded ends depend on the sequence length; cannot prove emptiness.
-            return False
+    # The stop is exclusive. No start can precede the first element in the
+    # direction of travel, even when the bounds use different sign frames.
+    if stop == (0 if step > 0 else -1):
+        return True
+    if start is None or stop is None:
+        return False
 
     # Both bounds are concrete integers, but they're only comparable without a
     # sequence length when they share a sign frame (both non-negative or both negative).

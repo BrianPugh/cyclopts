@@ -8,8 +8,6 @@ API
    :members: default, command, version_print, help_print, interactive_shell, parse_commands, parse_known_args, parse_args, run_async, assemble_argument_collection, update, generate_docs, command_tree, generate_completion, install_completion, register_install_completion_command
    :special-members: __call__, __getitem__, __iter__
 
-   Cyclopts Application.
-
    .. attribute:: name
       :type: Optional[Union[str, Iterable[str]]]
       :value: None
@@ -903,8 +901,9 @@ API
       :type: Union[None, str, Iterable[str]]
       :value: None
 
-      Name(s) to expose to the CLI.
+      Name(s) to expose to the CLI, **replacing** the Cyclopts-derived name.
       If not specified, cyclopts will apply :attr:`name_transform` to the python parameter name.
+      To add a short flag or an extra spelling while keeping the derived name, use :attr:`.alias` instead.
 
       .. code-block:: python
 
@@ -977,21 +976,15 @@ API
       :value: None
 
       Additional name(s) to expose to the CLI.
-      Unlike :attr:`.name`, this does not override Cyclopts-derived names.
-
-      The following two examples are functionally equivalent:
-
-      .. code-block:: python
-
-         @app.default
-         def main(foo: Annotated[int, Parameter(name=["--foo", "-f"])]):
-             pass
+      Unlike :attr:`.name`, this does not override Cyclopts-derived names, so it is the preferred way to add a short flag.
 
       .. code-block:: python
 
          @app.default
          def main(foo: Annotated[int, Parameter(alias="-f")]):
              pass
+
+      This is equivalent to, but terser than, ``Parameter(name=["--foo", "-f"])``.
 
    .. attribute:: short_alias
       :type: Union[bool, Callable[[FieldInfo, frozenset[str]], Union[str, Iterable[str], None]]]
@@ -1302,6 +1295,9 @@ API
 
       Prefix for negative boolean flags. Defaults to ``"no-"``.
 
+      Also applies to the keys of ``**kwargs: bool`` and ``dict[str, bool]`` parameters (e.g. ``--no-key`` and ``--mapping.no-key``).
+      :attr:`negative_alias` does not apply to these keys, and setting :attr:`negative` disables their prefix.
+
    .. attribute:: negative_iterable
       :type: Optional[str]
       :value: None
@@ -1466,7 +1462,7 @@ API
 
       .. code-block:: python
 
-         def hex_formatter(value: int) -> str
+         def hex_formatter(value: int) -> str:
             """Will result in something like "[default: 0xFF]" instead of "[default: 255]"."""
             return f"0x{value:X}"
 
@@ -1555,7 +1551,20 @@ API
       :value: None
 
       Help string to be displayed on the help page.
-      If not specified, defaults to the docstring.
+      If not specified, defaults to the parameter's description in the function's docstring, which is the recommended way to document parameters.
+      Reserve ``help`` for cases where a docstring is unavailable, such as a field of a third-party class.
+
+      .. code-block:: python
+
+         @app.default
+         def main(count: int = 1):
+             """Do the thing.
+
+             Parameters
+             ----------
+             count: int
+                 Number of iterations.
+             """
 
    .. attribute:: metavar
       :type: Optional[str]
@@ -1885,6 +1894,7 @@ API
 
       Allow for the parsing of json-list-strings as data.
       If :obj:`None` (default behavior), acts like :obj:`True`, **unless** the annotated type has each element type :obj:`str`.
+      For other elements that contain text (e.g. :class:`~pathlib.Path` or :class:`re.Pattern`), a token that is not a valid JSON list is used as is (e.g. a file named ``[id].tsx``).
       When :obj:`True`, data will be parsed as json if the following conditions are met:
 
       1. The referenced parameter is iterable (not including :obj:`str`).
@@ -1903,6 +1913,10 @@ API
       * The parameter **must** have an :obj:`int` type hint (or ``Optional[int]``).
       * Short flags can be concatenated: ``-vvv`` is equivalent to ``-v -v -v``.
       * Long flags can be repeated: ``--verbose --verbose`` results in ``2``.
+      * An attached value sets the count directly: ``--verbose=3`` results in ``3``.
+        Values from a config source or environment variable are read the same way.
+        Values must be non-negative integers.
+      * If the flag is absent (and no config/env value is set), the function's default is used.
       * Negative flag variants (e.g., ``--no-verbose``) are **not** generated.
 
       Common use case: verbosity levels.
@@ -1963,6 +1977,40 @@ API
          ╭─ Error ──────────────────────────────────────────────────╮
          │ Parameter --values specified multiple times.             │
          ╰─────────────────────────────────────────────────────────╯
+
+   .. attribute:: allow_config
+      :type: Optional[bool]
+      :value: True
+
+      Allow this parameter to be set from :attr:`.App.config` sources.
+      Set to :obj:`False` for parameters that only make sense on the CLI; a matching config key then raises a :exc:`.CycloptsError` (or is ignored if the config has ``allow_unknown=True``).
+
+      Fields of a dataclass-like parameter inherit this setting.
+      Fields of dataclasses within a collection (e.g. ``list[MyDataclass]``) are not checked individually; set it on the collection instead.
+
+      .. code-block:: python
+
+         from cyclopts import App, Parameter
+         from cyclopts.config import Dict
+         from typing import Annotated
+
+         app = App(config=Dict({"tag": "v1.0.0"}))
+
+         @app.default
+         def main(*, tag: Annotated[str | None, Parameter(allow_config=False)] = None):
+             print(tag)
+
+         app()
+
+      .. code-block:: console
+
+         $ my-script
+         ╭─ Error ──────────────────────────────────────────────────────────────╮
+         │ Parameter --tag cannot be set from a config; got key [tag] from      │
+         │ "dict".                                                              │
+         ╰──────────────────────────────────────────────────────────────────────╯
+
+      See :ref:`CLI-Only Parameters` for more details.
 
    .. attribute:: n_tokens
       :type: Optional[int]

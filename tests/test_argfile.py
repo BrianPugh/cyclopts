@@ -65,6 +65,27 @@ def test_argfile_missing_file_exits(app, console):
     assert e.value.code == 2
 
 
+def test_argfile_utf8_bom_is_stripped(app):
+    """Windows tools (e.g. PowerShell 5.1 ``Out-File -Encoding utf8``) write a BOM."""
+    Path("run.args").write_bytes("run\n--host\nexample.com\n".encode("utf-8-sig"))
+    assert app(["@run.args"]) == ("example.com", 8080, "")
+
+
+def test_argfile_not_utf8_prints_error(app, console):
+    """A file that is not UTF-8 (e.g. UTF-16 from PowerShell ``>``) is reported, not a traceback."""
+    Path("run.args").write_text("run\n--host\nexample.com\n", encoding="utf-16")
+    with console.capture() as capture, pytest.raises(TokenizationError):
+        app(["@run.args"], exit_on_error=False)
+    assert "Cannot read argument file 'run.args'" in capture.get()
+
+
+def test_argfile_not_utf8_exits(app, console):
+    Path("run.args").write_bytes(b"\xff\xfe--host\n")
+    with console.capture(), pytest.raises(SystemExit) as e:
+        app(["@run.args"])
+    assert e.value.code == 2
+
+
 def test_argfile_disabled_by_default(console):
     app = App(error_console=console, result_action="return_value")
 

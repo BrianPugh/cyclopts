@@ -9,7 +9,7 @@ from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, NamedTuple, get_args
 
-from cyclopts._convert import _bool, _none, create_empty_instance
+from cyclopts._convert import _none, create_empty_instance
 from cyclopts.annotations import NoneType, is_nonetype, is_union
 from cyclopts.argument import Argument, ArgumentCollection
 from cyclopts.argument._collection import earlier_source_filter, expand_json_objects
@@ -91,9 +91,12 @@ def expand_argfiles(tokens: list[str], prefix: str | None, end_of_options_delimi
             if resolved in parents:
                 raise TokenizationError(msg=f"Argument file {str(path)!r} is referenced recursively.")
             try:
-                lines = path.read_text(encoding="utf-8").splitlines()
+                # "utf-8-sig" also strips the BOM that some Windows tools write.
+                lines = path.read_text(encoding="utf-8-sig").splitlines()
             except OSError as e:
                 raise TokenizationError(msg=f"Cannot read argument file {str(path)!r}: {e.strerror}.") from e
+            except UnicodeDecodeError as e:
+                raise TokenizationError(msg=f"Cannot read argument file {str(path)!r}: not valid UTF-8 text.") from e
             expand(lines, (*parents, resolved))
 
     expand(tokens, ())
@@ -140,7 +143,7 @@ def _probe_unclaimed(
     """
     collection_copy = argument_collection.copy(reset_tokens=True)
     try:
-        unused, unused_indices, contiguous_positional_count, claims = _parse_kw_and_flags(
+        unused, unused_indices, positional_gaps, claims = _parse_kw_and_flags(
             collection_copy, tokens, end_of_options_delimiter=end_of_options_delimiter
         )
     except CycloptsError:
@@ -153,7 +156,7 @@ def _probe_unclaimed(
             collection_copy,
             unused,
             end_of_options_delimiter=end_of_options_delimiter,
-            contiguous_positional_count=contiguous_positional_count,
+            positional_gaps=positional_gaps,
         )
     except CycloptsError:
         # Positional binding failed mid-stream (e.g. an option-like token in a
@@ -234,7 +237,7 @@ def _merged_combined_short_scan(
     child's stream). The meta outranks intermediates, as it does for
     standalone options. Standard rules apply to the merged table:
 
-    - a flag/count match consumes its character;
+    - a flag/count match consumes its character, plus any ``=value`` after it;
     - the first value-taking match absorbs the rest of the token as an attached
       value and ends the scan (any further values come from the following
       stream tokens, claimed by the caller);
@@ -276,7 +279,10 @@ def _merged_combined_short_scan(
         owner_chars.append(char)
         if implicit is not UNSET or argument.parameter.count:
             position += 1
-            continue
+            if not chars.startswith("=", position):
+                continue
+            owner_chars.extend(chars[position:])
+            break
         # Value-taking option: the rest of the token is its attached value.
         remainder = chars[position + 1 :]
         owner_chars.extend(remainder)
@@ -304,7 +310,7 @@ def _scope_tokens_for_meta(
     parse_mode: str,
     end_of_options_delimiter: str = "--",
     intermediate_collections: Sequence[ArgumentCollection] = (),
-) -> tuple[list[str], list[str], int | None]:
+) -> tuple[list[str], list[str], tuple[int, ...]]:
     """Scope tokens between a meta-app level and the subcommand it forwards to.
 
     Decides which tokens the meta app's keyword parameters may bind
@@ -346,8 +352,8 @@ def _scope_tokens_for_meta(
     positional_tokens: list[str]
         Tokens for the meta level's positional binding (command name(s) plus
         everything forwarded to the child), in original order.
-    contiguous_positional_count: int | None
-        First-gap index for ``positional_tokens`` (see
+    positional_gaps: tuple[int, ...]
+        Gap indices for ``positional_tokens`` (see
         :func:`_parse_kw_and_flags`), preserving issue-#763 protection.
     """
     if parse_mode not in ("fallthrough", "strict"):
@@ -380,7 +386,7 @@ def _scope_tokens_for_meta(
         # Post-command tokens are exclusively the child's; no bubble-up.
         positional_indices.extend(range(first, len(tokens)))
         positional_tokens.extend(tokens[first:])
-        return meta_kw_tokens, positional_tokens, _first_gap(positional_indices)
+        return meta_kw_tokens, positional_tokens, _positional_gaps(positional_indices)
 
     # Tokens between command tokens (e.g. ``--verbose`` in ``sub --verbose leaf``):
     # the meta claims what its keyword parameters match, exactly like the
@@ -577,21 +583,16 @@ def _scope_tokens_for_meta(
     positional_tokens.extend(token for _, token in chain_entries)
     positional_indices.extend(last + 1 + position for position, _ in child_stream)
     positional_tokens.extend(token for _, token in child_stream)
-    return meta_kw_tokens, positional_tokens, _first_gap(positional_indices)
+    return meta_kw_tokens, positional_tokens, _positional_gaps(positional_indices)
 
 
-def _first_gap(indices: list[int]) -> int | None:
-    """Index of the first non-contiguous jump in ``indices``, or ``None`` if contiguous.
+def _positional_gaps(indices: list[int]) -> tuple[int, ...]:
+    """Offsets where a new run of positional tokens begins after a gap.
 
     Repeated indices (synthetic residuals of one combined short-option token)
-    count as contiguous. This is the ``contiguous_positional_count``
-    computation used by both :func:`_parse_kw_and_flags` and
-    :func:`_scope_tokens_for_meta`.
+    count as contiguous.
     """
-    for j in range(1, len(indices)):
-        if indices[j] not in (indices[j - 1], indices[j - 1] + 1):
-            return j
-    return None
+    return tuple(j for j in range(1, len(indices)) if indices[j] not in (indices[j - 1], indices[j - 1] + 1))
 
 
 def _contiguous_runs(entries: list[tuple[int, str]]) -> Iterator[list[tuple[int, str]]]:
@@ -652,19 +653,38 @@ def _match_option(argument_collection: ArgumentCollection, cli_option: str, toke
     ------
     ValueError
         If nothing matches, or only ``**kwargs`` matches a negative number, slice, or
-        a negative duration that a positional parameter accepts.
+        a negative duration or UTC offset that a positional parameter accepts.
         ``**kwargs`` matches any hyphenated token, but such a token is a value, so
         only an explicitly named option (e.g. ``-1``) claims it.
     """
     match = _KeywordMatch(cli_option, *argument_collection.match(cli_option))
-    if match.argument.field_info.kind is match.argument.field_info.VAR_KEYWORD and (
+    is_var_keyword = match.argument.field_info.kind is match.argument.field_info.VAR_KEYWORD
+    if is_var_keyword and (
         not is_option_like(token)
         or (
             not token.startswith("--")
-            and any(x.parse and x.field_info.is_positional and x._is_duration(token) for x in argument_collection)
+            and any(
+                x.parse and x.field_info.is_positional and x._is_negative_time_value(token) for x in argument_collection
+            )
         )
     ):
         raise ValueError
+    if (
+        match.keys
+        and match.implicit_value is True
+        and token.startswith("--")
+        and (keys := match.argument._strip_negative_prefix(match.keys))
+    ):
+        if is_var_keyword and (
+            argument_collection._match_explicit("--" + ".".join(keys)) is not None
+            or any(
+                x is not match.argument and not x.keys and x.field_info.is_keyword and x.field_info.name == keys[0]
+                for x in argument_collection
+            )
+        ):
+            # A named parameter (by CLI or python name) doesn't have this negative; ``**kwargs`` must not set it instead.
+            raise ValueError
+        return match._replace(keys=keys, implicit_value=False)
     return match
 
 
@@ -674,7 +694,7 @@ def _parse_kw_and_flags(
     *,
     end_of_options_delimiter: str = "--",
     stop_at_first_unknown: bool = False,
-) -> tuple[list[str], list[int], int | None, dict[int, tuple[str, str | None]]]:
+) -> tuple[list[str], list[int], tuple[int, ...], dict[int, tuple[str, str | None]]]:
     """Extract keyword arguments and flags from the token stream.
 
     Returns
@@ -685,14 +705,12 @@ def _parse_kw_and_flags(
         Parallel list to ``unused_tokens`` giving each token's original
         index in the input ``tokens`` sequence. ``len(unused_tokens) ==
         len(unused_token_original_indices)``.
-    contiguous_positional_count: int | None
-        Number of leading contiguous non-option tokens before the first gap
-        caused by keyword extraction. ``None`` if all non-option tokens are
-        contiguous (i.e. no keywords were interleaved among positional tokens).
+    positional_gaps: tuple[int, ...]
+        Offsets in the unused tokens where keyword extraction left a gap.
 
         For example, given ``a b c --bar 8 --baz 10 d``, the unused tokens are
         ``['a', 'b', 'c', 'd']`` with original indices ``[0, 1, 2, 6]``.
-        The gap between indices 2 and 6 yields ``contiguous_positional_count=3``.
+        The gap between indices 2 and 6 yields ``positional_gaps=(3,)``.
         This is used by ``_parse_pos`` to prevent positional-only list parameters
         from consuming tokens that appeared after keyword arguments.
     claims: dict[int, tuple[str, str | None]]
@@ -860,62 +878,28 @@ def _parse_kw_and_flags(
             if match.argument.parameter.count:
                 if cli_values:
                     # An attached ``=value`` (e.g. --verbose=3) explicitly sets the count.
-                    # Plain ``int()`` parse: a count is a number of occurrences, so
-                    # fractional values like "1.5" are rejected rather than rounded
-                    # (unlike general int coercion via ``_int``), as are negatives.
                     # The non-empty ``value`` marks the token as an explicit
                     # assignment, which ``Argument.append`` forbids combining with
                     # other occurrences.
-                    value = cli_values[-1]
-                    try:
-                        count_value = int(value)
-                    except ValueError:
-                        raise CoercionError(
-                            token=CliToken(keyword=match.matched_token, value=value),
-                            argument=match.argument,
-                            target_type=int,
-                        ) from None
-                    if count_value < 0:
-                        raise CoercionError(
-                            token=CliToken(keyword=match.matched_token, value=value),
-                            argument=match.argument,
-                            msg="Count values must be non-negative.",
-                        )
-                    match.argument.append(
-                        CliToken(keyword=match.matched_token, value=value, implicit_value=count_value)
-                    )
+                    token = CliToken(keyword=match.matched_token, value=cli_values[-1])
+                    match.argument.append(token.evolve(implicit_value=match.argument._parse_count(token)))
                 else:
                     match.argument.append(CliToken(keyword=match.matched_token, implicit_value=1))
             elif match.implicit_value is not UNSET:
                 # A flag was parsed
                 if cli_values and _is_optional_bool_none_assignment(match, cli_values[-1]):
                     # e.g. ``--flag=none`` for ``bool | None``.
-                    match.argument.append(CliToken(keyword=match.matched_token, implicit_value=None))
+                    match.argument.append(CliToken(keyword=match.matched_token, implicit_value=None, keys=match.keys))
                 elif cli_values:
-                    try:
-                        coerced_value = _bool(bool, cli_values[-1])
-                    except CoercionError as e:
-                        if e.token is None:
-                            e.token = CliToken(keyword=match.matched_token, value=cli_values[-1])
-                        if e.argument is None:
-                            e.argument = match.argument
-                        raise
-                    if coerced_value:  # --positive-flag=true or --negative-flag=true or --empty-flag=true
-                        match.argument.append(
-                            CliToken(keyword=match.matched_token, implicit_value=match.implicit_value)
-                        )
-                    else:  # --positive-flag=false or --negative-flag=false or --empty-flag=false
-                        if isinstance(match.implicit_value, bool):
-                            match.argument.append(
-                                CliToken(keyword=match.matched_token, implicit_value=not match.implicit_value)
-                            )
-                        else:
-                            # A negative for a non-bool field doesn't really make sense;
-                            # e.g. --empty-list=False
-                            # So we'll just silently skip it, as it may make bash scripting easier.
-                            pass
+                    # An ineffective assignment, e.g. ``--empty-list=false``, is silently skipped;
+                    # it may make bash scripting easier.
+                    token = CliToken(keyword=match.matched_token, value=cli_values[-1], keys=match.keys)
+                    if flag_token := match.argument._assigned_flag_token(token, match.implicit_value):
+                        match.argument.append(flag_token)
                 else:
-                    match.argument.append(CliToken(keyword=match.matched_token, implicit_value=match.implicit_value))
+                    match.argument.append(
+                        CliToken(keyword=match.matched_token, implicit_value=match.implicit_value, keys=match.keys)
+                    )
             elif (
                 not cli_values
                 and not match.keys
@@ -954,8 +938,17 @@ def _parse_kw_and_flags(
                     CliToken(keyword=match.matched_token, value=v, index=j, keys=match.keys)
                     for j, v in enumerate(all_upcoming_values)
                 ]
+                # A union picks the first member which can convert the upcoming tokens, so leave out the next option.
+                next_option = next(
+                    (
+                        j
+                        for j, token in enumerate(upcoming_tokens)
+                        if j >= len(pre_extracted_values) and match.argument._is_option_like(token.value)
+                    ),
+                    None,
+                )
                 tokens_per_element, consume_all = match.argument.token_count(
-                    match.keys, upcoming_tokens=upcoming_tokens
+                    match.keys, upcoming_tokens=upcoming_tokens[:next_option]
                 )
 
                 if match.argument.parameter.requires_equals and match.matched_token.startswith("--") and not cli_values:
@@ -1082,20 +1075,15 @@ def _parse_kw_and_flags(
                         match.argument.append(consumed_token)
         claims[i] = (claimed_part, partial_remainder)
 
-    # Compute the number of contiguous positional (non-option-like) unused tokens
-    # before the first gap caused by keyword extraction. This prevents positional-only
-    # list parameters from consuming tokens that appeared after keyword arguments.
-    # Only set when a gap is detected; None means no gap (all tokens are contiguous).
-    # Synthetic residuals of one combined short-option token share an index and
-    # count as contiguous.
-    contiguous_positional_count = _first_gap(unused_token_original_indices)
+    # Tokens after the delimiter are forced positional, so exclude them from gap detection.
+    positional_gaps = _positional_gaps(unused_token_original_indices)
 
     unused_tokens.extend(positional_only_tokens)
     if positional_only_start is not None:
         unused_token_original_indices.extend(
             range(positional_only_start, positional_only_start + len(positional_only_tokens))
         )
-    return unused_tokens, unused_token_original_indices, contiguous_positional_count, claims
+    return unused_tokens, unused_token_original_indices, positional_gaps, claims
 
 
 def _future_positional_only_token_count(argument_collection: ArgumentCollection, starting_index: int) -> int:
@@ -1147,7 +1135,7 @@ def _parse_pos(
     tokens: list[str],
     *,
     end_of_options_delimiter: str = "--",
-    contiguous_positional_count: int | None = None,
+    positional_gaps: tuple[int, ...] = (),
     preserve_delimiter: bool = False,
 ) -> list[str]:
     """Assign positional tokens to positional parameters.
@@ -1167,13 +1155,8 @@ def _parse_pos(
         bound tokens are forwarded to another parse — a meta app's
         ``app(tokens)`` — which needs the delimiter to keep the trailing tokens
         protected. Leaf commands keep the standard consume-as-marker behavior.
-    contiguous_positional_count: int | None
-        If not ``None``, the number of leading contiguous positional tokens
-        that were adjacent in the original CLI input (before keyword extraction
-        created a gap). Used to cap how many tokens a ``POSITIONAL_ONLY``
-        list/iterable parameter may consume, preventing it from greedily
-        swallowing tokens that originally appeared after keyword arguments.
-        See ``_parse_kw_and_flags`` for how this value is computed.
+    positional_gaps: tuple[int, ...]
+        Offsets in the positional stream where keyword extraction left a gap.
     """
     prior_positional_or_keyword_supplied_as_keyword_arguments = []
 
@@ -1186,6 +1169,7 @@ def _parse_pos(
         preserve_delimiter=preserve_delimiter and _captures_raw_stream(argument_collection),
     )
 
+    positional_count = len(tokens_and_force_positional)
     for i in itertools.count():
         try:
             argument, _, _ = argument_collection.match(i)
@@ -1233,12 +1217,12 @@ def _parse_pos(
             # Need to see how many tokens we need to leave for subsequent POSITIONAL_ONLY parameters.
             n_tokens_to_leave = _future_positional_only_token_count(argument_collection, i + 1)
 
-            # Cap at the contiguous positional count to prevent consuming tokens
-            # that appeared after keyword arguments (issue #763).
-            if contiguous_positional_count is not None:
-                n_tokens_to_leave = max(
-                    n_tokens_to_leave, len(tokens_and_force_positional) - contiguous_positional_count
-                )
+            # A gap before the list starts is fine. Stop at the first gap within it (#763).
+            start = positional_count - len(tokens_and_force_positional)
+            for gap in positional_gaps:
+                if gap > start:
+                    n_tokens_to_leave = max(n_tokens_to_leave, positional_count - gap)
+                    break
         else:
             n_tokens_to_leave = 0
 
@@ -1292,13 +1276,13 @@ def _parse_env(argument_collection: ArgumentCollection):
 
 def _apply_sources(argument_collection: ArgumentCollection, configs):
     """Add env-var, then config values; each source fills only what earlier sources left unset."""
-    expand_json_objects(argument_collection)
+    expand_json_objects(argument_collection, from_config=False)
     _parse_env(argument_collection)
-    expand_json_objects(argument_collection)
+    expand_json_objects(argument_collection, from_config=False)
     for config in configs:
         # Each ``config`` is a partial that already has apps and commands provided.
         config(argument_collection)
-        expand_json_objects(argument_collection)
+        expand_json_objects(argument_collection, from_config=True)
 
 
 def _bind(
@@ -1336,7 +1320,7 @@ def create_bound_arguments(
     *,
     end_of_options_delimiter: str = "--",
     positional_tokens: list[str] | None = None,
-    positional_contiguous_count: int | None = None,
+    scoped_gaps: tuple[int, ...] = (),
     preserve_delimiter: bool = False,
 ) -> tuple[inspect.BoundArguments, list[str]]:
     """Parse and coerce CLI tokens to match a function's signature.
@@ -1357,8 +1341,8 @@ def create_bound_arguments(
         instead of the leftover tokens from keyword/flag parsing. This is
         used by flag scoping to separate which tokens are eligible for
         keyword/flag matching vs positional assignment.
-    positional_contiguous_count: int | None
-        ``contiguous_positional_count`` (see :func:`_parse_kw_and_flags`) for
+    scoped_gaps: tuple[int, ...]
+        ``positional_gaps`` (see :func:`_parse_kw_and_flags`) for
         ``positional_tokens``. Only used when ``positional_tokens`` is provided.
     preserve_delimiter: bool
         Keep the end-of-options delimiter in a raw-stream capture parameter's
@@ -1376,7 +1360,7 @@ def create_bound_arguments(
     unused_tokens = tokens
 
     try:
-        unused_tokens, _, contiguous_positional_count, _ = _parse_kw_and_flags(
+        unused_tokens, _, positional_gaps, _ = _parse_kw_and_flags(
             argument_collection, unused_tokens, end_of_options_delimiter=end_of_options_delimiter
         )
         leftover_kw_tokens: list[str] = []
@@ -1387,12 +1371,12 @@ def create_bound_arguments(
             # tokens rather than silently dropping them.
             leftover_kw_tokens = unused_tokens
             unused_tokens = positional_tokens
-            contiguous_positional_count = positional_contiguous_count
+            positional_gaps = scoped_gaps
         unused_tokens = _parse_pos(
             argument_collection,
             unused_tokens,
             end_of_options_delimiter=end_of_options_delimiter,
-            contiguous_positional_count=contiguous_positional_count,
+            positional_gaps=positional_gaps,
             preserve_delimiter=preserve_delimiter,
         )
         if leftover_kw_tokens:

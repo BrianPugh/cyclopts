@@ -1,14 +1,16 @@
 import json
 import sys
+from collections.abc import MutableSequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from textwrap import dedent
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 import pydantic
 import pytest
 from pydantic import (
     AfterValidator,
+    AliasChoices,
     AnyUrl,
     BaseModel,
     ByteSize,
@@ -26,6 +28,7 @@ from pydantic.alias_generators import to_camel
 from pydantic_core import core_schema
 
 from cyclopts import CoercionError, MissingArgumentError, Parameter, UnknownOptionError, ValidationError, convert
+from cyclopts.utils import parse_version
 
 
 # Modified from https://docs.pydantic.dev/latest/#pydantic-examples
@@ -547,8 +550,6 @@ def test_pydantic_annotated_field_discriminator(app, assert_parse_args, console)
         │   --dataset.path                                                   │
         │ DATASET.RESOLUTION                                                 │
         │   --dataset.resolution                                             │
-        │   --dataset                                                        │
-        │   .empty-resolution                                                │
         │ DATASET.FPS --dataset.fps                                          │
         ╰────────────────────────────────────────────────────────────────────╯
         """
@@ -1428,6 +1429,20 @@ def test_pydantic_empty_dict_config_value(app, assert_parse_args):
     assert_parse_args(main, "", Options(threshold=5))
 
 
+def test_pydantic_dict_of_models_with_several_required_fields(app):
+    """``--models.x.a`` takes one token, however many the whole model needs."""
+
+    class Config(BaseModel):
+        models: dict[str, _TwoFieldModel]
+
+    @app.default
+    def main(*, config: Annotated[Config, Parameter(name="*")]):
+        return config
+
+    actual = app("--models.x.a 1 --models.x.b 2 --models.y.a=3 --models.y.b=4", exit_on_error=False)
+    assert actual == Config(models={"x": _TwoFieldModel(a=1, b=2), "y": _TwoFieldModel(a=3, b=4)})
+
+
 def test_pydantic_default_factory_help(app, console):
     """Zero-arg ``default_factory`` values render in help, consistent with dataclass/attrs.
 
@@ -1840,6 +1855,67 @@ def test_pydantic_dict_value_from_array():
     assert app(["--x", '{"k": [1]}'], exit_on_error=False) == {"k": _FlagModel(a=1)}
 
 
+@pytest.mark.parametrize(
+    "hint, value, expected",
+    [
+        (dict[str, list[str]], {"k": ["a", "b"], "j": ["[1]"]}, {"k": ["a", "b"], "j": ["[1]"]}),
+        (dict[str, list[int] | None], {"k": [1, 2], "j": [], "i": None}, {"k": [1, 2], "j": [], "i": None}),
+        (dict[str, list[int | None]], {"k": [1, None], "j": [None]}, {"k": [1, None], "j": [None]}),
+        (dict[str, tuple[int, int]], {"k": [1, 2]}, {"k": (1, 2)}),
+        (dict[str, MutableSequence[int]], {"k": [1]}, {"k": [1]}),
+        (dict[str, list[tuple[int, int]]], {"k": [[1, 2], [3, 4]]}, {"k": [(1, 2), (3, 4)]}),
+        (dict[str, list[_FlagModel]], {"k": [{"a": 1}, {"a": 2}]}, {"k": [_FlagModel(a=1), _FlagModel(a=2)]}),
+        (dict[str, dict[str, list[int]]], {"k": {"j": [1, 2]}}, {"k": {"j": [1, 2]}}),
+        (dict[str, _ListFieldModel], {"k": {"vals": [1, 2]}}, {"k": _ListFieldModel(vals=[1, 2])}),
+        (dict[str, int | list[int]], {"k": [1, 2], "j": 3}, {"k": [1, 2], "j": 3}),
+        (dict[str, Any], {"k": ["a", "b"], "j": "c"}, {"k": ["a", "b"], "j": "c"}),
+    ],
+)
+def test_pydantic_config_array_in_dict_field(hint, value, expected):
+    """An array below a key of a ``dict`` field keeps all of its elements."""
+    from cyclopts import App
+    from cyclopts.config import Dict
+
+    Config = pydantic.create_model("Config", d=(hint, ...))
+    app = App(config=Dict({"config": {"d": value}}), result_action="return_value")
+
+    @app.default
+    def main(*, config: Config):  # pyright: ignore[reportInvalidTypeForm]
+        return config
+
+    assert app([], exit_on_error=False).d == expected
+
+
+@pytest.mark.parametrize(
+    "hint, tokens, expected",
+    [
+        (dict[str, list[str]], "--config.d.k a --config.d.j b --config.d.k c", {"k": ["a", "c"], "j": ["b"]}),
+        (dict[str, tuple[int, int]], "--config.d.k 1 2", {"k": (1, 2)}),
+        (dict[str, list[bool]], "--config.d.k --config.d.no-k", {"k": [True, False]}),
+    ],
+)
+def test_pydantic_cli_multiple_values_in_dict_field(app, hint, tokens, expected):
+    Config = pydantic.create_model("Config", d=(hint, ...))
+
+    @app.default
+    def main(*, config: Config):  # pyright: ignore[reportInvalidTypeForm]
+        return config
+
+    assert app(tokens, exit_on_error=False).d == expected
+
+
+def test_pydantic_cli_invalid_json_element_in_dict_field(app):
+    """Text which only looks like JSON reaches pydantic as it is."""
+    Config = pydantic.create_model("Config", d=(dict[str, list[int]], ...))
+
+    @app.default
+    def main(*, config: Config):  # pyright: ignore[reportInvalidTypeForm]
+        return config
+
+    with pytest.raises(ValidationError, match=r"input_value='\[1'"):
+        app(["--config.d.k", "[1"], exit_on_error=False)
+
+
 class _ListRoot(pydantic.RootModel[list[int]]):
     pass
 
@@ -1874,3 +1950,125 @@ def test_pydantic_config_model_or_bool(value, expected):
         return x
 
     assert app([], exit_on_error=False) == expected
+
+
+# Validating a python-name keyed dict against aliased fields needs ``by_name`` on ``validate_python``.
+requires_by_name = pytest.mark.skipif(
+    parse_version(pydantic.__version__) < (2, 11), reason="validate_python(by_name=...) needs pydantic>=2.11"
+)
+
+
+class _AliasRequired(BaseModel):
+    a: int = Field(alias="bee")
+
+
+class _AliasDefault(BaseModel):
+    a: int = Field(default=0, alias="bee")
+
+
+class _ValidationAlias(BaseModel):
+    a: int = Field(default=0, validation_alias="bee")
+
+
+class _AliasChoicesModel(BaseModel):
+    a: int = Field(default=0, validation_alias=AliasChoices("bee", "bumble"))
+
+
+class _PopulateByNameModel(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+
+    a: int = Field(default=0, alias="bee")
+
+
+class _BeeInner(BaseModel):
+    z: int = Field(default=0, alias="zed")
+
+
+class _BeeOuter(BaseModel):
+    inner: _BeeInner = _BeeInner()
+    a: int = Field(default=0, alias="bee")
+
+
+@requires_by_name
+@pytest.mark.parametrize(
+    "model, name, expected",
+    [
+        (_AliasDefault, "bee", 3),
+        (_ValidationAlias, "a", 3),
+        (_AliasChoicesModel, "a", 3),
+        (_PopulateByNameModel, "bee", 3),
+        (_PopulateByNameModel, "a", 3),
+    ],
+)
+def test_pydantic_alias_default_config_cli(app, model, name, expected):
+    """A field alias under pydantic's default config (validate by alias only) keeps its CLI value."""
+
+    @app.default
+    def main(*, m: model):  # pyright: ignore[reportInvalidTypeForm]
+        return m
+
+    assert app(["--m." + name, "3"], exit_on_error=False).a == expected
+
+
+@requires_by_name
+def test_pydantic_alias_default_config_required(app):
+    @app.default
+    def main(*, m: _AliasRequired):
+        return m
+
+    assert app(["--m.bee", "3"], exit_on_error=False) == _AliasRequired(bee=3)
+
+
+@requires_by_name
+def test_pydantic_alias_default_config_config_source(app):
+    from cyclopts.config import Dict
+
+    app.config = Dict({"m": {"bee": 3}})
+
+    @app.default
+    def main(*, m: _AliasDefault = _AliasDefault()):  # noqa: B008
+        return m
+
+    assert app([], exit_on_error=False) == _AliasDefault(bee=3)
+
+
+@requires_by_name
+def test_pydantic_alias_default_config_nested(app):
+    @app.default
+    def main(*, m: _BeeOuter):
+        return m
+
+    assert app(["--m.bee", "3", "--m.inner.zed", "4"], exit_on_error=False) == _BeeOuter(bee=3, inner=_BeeInner(zed=4))
+
+
+@requires_by_name
+def test_pydantic_alias_default_config_json(app):
+    """A keyless JSON value is keyed by the alias, which stays valid."""
+
+    @app.default
+    def main(*, m: _AliasDefault):
+        return m
+
+    assert app(["--m", '{"bee": 3}'], exit_on_error=False) == _AliasDefault(bee=3)
+
+
+class _TagAliasModel(BaseModel):
+    tag: str = Field(default="default", alias="tagAlias")
+
+
+@pytest.mark.parametrize("target", ["a", "b"])
+def test_pydantic_config_alias_key_any_parameter(target):
+    """A config key using a field alias sets the field of the parameter it is nested under, wherever it's declared."""
+    from cyclopts import App
+    from cyclopts.config import Dict
+
+    app = App(config=Dict({target: {"tagAlias": "config"}}), result_action="return_value")
+
+    @app.default
+    def main(*, verbose: bool = False, a: _TagAliasModel | None = None, b: _TagAliasModel | None = None):
+        return a, b
+
+    a, b = app([], exit_on_error=False)
+    assert (a, b) == (
+        (_TagAliasModel(tagAlias="config"), None) if target == "a" else (None, _TagAliasModel(tagAlias="config"))
+    )

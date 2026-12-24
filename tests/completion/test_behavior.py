@@ -30,6 +30,9 @@ Known divergences (intentional, not bugs):
 
 from __future__ import annotations
 
+import os
+from pathlib import PurePath, PurePosixPath, PureWindowsPath
+
 import pytest
 
 from .apps import (
@@ -416,6 +419,24 @@ def test_get_completion_action_abstract_collections():
     ]
     for hint in hints:
         assert get_completion_action(hint) == CompletionAction.FILES, hint
+
+
+@pytest.mark.parametrize(
+    "hint",
+    [
+        os.PathLike,
+        os.PathLike[str],
+        list[os.PathLike[str]],
+        os.PathLike | None,
+        PurePath,
+        PurePosixPath | None,
+        list[PureWindowsPath],
+    ],
+)
+def test_get_completion_action_pathlike(hint):
+    from cyclopts.completion._base import CompletionAction, get_completion_action
+
+    assert get_completion_action(hint) == CompletionAction.FILES
 
 
 @pytest.mark.parametrize("format", ["plaintext", "rich"])

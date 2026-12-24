@@ -333,6 +333,25 @@ def test_generate_html_docs_flatten_commands():
     assert '<h3 id="myapp-sub' not in docs_flat
 
 
+def test_generate_html_docs_max_heading_level_caps_panel_headings():
+    """Panel headings of nested commands are capped at max_heading_level like every other heading."""
+    app = App(name="myapp", help="Main app")
+    parent = app
+    for name in ("a", "b", "c"):
+        child = App(name=name, help=f"Command {name}.")
+        parent.command(child)
+        parent = child
+
+    @parent.default
+    def leaf(value: int = 1):
+        """Leaf command."""
+
+    docs = app.generate_docs(output_format="html", max_heading_level=2)
+
+    levels = {int(level) for level in re.findall(r"<h(\d+)", docs)}
+    assert levels == {1, 2}
+
+
 def test_generate_html_docs_usage_name_overrides_root_usage():
     """usage_name replaces the app name in the root Usage: line (HTML)."""
     app = App(name="cli", help="A CLI")

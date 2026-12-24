@@ -170,6 +170,41 @@ By exporting a value to ``CHAR_COUNTER_COUNT_CHARACTER``, that value will now be
    $ python character-counter.py count README.md --character=q
    3
 
+.. _CLI-Only Parameters:
+
+-------------------
+CLI-Only Parameters
+-------------------
+Some parameters don't make sense in a config file. Set :attr:`.Parameter.allow_config` to :obj:`False` to exclude them from :attr:`App.config <cyclopts.App.config>` sources:
+
+.. code-block:: python
+
+   # changelog.py
+   from typing import Annotated
+
+   import cyclopts
+   from cyclopts import App, Parameter
+
+   app = App(
+       name="changelog",
+       config=cyclopts.config.Toml("pyproject.toml", root_keys=["tool", "changelog"]),
+   )
+
+   @app.default
+   def main(
+       *,
+       tag: Annotated[str | None, Parameter(allow_config=False)] = None,
+       title: str = "Changelog",
+   ):
+       print(f"{title}: {tag}")
+
+   if __name__ == "__main__":
+       app()
+
+Here, ``title`` can be set in ``pyproject.toml``, while a ``tag`` key raises an error.
+
+To exclude every parameter unless opted in, set ``App(default_parameter=Parameter(allow_config=False))``, then use ``Parameter(allow_config=True)`` on individual parameters.
+
 --------------
 In-Memory Dict
 --------------

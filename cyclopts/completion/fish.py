@@ -7,7 +7,6 @@ Completions auto-load from ~/.config/fish/completions/PROGNAME.fish.
 import re
 from typing import TYPE_CHECKING
 
-from cyclopts.annotations import is_iterable_type
 from cyclopts.completion._base import (
     CompletionAction,
     CompletionData,
@@ -15,6 +14,8 @@ from cyclopts.completion._base import (
     clean_choice_text,
     extract_completion_data,
     get_completion_action,
+    multi_word_option_counts,
+    positional_word_count,
     strip_markup,
 )
 
@@ -167,11 +168,54 @@ def _escape_fish_string(text: str) -> str:
     return text.replace("'", r"'\''")
 
 
+def _escape_fish_choice(text: str) -> str:
+    r"""Escape a choice value for a single-quoted ``complete -a`` word list.
+
+    Fish expands the ``-a`` argument like a command line (splitting on
+    whitespace and expanding variables, braces, wildcards and command
+    substitutions), so each choice is first backslash-escaped as one literal
+    word and then embedded in the outer single-quoted string.
+    """
+    word = re.sub(r"([^\w\-.,/+=@:])", r"\\\1", text)
+    return word.replace("\\", "\\\\").replace("'", "\\'")
+
+
 def _escape_fish_description(text: str) -> str:
     """Escape description text for fish."""
     text = text.replace("\n", " ")
     text = text.replace("\r", " ")
     return _escape_fish_string(text)
+
+
+# Loop-body fragments for walking ``commandline -opc``: skip the words of an option's
+# value, stopping after the first when it is a JSON word holding the whole value.
+_SKIP_OPTION_VALUE_WORD = [
+    "        if test $skip_next -gt 0",
+    "            set skip_next (math $skip_next - 1)",
+    "            if test $json_value -eq 1",
+    "                set json_value 0",
+    "                string match -qr -- '^[{[]' $word; and set skip_next 0",
+    "            end",
+    "            continue",
+    "        end",
+]
+_START_OPTION_VALUE = [
+    "                set skip_next 1",
+    "                for entry in (string split ' ' -- $option_word_counts)",
+    "                    set -l fields (string split ':' -- $entry)",
+    '                    if test "$fields[1]" = "$word"',
+    "                        set skip_next $fields[2]",
+    "                        set json_value $fields[3]",
+    "                    end",
+    "                end",
+]
+
+
+def _option_word_counts_line(completion_data: dict[tuple[str, ...], CompletionData]) -> str:
+    """``--name:N:J`` entries: the option's value takes N words, or one JSON word when J is 1."""
+    multi_word = multi_word_option_counts(completion_data)
+    counts_str = " ".join(f"{name}:{n}:{int(json)}" for name, (n, json) in sorted(multi_word.items()))
+    return f"    set -l option_word_counts '{_escape_fish_string(counts_str)}'"
 
 
 def _generate_helper_functions(
@@ -231,6 +275,7 @@ def _generate_helper_functions(
         lines.append(f"    set -l options_with_values '{escaped_opts}'")
     else:
         lines.append("    set -l options_with_values ''")
+    lines.append(_option_word_counts_line(completion_data))
 
     if all_commands:
         escaped_cmds = " ".join(_escape_fish_string(cmd) for cmd in sorted(all_commands))
@@ -241,17 +286,15 @@ def _generate_helper_functions(
     lines.extend(
         [
             "    set -l skip_next 0",
+            "    set -l json_value 0",
             "    # Extract command words (only real subcommand names) from command line",
             "    set -e cmd[1]",
             "    for word in $cmd",
-            "        if test $skip_next -eq 1",
-            "            set skip_next 0",
-            "            continue",
-            "        end",
+            *_SKIP_OPTION_VALUE_WORD,
             "        if string match -qr -- '^-' $word",
             "            # Check if this option takes a value (exact match)",
             '            if string match -q -- "* $word *" " $options_with_values "',
-            "                set skip_next 1",
+            *_START_OPTION_VALUE,
             "            end",
             "        else",
             "            # Only add to subcommands if word is a registered command name",
@@ -311,21 +354,20 @@ def _generate_positional_index_helper(
         lines.append(f"    set -l options_with_values '{escaped_opts}'")
     else:
         lines.append("    set -l options_with_values ''")
+    lines.append(_option_word_counts_line(completion_data))
 
     lines.extend(
         [
             "    set -l skip_next 0",
+            "    set -l json_value 0",
             "    set -l consumed_path 0",
             "    set -l count 0",
             "    set -e cmd[1]",
             "    for word in $cmd",
-            "        if test $skip_next -eq 1",
-            "            set skip_next 0",
-            "            continue",
-            "        end",
+            *_SKIP_OPTION_VALUE_WORD,
             "        if string match -qr -- '^-' $word",
             '            if string match -q -- "* $word *" " $options_with_values "',
-            "                set skip_next 1",
+            *_START_OPTION_VALUE,
             "            end",
             "        else",
             "            if test $consumed_path -lt $path_len",
@@ -478,11 +520,12 @@ def _generate_positional_completions(
     # this path's command name, so they must not claim a slot here. (This PR
     # does not attempt the full #759-style subcommand shifting for fish.)
     local_arguments = data.launcher_arguments + data.own_arguments
-    positional_args = [arg for arg in local_arguments if arg.index is not None and arg.show]
+    positional_args = sorted((arg for arg in local_arguments if arg.index is not None), key=lambda a: a.index or 0)
+    # A hidden positional still occupies its slot; only trailing ones can be dropped.
+    while positional_args and not positional_args[-1].show:
+        positional_args.pop()
     if not positional_args:
         return []
-
-    positional_args.sort(key=lambda a: a.index or 0)
 
     rest_idx = None
     for i, arg in enumerate(positional_args):
@@ -491,11 +534,13 @@ def _generate_positional_completions(
             break
     if rest_idx is None:
         for i, arg in enumerate(positional_args):
-            if is_iterable_type(arg.hint):
+            if arg.token_count()[1]:
                 rest_idx = i
                 break
 
     head = positional_args if rest_idx is None else positional_args[:rest_idx]
+    # A fixed multi-token positional (``tuple[int, int]``) takes one slot per value.
+    head = [arg for arg in head for _ in range(positional_word_count(arg))]
     rest_owner = None if rest_idx is None else positional_args[rest_idx]
 
     helper_fn = f"__fish_{prog_name}_positional_index"
@@ -519,6 +564,8 @@ def _generate_positional_completions(
     not_option_cond = '; and not string match -q -- "-*" (commandline -ct)'
 
     for slot_idx, argument in enumerate(head):
+        if not argument.show:
+            continue
         pos_cond = f"{base_predicate}; and test ({helper_fn} {path_len}) = {slot_idx}"
         if argument.parameter.completer is not None:
             _ensure_header()
@@ -530,13 +577,13 @@ def _generate_positional_completions(
         choices = argument.get_choices(force=True)
         if not choices:
             continue
-        escaped_choices = [_escape_fish_string(clean_choice_text(c)) for c in choices]
+        escaped_choices = [_escape_fish_choice(clean_choice_text(c)) for c in choices]
         choices_str = " ".join(escaped_choices)
         _ensure_header()
         lines.append(f"complete -c {prog_name} -n '{pos_cond}' -f -a '{choices_str}'")
 
-    if rest_owner is not None:
-        rest_slot = rest_idx if rest_idx is not None else 0
+    if rest_owner is not None and rest_owner.show:
+        rest_slot = len(head)
         pos_cond = f"{base_predicate}; and test ({helper_fn} {path_len}) -ge {rest_slot}"
         if rest_owner.parameter.completer is not None:
             _ensure_header()
@@ -547,7 +594,7 @@ def _generate_positional_completions(
         else:
             choices = rest_owner.get_choices(force=True)
             if choices:
-                escaped_choices = [_escape_fish_string(clean_choice_text(c)) for c in choices]
+                escaped_choices = [_escape_fish_choice(clean_choice_text(c)) for c in choices]
                 choices_str = " ".join(escaped_choices)
                 _ensure_header()
                 lines.append(f"complete -c {prog_name} -n '{pos_cond}' -f -a '{choices_str}'")
@@ -721,7 +768,7 @@ def _generate_keyword_arg_completions(
                 # Dynamic value completion: fish invokes the app at TAB time.
                 line_parts.append(f"-x -a '({_completer_substitution(prog_name)})' -d '{escaped_desc}'")
             elif choices:
-                escaped_choices = [_escape_fish_string(clean_choice_text(c)) for c in choices]
+                escaped_choices = [_escape_fish_choice(clean_choice_text(c)) for c in choices]
                 choices_str = " ".join(escaped_choices)
                 line_parts.append(f"-x -a '{choices_str}' -d '{escaped_desc}'")
             else:

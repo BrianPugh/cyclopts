@@ -10,12 +10,14 @@ Key principle: If a type can accept str, then a JSON string is already
 a valid value for that type, so JSON parsing should be disabled.
 """
 
+import re
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Annotated, NewType
 
 import pytest
 
-from cyclopts import Parameter
+from cyclopts import CoercionError, Parameter
 
 
 class CustomStr(str):
@@ -115,6 +117,60 @@ def test_json_list_not_parsed_for_str_like_types(app, assert_parse_args, type_hi
         ["--values", '["hello", "world"]'],
         [wrapper('["hello", "world"]')],
     )
+
+
+# =============================================================================
+# Tests for other types that accept text starting with "["
+# =============================================================================
+
+
+@pytest.mark.parametrize(
+    "type_hint,tokens,expected",
+    [
+        (list[Path], ["[id].tsx", "[slug]", "a"], [Path("[id].tsx"), Path("[slug]"), Path("a")]),
+        (list[Path] | None, ["--values", "[id].tsx"], [Path("[id].tsx")]),
+        (set[Path | None], ["--values=[id].tsx"], {Path("[id].tsx")}),
+        (list[re.Pattern], ["[a-z]+", "a"], [re.compile("[a-z]+"), re.compile("a")]),
+        (list[bytes], ["[x]"], [b"[x]"]),
+        (list[tuple[str, int]], ["[x]", "1", "y", "2"], [("[x]", 1), ("y", 2)]),
+        (list[tuple[int, str]], ["--values", "1", "[x]"], [(1, "[x]")]),
+        # Still a JSON list
+        (list[Path], ["--values", '["a", "b"]'], [Path("a"), Path("b")]),
+        (list[Path], ["[]"], []),
+    ],
+)
+def test_json_list_not_parsed_for_text_that_is_not_json(app, assert_parse_args, type_hint, tokens, expected):
+    @app.default
+    def main(values: type_hint):  # type: ignore
+        pass
+
+    assert_parse_args(main, tokens, expected)
+
+
+def test_json_list_path_env_var(app, assert_parse_args, monkeypatch):
+    monkeypatch.setenv("VALUES", "[id].tsx")
+
+    @app.default
+    def main(values: Annotated[list[Path], Parameter(env_var="VALUES")]):
+        pass
+
+    assert_parse_args(main, "", [Path("[id].tsx")])
+
+
+@pytest.mark.parametrize(
+    "type_hint",
+    [
+        list[int],
+        Annotated[list[Path], Parameter(json_list=True)],
+    ],
+)
+def test_json_list_malformed_still_raises(app, type_hint):
+    @app.default
+    def main(values: type_hint):  # type: ignore
+        pass
+
+    with pytest.raises(CoercionError, match="JSONDecodeError"):
+        app(["--values", "[1, 2"], exit_on_error=False, print_error=False)
 
 
 # =============================================================================

@@ -1,4 +1,4 @@
-from datetime import timedelta
+from datetime import timedelta, timezone
 from enum import Enum
 from fractions import Fraction
 from functools import partial
@@ -366,6 +366,23 @@ def test_negative_timedelta_value(app, assert_parse_args, hint, cmd_str, expecte
 
     assert_parse_args(positional, f"positional {cmd_str}", expected)
     assert_parse_args(keyword, f"keyword --value {cmd_str}", value=expected)
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("-05:30:00", timezone(-timedelta(hours=5, minutes=30))),
+        ('"-05:30:00 "', timezone(-timedelta(hours=5, minutes=30))),
+        ("-02:00:30.5", timezone(-timedelta(hours=2, seconds=30, milliseconds=500))),
+    ],
+)
+def test_negative_timezone_offset(app, assert_parse_args, value, expected):
+    @app.default
+    def main(zone: timezone):
+        pass
+
+    assert_parse_args(main, value, expected)
+    assert_parse_args(main, f"--zone {value}", expected)
 
 
 def test_negative_timedelta_value_after_keyword(app, assert_parse_args):
@@ -1443,6 +1460,19 @@ def test_positional_only_list_interleaved_with_keywords_error(app):
         app.parse_args("a b c --bar 8 --baz 10 d", print_error=False, exit_on_error=False)
 
 
+@pytest.mark.parametrize("prefix", ["batch", "batch --verbose"])
+def test_positional_only_list_after_scalar(app, prefix):
+    @app.default
+    def main(batch: str, files: list[str], /, *, verbose: bool = False, output: str):
+        pass
+
+    _, bound, _ = app.parse_args(f"{prefix} a b --output out", print_error=False, exit_on_error=False)
+    assert bound.args == ("batch", ["a", "b"])
+
+    with pytest.raises(UnusedCliTokensError):
+        app.parse_args(f"{prefix} a --output out b", print_error=False, exit_on_error=False)
+
+
 def test_positional_only_list_then_keywords(app):
     """Positional tokens before keywords should work fine.
 
@@ -1635,3 +1665,32 @@ def test_negative_fraction_keyword(app, assert_parse_args):
         pass
 
     assert_parse_args(main, "--value -1/2", value=Fraction(-1, 2))
+
+
+@pytest.mark.parametrize("cmd", ["-", "--path -", "--path=-"])
+def test_lone_hyphen_is_a_value(app, assert_parse_args, cmd):
+    """A lone ``-`` is the conventional spelling for stdin/stdout, not an option."""
+
+    @app.default
+    def default(path: str):
+        pass
+
+    assert_parse_args(default, cmd, "-")
+
+
+def test_lone_hyphen_in_list(app, assert_parse_args):
+    @app.default
+    def default(*paths: str, verbose: bool = False):
+        pass
+
+    assert_parse_args(default, "a - b --verbose", "a", "-", "b", verbose=True)
+
+
+def test_lone_hyphen_as_parameter_name(app, assert_parse_args):
+    """An explicitly declared ``-`` name takes precedence over ``-`` as a value."""
+
+    @app.default
+    def default(path: str = "", *, stdin: Annotated[bool, Parameter(name="-")] = False):
+        pass
+
+    assert_parse_args(default, "-", stdin=True)

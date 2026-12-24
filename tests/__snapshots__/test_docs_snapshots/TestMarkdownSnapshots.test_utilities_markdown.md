@@ -95,7 +95,7 @@ Clear cache entries.
 
 **Parameters**:
 
-* `PATTERN, --pattern`: Pattern to match cache keys. *[default: *]*
+* `PATTERN, --pattern`: Pattern to match cache keys. *[default: \*]*
 * `DRY-RUN, --dry-run, --no-dry-run`: Show what would be cleared without actually clearing. *[default: False]*
 
 #### complex-cli cache stats
@@ -127,7 +127,7 @@ documentation system needs to handle correctly.
 * `WORKER-COUNT, --worker-count`: Number of workers or "auto" for automatic detection. *[choices: auto]* *[default: auto]*
 * `QUALITY, --quality`: Quality preset or "custom" for manual configuration. *[choices: low, medium, high, custom]* *[default: medium]*
 * `TAGS, --tags, --empty-tags`: Optional list of tags.
-* `FORMATS, --formats, --empty-formats`: List of output formats. *[choices: json, yaml, table, csv]* *[default: [json]]*
+* `FORMATS, --formats, --empty-formats`: List of output formats. *[choices: json, yaml, table, csv]* *[default: \[json\]]*
 * `THRESHOLDS, --thresholds, --empty-thresholds`: Threshold values or "default" for defaults. *[choices: default]* *[default: default]*
 * `CONFIG-PATH, --config-path`: Optional config file path (must exist if provided).
 
