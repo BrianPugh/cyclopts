@@ -155,6 +155,25 @@ def test_generate_rst_docs_with_options():
     assert "Choices:" in docs or "choices:" in docs.lower()
 
 
+def test_generate_rst_docs_option_without_description():
+    """An option without a description or metadata must not run into the next option."""
+    app = App(name="myapp")
+
+    @app.command
+    def build(*, tag: str | None = None, output: str | None = None, jobs: int = 4):
+        """Build it.
+
+        Parameters
+        ----------
+        output
+            Where to write.
+        """
+
+    docs = app.generate_docs(output_format="rst")
+
+    assert "``--tag STR``\n\n``--output STR``\n    Where to write.\n\n``--jobs INT``\n    Default: ``4``\n" in docs
+
+
 def test_generate_rst_docs_heading_levels():
     """Test RST documentation with different heading levels."""
     app = App(name="myapp", help="Test app")
