@@ -330,6 +330,14 @@ def resolve_parameter_name(*argss: tuple[str, ...]) -> tuple[str, ...]:
     return resolve_parameter_name(tuple(out), *argss[2:])
 
 
+def resolve_field_names(parameter: Parameter, field_info: FieldInfo) -> tuple[str, ...]:
+    """Names of a structured type's field, relative to its parent.
+
+    ``parameter`` must not contain the ``name`` and ``alias`` of the parent.
+    """
+    return (parameter.name or tuple(parameter.name_transform(x) for x in field_info.names)) + parameter.alias  # pyright: ignore
+
+
 def walk_leaves(
     d,
     parent_keys: tuple[str, ...] | None = None,
