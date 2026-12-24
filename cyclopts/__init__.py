@@ -16,6 +16,7 @@ __all__ = [
     "Argument",
     "ArgumentCollection",
     "ArgumentOrderError",
+    "AsyncBackend",
     "Token",
     "CoercionError",
     "CombinedShortOptionError",
@@ -56,7 +57,7 @@ __all__ = [
 from cyclopts._convert import convert
 from cyclopts._env_var import env_var_split
 from cyclopts._result_action import ResultAction, resolve_returncode
-from cyclopts._run import run
+from cyclopts._run import AsyncBackend, run
 from cyclopts.argument import Argument, ArgumentCollection
 from cyclopts.core import App
 from cyclopts.exceptions import (

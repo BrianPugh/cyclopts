@@ -3,6 +3,7 @@ import inspect
 from functools import partial
 from typing import Annotated
 
+import pytest
 import sniffio
 
 from cyclopts import App, Parameter
@@ -277,14 +278,12 @@ def test_callable_backend_is_inherited_by_subcommand():
     assert calls == ["called"]
 
 
-def test_callable_backend_can_be_overridden_per_call():
+def test_callable_backend_can_be_overridden_per_call(app):
     calls = []
 
     def backend(coro):
         calls.append("custom")
         return asyncio.run(coro)
-
-    app = App(result_action="return_value")
 
     @app.default
     async def handler():
@@ -292,6 +291,17 @@ def test_callable_backend_can_be_overridden_per_call():
 
     assert app([], backend=backend) == "overridden"
     assert calls == ["custom"]
+
+
+def test_invalid_backend_raises_type_error(app):
+    """An ``asyncio.Runner`` is not callable; its ``run`` method is the backend."""
+
+    @app.default
+    async def handler():
+        pass
+
+    with pytest.raises(TypeError, match="backend must be"):
+        app([], backend=asyncio.Runner())  # pyright: ignore[reportArgumentType]
 
 
 def test_callable_backend_not_called_for_sync_command():

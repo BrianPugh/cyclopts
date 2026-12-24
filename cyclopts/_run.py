@@ -1,7 +1,7 @@
 import inspect
 from collections.abc import Callable, Coroutine
 from functools import partial
-from typing import TYPE_CHECKING, Any, Literal, TypeVar, assert_never, overload
+from typing import TYPE_CHECKING, Any, Literal, TypeVar, assert_never, get_args, overload
 
 from cyclopts._result_action import ResultAction
 from cyclopts.utils import caller_module_name
@@ -11,8 +11,9 @@ if TYPE_CHECKING:
 
 V = TypeVar("V")
 
+_BackendName = Literal["asyncio", "trio"]
 # A callable backend receives the coroutine created for an async command and returns its result.
-AsyncBackend = Literal["asyncio", "trio"] | Callable[[Coroutine[Any, Any, Any]], Any]
+AsyncBackend = _BackendName | Callable[[Coroutine[Any, Any, Any]], Any]
 
 # App will be lazily imported to avoid circular imports
 App = None  # type: ignore[assignment]
@@ -47,6 +48,12 @@ def _run_maybe_async_command(
             return command()
         else:
             return command(*bound.args, **bound.kwargs)
+
+    if not callable(backend) and backend not in get_args(_BackendName):
+        names = ", ".join(repr(name) for name in get_args(_BackendName))
+        raise TypeError(
+            f"backend must be one of {names}, or a callable that runs a coroutine (e.g. asyncio.run); got {backend!r}."
+        )
 
     if backend == "asyncio":
         import asyncio

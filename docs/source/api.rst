@@ -684,7 +684,10 @@ API
 
       .. code-block:: python
 
+         import asyncio
          from functools import partial
+
+         from cyclopts import App
 
          app = App(backend=partial(asyncio.run, debug=True))
 
@@ -694,6 +697,23 @@ API
       A callable backend is only called for async commands; synchronous commands are executed
       directly. Callable backends are not used by :meth:`.App.run_async`, which always awaits the
       command in the caller's existing event loop.
+
+      ``trio.run`` and ``anyio.run`` cannot be passed directly because they take an async function
+      rather than a coroutine. Use ``backend="trio"`` to run commands with trio, and a small wrapper
+      for anyio:
+
+      .. code-block:: python
+
+         import anyio
+
+         from cyclopts import App
+
+         async def await_coroutine(coro):
+             return await coro
+
+         app = App(backend=lambda coro: anyio.run(await_coroutine, coro))
+
+      Use ``cyclopts.AsyncBackend`` to annotate your own variables and parameters that hold a backend.
 
    .. attribute:: result_action
       :type: Literal["return_value", "call_if_callable", "print_non_int_return_int_as_exit_code", "print_str_return_int_as_exit_code", "print_str_return_zero", "print_non_none_return_int_as_exit_code", "print_non_none_return_zero", "return_int_as_exit_code_else_zero", "print_non_int_sys_exit", "sys_exit", "sys_exit_if_non_zero_else_return", "return_none", "return_zero", "print_return_zero", "sys_exit_zero", "print_sys_exit_zero"] | Callable[[Any], Any] | Iterable[Literal[...] | Callable[[Any], Any]] | None

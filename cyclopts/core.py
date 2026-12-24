@@ -2373,11 +2373,8 @@ class App:
             If :obj:`None`, inherits from :attr:`App.end_of_options_delimiter`, eventually defaulting to POSIX-standard ``"--"``.
             Set to an empty string to disable.
         backend: AsyncBackend | None
-            Override the async backend to use (if an async command is invoked).
-            If :obj:`None`, inherits from :attr:`App.backend`, eventually defaulting to "asyncio".
-            If passing backend="trio", ensure trio is installed via the extra: `cyclopts[trio]`.
-            A callable backend receives the coroutine created by the async command and
-            returns its result, for example ``asyncio.run``, ``uvloop.run``, or ``runner.run``.
+            Not used for the command itself, which is awaited in the running event loop.
+            Only overrides :attr:`App.backend` for synchronous calls to this app made by the command.
         result_action: ResultAction | None
             Controls how command return values are handled. Can be a predefined literal string
             or a custom callable that takes the result and returns a processed value.
