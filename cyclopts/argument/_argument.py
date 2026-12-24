@@ -36,7 +36,6 @@ from cyclopts.annotations import (
     is_bool_flag,
     is_dataclass,
     is_enum_flag,
-    is_iterable_type,
     is_namedtuple,
     is_nonetype,
     is_pydantic,
@@ -518,19 +517,8 @@ class Argument:
         """
         return (
             not self.parameter.allow_leading_hyphen
-            and not self._elements_allow_leading_hyphen()
             and is_option_like(token)
             and not self._is_negative_time_value(token)
-        )
-
-    def _elements_allow_leading_hyphen(self) -> bool:
-        """Whether this is a collection of a type that allows a leading hyphen, e.g. ``list[StdioPath]``."""
-        hint = self.resolved_hint
-        if not is_iterable_type(hint):
-            return False
-        element_hints = [arg for arg in get_args(hint) if arg is not Ellipsis]
-        return bool(element_hints) and all(
-            Parameter.combine(*get_parameters(element_hint)[1]).allow_leading_hyphen for element_hint in element_hints
         )
 
     def _is_negative_time_value(self, token: str) -> bool:

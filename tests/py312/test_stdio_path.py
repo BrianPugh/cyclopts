@@ -9,6 +9,7 @@ from typing import Annotated
 import pytest
 
 from cyclopts import Parameter
+from cyclopts.exceptions import UnknownOptionError
 from cyclopts.types import StdioPath
 
 # Basic StdioPath construction and properties
@@ -389,6 +390,17 @@ def test_stdio_path_list(app, assert_parse_args, tmp_path):
     assert_parse_args(main, ["-", str(f)], [StdioPath("-"), StdioPath(f)])
     assert_parse_args(main, ["--paths", "-", "--paths", str(f)], [StdioPath("-"), StdioPath(f)])
     assert_parse_args(main, ["-", "--verbose"], [StdioPath("-")], verbose=True)
+
+
+def test_stdio_path_list_unknown_option(app):
+    """A mistyped option after '-' is reported rather than read as a path."""
+
+    @app.default
+    def main(paths: list[StdioPath], *, verbose: bool = False):
+        pass
+
+    with pytest.raises(UnknownOptionError):
+        app.parse_args(["-", "--verbos"], exit_on_error=False, print_error=False)
 
 
 def test_stdio_path_tuple(app, assert_parse_args, tmp_path):
