@@ -10,11 +10,7 @@ if TYPE_CHECKING:
     from cyclopts.help import HelpEntry, HelpPanel
 
 
-# Wide enough that no description wraps.
-_UNWRAPPED_WIDTH = 10_000
-
-
-def _to_plain_text(obj: Any, console: "Console", *, wrap: bool = True) -> str:
+def _to_plain_text(obj: Any, console: "Console", *, width: int | None = None) -> str:
     """Extract plain text from Rich renderables.
 
     Parameters
@@ -23,9 +19,9 @@ def _to_plain_text(obj: Any, console: "Console", *, wrap: bool = True) -> str:
         Object to convert to plain text.
     console : ~rich.console.Console
         Console for rendering Rich objects.
-    wrap : bool
-        Wrap Rich objects to the console's width.
-        Set to :obj:`False` if the caller adds text to the first line, so that printing the result wraps it only once.
+    width : int | None
+        Width to render Rich objects at.
+        Defaults to the console's width.
 
     Returns
     -------
@@ -46,7 +42,7 @@ def _to_plain_text(obj: Any, console: "Console", *, wrap: bool = True) -> str:
 
         plain_console = Console(
             file=io.StringIO(),
-            width=console.width if wrap else _UNWRAPPED_WIDTH,
+            width=width or console.width,
             height=console.height,
             tab_size=console.tab_size,
             legacy_windows=console.legacy_windows,
@@ -116,7 +112,11 @@ class PlainFormatter:
             self._print_plain(console, f"{panel.title}:")
 
         for entry in panel.entries:
-            desc = _to_plain_text(entry.description, console, wrap=False)
+            # The entry's name goes in front of the description, so leave the wrapping of a single paragraph
+            # to the final print. Anything else (e.g. lists, code blocks) is laid out for the space after the indent.
+            desc = _to_plain_text(entry.description, console, width=10_000)
+            if "\n" in desc:
+                desc = _to_plain_text(entry.description, console, width=console.width - self.indent_width)
 
             # Format the entry line
             if entry.display_labels:
