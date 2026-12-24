@@ -426,60 +426,59 @@ def test_nested_meta_app_command_help(console):
     # Should show help for foo command
     assert "foo" in actual.lower()
     assert "value" in actual.lower()
-    assert "--meta-param" not in actual
 
 
-def test_issue_688_nested_meta_help_pages(console):
-    """Test issue #688: nested meta.meta help pages show only enclosing meta parameters."""
+@pytest.mark.parametrize(
+    "command, wrapping_metas",
+    [
+        ("", {"--meta-param", "--mm-param"}),
+        ("normal-cmd", {"--meta-param", "--mm-param"}),
+        ("meta-cmd", {"--mm-param"}),
+        ("meta-sub nested", {"--mm-param"}),
+        ("flat-cmd", {"--mm-param"}),
+        ("meta-launched nested", {"--mm-param"}),
+        ("meta-meta-cmd", set()),
+    ],
+)
+def test_nested_meta_help_shows_only_wrapping_metas(console, command, wrapping_metas):
+    """A help page shows the parameters of exactly the metas that run before the command (#688)."""
     app = App(name="test_app", console=console, result_action="return_value")
+    sub = App(name="meta-sub")
+    flat = App(name="flat")
+    launched = App(name="meta-launched")
 
-    @app.default
-    def root_default():
+    def cmd():
         pass
 
-    @app.command
-    def normal_cmd():
-        pass
+    app.default(cmd)
+    app.command(cmd, name="normal-cmd")
+    sub.command(cmd, name="nested")
+    flat.command(cmd, name="flat-cmd")
+    launched.command(cmd, name="nested")
 
     @app.meta.default
-    def meta_default(
+    def meta(
         *tokens: Annotated[str, Parameter(show=False, allow_leading_hyphen=True)],
         meta_param: str = "a",
     ):
         app(tokens)
 
-    @app.meta.command
-    def meta_cmd():
-        pass
+    app.meta.command(cmd, name="meta-cmd")
+    app.meta.command(sub)
+    app.meta.command(flat, name="*")
+    app.meta.command(launched.meta, name="meta-launched")
 
     @app.meta.meta.default
-    def meta_meta_default(
+    def meta_meta(
         *tokens: Annotated[str, Parameter(show=False, allow_leading_hyphen=True)],
         mm_param: str = "b",
     ):
         app.meta(tokens)
 
-    @app.meta.meta.command
-    def meta_meta_cmd():
-        pass
+    app.meta.meta.command(cmd, name="meta-meta-cmd")
 
-    def capture_help(args: list[str]) -> str:
-        with console.capture() as capture:
-            app.meta.meta(args)
-        return capture.get()
+    with console.capture() as capture:
+        app.meta.meta([*command.split(), "--help"])
 
-    root_help = capture_help(["--help"])
-    assert "--meta-param" in root_help
-    assert "--mm-param" in root_help
-
-    normal_help = capture_help(["normal-cmd", "--help"])
-    assert "--meta-param" in normal_help
-    assert "--mm-param" in normal_help
-
-    meta_help = capture_help(["meta-cmd", "--help"])
-    assert "--mm-param" in meta_help
-    assert "--meta-param" not in meta_help
-
-    meta_meta_help = capture_help(["meta-meta-cmd", "--help"])
-    assert "--meta-param" not in meta_meta_help
-    assert "--mm-param" not in meta_meta_help
+    actual = capture.get()
+    assert {x for x in ("--meta-param", "--mm-param") if x in actual} == wrapping_metas

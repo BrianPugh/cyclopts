@@ -1338,30 +1338,18 @@ class App:
                 if app not in apps:
                     apps.append(app)
 
-            # Include parent metas from the stack if they exist
-            if last_app.app_stack.stack:
-                stack_apps = last_app.app_stack.stack[-1]
-                for app in stack_apps:
-                    # Collect all meta levels on ``app`` (shallowest -> deepest).
-                    metas: list[App] = []
-                    meta = app
-                    while (meta := meta._meta) is not None:
-                        metas.append(meta)
-                    # If any app in the invoked stack is a command registered on
-                    # a meta level (e.g. ``app.meta.command`` or
-                    # ``app.meta.meta.command``), that meta level and all
-                    # shallower ones below it did not wrap execution — only
-                    # deeper meta levels wrap it.
-                    deepest_owner_idx = -1
-                    for idx, meta_app in enumerate(metas):
-                        if any(
-                            (cmd._resolved if isinstance(cmd, CommandSpec) else cmd) in stack_apps
-                            for cmd in meta_app._commands.values()
-                        ):
-                            deepest_owner_idx = idx
-                    for meta_app in reversed(metas[deepest_owner_idx + 1 :]):
-                        if meta_app not in apps:
-                            apps.append(meta_app)
+            # Include the metas that wrap each app in the stack. A command registered on a meta
+            # is only wrapped by the metas deeper than that one.
+            for meta in last_app.app_stack.current_frame:
+                wrapping: list[App] = []
+                while (meta := meta._meta) is not None:
+                    commands = _combined_meta_command_mapping(meta, recurse_meta=False, recurse_parent_meta=False)
+                    owned = (c._resolved if isinstance(c, CommandSpec) else c for c in commands.values())
+                    if any(c in execution_path for c in owned):
+                        wrapping.clear()
+                    else:
+                        wrapping.insert(0, meta)
+                apps.extend(meta for meta in wrapping if meta not in apps)
 
             if last_app.app_stack.resolve("parse_mode") == "strict":
                 # Meta apps whose _meta_parent is the command itself are retained.
