@@ -4,6 +4,7 @@ import functools
 import importlib
 import inspect
 import re
+import sys
 from collections.abc import Callable, Iterable, Iterator, Sequence
 from contextlib import suppress
 from operator import itemgetter
@@ -248,6 +249,18 @@ def grouper(iterable: Sequence[Any], n: int) -> Iterator[tuple[Any, ...]]:
     return zip(*iterators, strict=False)
 
 
+def caller_module_name(depth: int) -> str | None:
+    """Get the ``__name__`` of the module executing ``depth`` frames above the calling function.
+
+    Returns ``None`` if there is no such python frame (e.g. when called directly from C code).
+    """
+    try:
+        frame = sys._getframe(depth + 1)
+    except ValueError:
+        return None
+    return frame.f_globals.get("__name__")
+
+
 def is_option_like(token: str, *, allow_numbers=False) -> bool:
     """Checks if a token looks like an option.
 
@@ -269,6 +282,8 @@ def is_option_like(token: str, *, allow_numbers=False) -> bool:
         Whether or not the ``token`` is option-like.
     """
     if not allow_numbers:
+        if token == "-":
+            return False
         with suppress(ValueError):
             complex(token)
             if token.lower() == "-j":

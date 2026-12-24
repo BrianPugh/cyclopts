@@ -2,13 +2,14 @@
 
 import sys
 from contextlib import redirect_stdout
-from io import BytesIO, StringIO
+from io import BufferedWriter, BytesIO, StringIO, TextIOWrapper
 from pathlib import Path
 from typing import Annotated
 
 import pytest
 
 from cyclopts import Parameter
+from cyclopts.exceptions import UnknownOptionError
 from cyclopts.types import StdioPath
 
 # Basic StdioPath construction and properties
@@ -378,6 +379,41 @@ def test_stdio_path_annotated_optional_with_default(app, assert_parse_args):
     assert_parse_args(main, ["-", "-o", "-"], StdioPath("-"), StdioPath("-"))
 
 
+def test_stdio_path_list(app, assert_parse_args, tmp_path):
+    """A list of StdioPath should accept '-' as an element."""
+    f = tmp_path / "test.txt"
+
+    @app.default
+    def main(paths: list[StdioPath], *, verbose: bool = False):
+        pass
+
+    assert_parse_args(main, ["-", str(f)], [StdioPath("-"), StdioPath(f)])
+    assert_parse_args(main, ["--paths", "-", "--paths", str(f)], [StdioPath("-"), StdioPath(f)])
+    assert_parse_args(main, ["-", "--verbose"], [StdioPath("-")], verbose=True)
+
+
+def test_stdio_path_list_unknown_option(app):
+    """A mistyped option after '-' is reported rather than read as a path."""
+
+    @app.default
+    def main(paths: list[StdioPath], *, verbose: bool = False):
+        pass
+
+    with pytest.raises(UnknownOptionError):
+        app.parse_args(["-", "--verbos"], exit_on_error=False, print_error=False)
+
+
+def test_stdio_path_tuple(app, assert_parse_args, tmp_path):
+    """A tuple of StdioPath should accept '-' as an element."""
+    f = tmp_path / "out.txt"
+
+    @app.default
+    def main(paths: tuple[StdioPath, StdioPath]):
+        pass
+
+    assert_parse_args(main, ["-", str(f)], (StdioPath("-"), StdioPath(f)))
+
+
 # Subclassing tests
 
 
@@ -421,3 +457,30 @@ def test_stdio_path_subclass_custom_matching():
     assert MultiStdioPath("STDIN").is_stdio is True
     assert MultiStdioPath("STDOUT").is_stdio is True
     assert MultiStdioPath("/tmp/test.txt").is_stdio is False
+
+
+def _write_opened(path, mode, data):
+    with path.open(mode) as f:
+        f.write(data)
+
+
+@pytest.mark.parametrize(
+    "write",
+    [
+        lambda p: p.write_text("body"),
+        lambda p: p.write_bytes(b"body"),
+        lambda p: _write_opened(p, "w", "body"),
+        lambda p: _write_opened(p, "wb", b"body"),
+    ],
+    ids=["write_text", "write_bytes", "open_w", "open_wb"],
+)
+def test_stdio_path_write_keeps_order_with_print(write, monkeypatch):
+    raw = BytesIO()
+    stdout = TextIOWrapper(BufferedWriter(raw), encoding="utf-8", newline="")
+    monkeypatch.setattr(sys, "stdout", stdout)
+
+    print("header", end=";")
+    write(StdioPath("-"))
+    stdout.flush()
+
+    assert raw.getvalue() == b"header;body"

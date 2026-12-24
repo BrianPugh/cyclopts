@@ -254,6 +254,40 @@ def test_interactive_shell_result_action_callable(app, mocker, console):
     assert results == ["CUSTOM: Hello Alice!"]
 
 
+@pytest.mark.parametrize("result_action", ["bogus", ["return_value", "bogus"], []])
+def test_interactive_shell_validates_result_action_before_running_commands(app, mocker, result_action):
+    user_input = mocker.patch("builtins.input", side_effect=["save", "quit"])
+    saved = []
+
+    @app.command
+    def save():
+        saved.append(True)
+
+    with pytest.raises(ValueError, match="result_action"):
+        app.interactive_shell(result_action=result_action)
+
+    user_input.assert_not_called()
+    assert saved == []
+
+
+def test_interactive_shell_reuses_result_action_iterable(app, mocker, console):
+    mocker.patch("builtins.input", side_effect=["greet Alice", "greet Bob", "quit"])
+    results = []
+
+    def collect(result):
+        results.append(result)
+        return result
+
+    @app.command
+    def greet(name: str):
+        return f"Hello {name}!"
+
+    actions = iter([str.upper, collect])
+    app.interactive_shell(console=console, result_action=actions)
+
+    assert results == ["HELLO ALICE!", "HELLO BOB!"]
+
+
 def test_interactive_shell_async_command(mocker, console):
     """Async commands should be run, not returned as un-awaited coroutines.
 
@@ -345,6 +379,48 @@ def test_interactive_shell_unbalanced_quote(app, mocker, console):
         "│ No closing quotation: 'foo \"1'                                     │\n"
         "╰────────────────────────────────────────────────────────────────────╯\n"
     )
+
+
+@pytest.mark.parametrize(
+    "line, expected",
+    [
+        (r"foo C:\data\new.txt", r"C:\data\new.txt"),
+        (r"foo --path=C:\data\new.txt", r"C:\data\new.txt"),
+        (r'foo "C:\my data\new.txt"', r"C:\my data\new.txt"),
+        (r"foo \\server\share", r"\\server\share"),
+        ("foo C:\\data\\", "C:\\data\\"),
+        ('foo "C:\\my data\\"', "C:\\my data\\"),
+    ],
+)
+def test_interactive_shell_windows_path(app, mocker, monkeypatch, line, expected):
+    """Backslashes typed on Windows are path separators, not escapes."""
+    monkeypatch.setattr("sys.platform", "win32")
+    mocker.patch("builtins.input", side_effect=[line, "quit"])
+    actual = []
+
+    @app.command
+    def foo(path: str):
+        actual.append(path)
+
+    app.interactive_shell()
+
+    assert actual == [expected]
+
+
+@pytest.mark.parametrize("platform", ["linux", "darwin"])
+def test_interactive_shell_posix_backslash_escape(app, mocker, monkeypatch, platform):
+    """Elsewhere, a backslash escapes a space, as it does in a shell."""
+    monkeypatch.setattr("sys.platform", platform)
+    mocker.patch("builtins.input", side_effect=[r"foo my\ file", "quit"])
+    actual = []
+
+    @app.command
+    def foo(path: str):
+        actual.append(path)
+
+    app.interactive_shell()
+
+    assert actual == ["my file"]
 
 
 def test_interactive_shell_keyboard_interrupt_clears_typed_line(app, mocker, readline):

@@ -6,10 +6,13 @@ from collections.abc import MutableSet as AbcMutableSet
 from collections.abc import Sequence
 from collections.abc import Set as AbcSet
 from pathlib import Path
+from typing import Annotated
 
 import pytest
 
-from cyclopts.exceptions import MissingArgumentError
+from cyclopts import Parameter
+from cyclopts.exceptions import CoercionError, MissingArgumentError
+from cyclopts.help.help import _resolve_metavar
 
 
 def test_pos_list(app, assert_parse_args):
@@ -115,8 +118,29 @@ def test_keyword_tuple_of_bool(app, assert_parse_args, cmd_expected):
         ("--verbose --verbose=True", [True, True]),
     ],
 )
-@pytest.mark.parametrize("hint", [Sequence[bool], collections.abc.Sequence[bool]])
-def test_keyword_sequence_of_bool(app, assert_parse_args, cmd_expected, hint):
+@pytest.mark.parametrize(
+    "hint,container",
+    [
+        (typing.Sequence[bool], list),
+        (collections.abc.Sequence[bool], list),
+        (typing.Iterable[bool], list),
+        (collections.abc.Iterable[bool], list),
+        (typing.MutableSequence[bool], list),
+        (collections.abc.MutableSequence[bool], list),
+        (typing.Collection[bool], list),
+        (collections.abc.Collection[bool], list),
+        (typing.Reversible[bool], list),
+        (collections.abc.Reversible[bool], list),
+        (deque[bool], deque),
+        (typing.Deque[bool], deque),  # noqa: UP006
+        (list[Annotated[bool, Parameter()]], list),
+        (set[bool], set),
+        (frozenset[bool], frozenset),
+        (collections.abc.Set[bool], set),
+        (collections.abc.MutableSet[bool], set),
+    ],
+)
+def test_keyword_sequence_of_bool(app, assert_parse_args, cmd_expected, hint, container):
     cmd, expected = cmd_expected
 
     @app.default
@@ -126,7 +150,67 @@ def test_keyword_sequence_of_bool(app, assert_parse_args, cmd_expected, hint):
     if expected is None:
         assert_parse_args(foo, cmd)
     else:
-        assert_parse_args(foo, cmd, verbose=expected)
+        assert_parse_args(foo, cmd, verbose=container(expected))
+
+
+@pytest.mark.parametrize(
+    "hint,container",
+    [
+        (typing.Sequence[bool], list),
+        (collections.abc.Sequence[bool], list),
+        (typing.Iterable[bool], list),
+        (collections.abc.Iterable[bool], list),
+        (deque[bool], deque),
+        (list[Annotated[bool, Parameter()]], list),
+    ],
+)
+def test_keyword_bool_flag_short_stacking(app, assert_parse_args, hint, container):
+    @app.default
+    def foo(*, verbose: Annotated[hint, Parameter(name=["--verbose", "-v"])] = ()):  # pyright: ignore[reportInvalidTypeForm]
+        pass
+
+    assert_parse_args(foo, "-vv", verbose=container([True, True]))
+    assert_parse_args(foo, "-vv --no-verbose", verbose=container([True, True, False]))
+
+
+def _enabled_disabled(type_, tokens):
+    values = [{"enabled": True, "disabled": False}[token.value] for token in tokens]
+    return values[0] if type_ is bool else values
+
+
+_WORD = Parameter(n_tokens=1, converter=_enabled_disabled)
+
+
+@pytest.mark.parametrize(
+    "hint,container",
+    [
+        (list[Annotated[bool, _WORD]], list),
+        (list[Annotated[bool, _WORD]] | None, list),
+        (tuple[Annotated[bool, _WORD], ...], tuple),
+        (set[Annotated[bool, _WORD]], set),
+        (Annotated[list[bool], _WORD], list),
+        (Annotated[deque[bool], _WORD], list),
+        (Annotated[collections.abc.MutableSequence[bool], _WORD], list),
+    ],
+)
+def test_keyword_bool_collection_explicit_n_tokens(app, assert_parse_args, hint, container):
+    """An explicit ``n_tokens`` on the collection or its element makes the option take values."""
+
+    @app.default
+    def foo(*, flag: hint = ()):  # pyright: ignore[reportInvalidTypeForm]
+        pass
+
+    assert_parse_args(foo, "--flag=enabled", flag=container([True]))
+    assert_parse_args(foo, "--flag enabled --flag disabled", flag=container([True, False]))
+
+    with pytest.raises(MissingArgumentError):
+        app.parse_args("--flag", exit_on_error=False, print_error=False)
+
+    argument = app.assemble_argument_collection()[0]
+    assert argument.negatives == ("--empty-flag",)
+    metavar = _resolve_metavar(argument)
+    assert metavar is not None
+    assert metavar.startswith("BOOL")
 
 
 @pytest.mark.parametrize(
@@ -328,6 +412,38 @@ def test_list_union_str_first_always_matches_str(app, assert_parse_args):
 
     # All values become strings because str matches first
     assert_parse_args(main, "1 2 hello", ["1", "2", "hello"])
+
+
+@pytest.mark.parametrize(
+    "hint,cmd,expected",
+    [
+        (list[list[int] | str], "7", [[7]]),
+        (list[list[int] | str], "7 8", [[7, 8]]),
+        (list[list[int] | None], "7", [[7]]),
+        (list[set[int] | None], "7", [{7}]),
+    ],
+)
+def test_list_union_consume_all_element_single_token(app, assert_parse_args, hint, cmd, expected):
+    """A consume-all union member (e.g. ``list[int]``) still matches a single token."""
+
+    @app.default
+    def main(values: hint):  # pyright: ignore[reportInvalidTypeForm]
+        pass
+
+    assert_parse_args(main, cmd, expected)
+
+
+def test_list_union_element_error_names_token(app):
+    """A union element that fails reports the token it could not convert."""
+
+    @app.default
+    def main(values: list[tuple[int, int] | int]):
+        pass
+
+    with pytest.raises(CoercionError) as e:
+        app.parse_args("1 2 x", print_error=False, exit_on_error=False)
+    assert e.value.token is not None
+    assert e.value.token.value == "x"
 
 
 def test_list_multi_token_union_three_token_type(app, assert_parse_args):

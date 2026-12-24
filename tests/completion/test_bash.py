@@ -959,6 +959,32 @@ def test_eq_form_space_form_still_works(bash_tester):
     assert {"dev", "staging", "prod"} <= set(completions)
 
 
+@pytest.mark.parametrize("option", ["--env=dev", "--point=1 2", "--point=[1,2]", "--verbose=true"])
+def test_eq_form_value_is_not_a_positional(bash_tester, option):
+    """The words of ``--opt=value`` must not shift the command path or the positional slots."""
+    app = App(name="eqpos")
+
+    @app.command
+    def paint(
+        color: Literal["red", "blue"],
+        shape: Literal["box", "ball"] = "box",
+        *,
+        env: str = "",
+        point: tuple[int, int] = (0, 0),
+        verbose: bool = False,
+    ):
+        """Two positionals."""
+
+    @app.command
+    def dev():
+        """Shares its name with an option value."""
+
+    tester = bash_tester(app, "eqpos")
+    assert sorted(tester.get_completions(f"eqpos paint {option} ")) == ["blue", "red"]
+    assert sorted(tester.get_completions(f"eqpos paint {option} red ")) == ["ball", "box"]
+    assert sorted(tester.get_completions(f"eqpos paint red {option} ")) == ["ball", "box"]
+
+
 # --- Repeatable value-options ----------------------------------------------
 #
 # Bash already re-offers used flags / values by design, but lock the
@@ -1338,7 +1364,7 @@ def test_choice_escaping_follows_mode(bash_tester, filenames_mode, expected):
     [
         ('"a\\b', ["a\\\\b.txt"]),  # double quotes keep a backslash before an ordinary char
         ('"a\\\\b', ["a\\\\b.txt"]),
-        ("'a\\b", ["a\\\\b.txt"]),
+        ("'a\\b", ["a\\b.txt"]),
         ("a\\b", ["ab.txt"]),  # unquoted, the backslash only escapes the ``b``
     ],
 )
@@ -1364,13 +1390,20 @@ def test_path_completes_nested_segment(bash_tester, tmp_path):
     assert tester.get_completions("pathpos process subdir/inn") == ["subdir/inner.txt"]
 
 
-@pytest.mark.parametrize("typed", ["my\\ dir/", "'my dir/", '"my dir/'])
-def test_path_completes_inside_quoted_directory(bash_tester, tmp_path, typed):
+@pytest.mark.parametrize(
+    ("typed", "expected"),
+    [
+        ("my\\ dir/", "my\\ dir/a\\ b.txt"),
+        ("'my dir/", "my dir/a b.txt"),
+        ('"my dir/', "my dir/a b.txt"),
+    ],
+)
+def test_path_completes_inside_quoted_directory(bash_tester, tmp_path, typed, expected):
     """An escaped or quoted prefix is dequoted before it reaches compgen."""
     (tmp_path / "my dir").mkdir()
     (tmp_path / "my dir" / "a b.txt").write_text("x")
     tester = bash_tester(app_positional_path, "pathpos")
-    assert tester.get_completions(f"pathpos process {typed}") == ["my\\ dir/a\\ b.txt"]
+    assert tester.get_completions(f"pathpos process {typed}") == [expected]
 
 
 def test_path_with_space_is_one_candidate(bash_tester, tmp_path):
@@ -1423,11 +1456,34 @@ def live_tree(tmp_path):
         ("live sign my\\ dir/a", "live sign my\\ dir/a\\ b.txt "),
         ("live sign 'my dir/a", "live sign 'my dir/a b.txt' "),
         ("live pick hello", "live pick hello\\ world "),
+        ("live pick 'hello w", "live pick 'hello world' "),
+        ('live pick "hello w', 'live pick "hello world" '),
     ],
 )
 def test_live_path_and_choice_insertion(bash_interactive, typed, expected):
     """Directories get a trailing slash and values are quoted exactly once."""
     assert bash_interactive(app_live, "live", typed) == expected
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize(
+    ("typed", "expected"),
+    [
+        ("'end", r"'end'\''' "),
+        ('"finish', r'"finish\"" '),
+        ("'it\ts", r"'it'\''s here' "),
+        ("'ab'\\''", r"'ab'\'''\''c' "),
+    ],
+)
+def test_live_quote_boundaries(bash_interactive, typed, expected):
+    """Close the value exactly once, including after a second Tab."""
+    app = App(name="quoted")
+
+    @app.default
+    def m(value: Literal["end'", 'finish"', "it's here", "it'd work", "ab''c"], /):
+        pass
+
+    assert bash_interactive(app, "quoted", f"quoted {typed}") == f"quoted {expected}"
 
 
 app_live_mixed = App(name="mixed")
@@ -1459,8 +1515,15 @@ def test_live_escaped_choice_prefix_narrows(bash_interactive):
     assert bash_interactive(app_live, "live", "live pick hello\\ w") == "live pick hello\\ world "
 
 
-@pytest.mark.parametrize("typed", ["hello\\ w", "'hello w", '"hello w'])
-def test_choice_matches_escaped_or_quoted_prefix(bash_tester, typed):
+@pytest.mark.parametrize(
+    ("typed", "expected"),
+    [
+        ("hello\\ w", "hello\\ world"),
+        ("'hello w", "hello world"),
+        ('"hello w', "hello world"),
+    ],
+)
+def test_choice_matches_escaped_or_quoted_prefix(bash_tester, typed, expected):
     app = App(name="escchoice")
 
     @app.default
@@ -1468,7 +1531,43 @@ def test_choice_matches_escaped_or_quoted_prefix(bash_tester, typed):
         """Choices sharing a prefix."""
 
     tester = bash_tester(app, "escchoice")
-    assert tester.get_completions(f"escchoice {typed}") == ["hello\\ world"]
+    assert tester.get_completions(f"escchoice {typed}") == [expected]
+
+
+@pytest.mark.parametrize(
+    ("typed", "expected"),
+    [
+        ("'it", r"it'\''s here"),
+        ('"say', r"say \"hi\" for \$5"),
+        ('"wow', r'wow"\!"that works'),
+        ('"bang', r'bang"\!""'),
+        (r'"try"\!"o', "one"),
+        (r'"mixed"\!"o!', r'o"\!"ne'),
+        (r'"alpha"\!"!', r'""\!"ne'),
+        (r"'ab'\''", r"''\''c"),
+    ],
+)
+def test_choice_escapes_special_characters_inside_quotes(bash_tester, typed, expected):
+    app = App(name="quoted")
+
+    @app.default
+    def m(
+        x: Literal[
+            "it's here",
+            'say "hi" for $5',
+            "wow!that works",
+            "bang!",
+            "try!one",
+            "try!two",
+            "mixed!o!ne",
+            "alpha!!ne",
+            "ab''c",
+        ],
+        /,
+    ):
+        pass
+
+    assert bash_tester(app, "quoted").get_completions(f"quoted {typed}") == [expected]
 
 
 def test_choice_matches_literal_backslash_in_double_quotes(bash_tester):
@@ -1495,11 +1594,12 @@ def test_completion_helpers_do_not_leak_into_shell(bash_available, tmp_path):
         COMP_WORDS=(live pick h)
         COMP_CWORD=2
         _live
-        echo "${_cur-unset} ${_x-unset} ${_q-unset} ${_rl_raw-unset} ${_line-unset}"
+        echo "${_cur-unset} ${_x-unset} ${_q-unset} ${_i-unset} ${_rl_raw-unset} ${_line-unset}"
+        echo "${_apostrophe-unset} ${_bang-unset} ${_keep-unset} ${_oq-unset}"
         """
     )
     result = subprocess.run(["bash", "-c", driver, "_", str(script)], capture_output=True, text=True, timeout=5)
-    assert result.stdout.split() == ["unset"] * 5
+    assert result.stdout.split() == ["unset"] * 10
 
 
 @pytest.mark.slow

@@ -1,4 +1,4 @@
-from pathlib import Path
+from pathlib import Path, PurePath, PurePosixPath, PureWindowsPath
 
 import pytest
 
@@ -169,3 +169,25 @@ def test_path_ext_set(tmp_path):
 
     with pytest.raises(ValueError):
         validator(set[Path], {tmp_path / "foo.bin"})
+
+
+@pytest.mark.parametrize("cls", [PurePath, PurePosixPath, PureWindowsPath])
+def test_path_ext_pure_path(cls):
+    validator = validators.Path(ext="txt")
+    validator(cls, cls("foo.txt"))
+
+    with pytest.raises(ValueError) as e:
+        validator(cls, cls("foo.bin"))
+    assert str(e.value) == '"foo.bin" must have extension "txt".'
+
+
+def test_path_ext_pure_path_list():
+    validator = validators.Path(ext="txt")
+    with pytest.raises(ValueError):
+        validator(list[PurePosixPath], [PurePosixPath("a.txt"), PurePosixPath("b.bin")])
+
+
+def test_path_exists_pure_path_skipped(tmp_path):
+    """A pure path has no filesystem, so ``exists``/``file_okay``/``dir_okay`` don't apply."""
+    validators.Path(exists=True)(PurePath, PurePath(tmp_path / "does-not-exist"))
+    validators.Path(dir_okay=False)(PurePath, PurePath(tmp_path))

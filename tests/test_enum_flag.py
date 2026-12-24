@@ -1,13 +1,13 @@
 """Tests for enum.Flag and enum.IntFlag support in cyclopts."""
 
 from dataclasses import dataclass
-from enum import Flag, IntFlag, auto
+from enum import Enum, Flag, IntFlag, auto
 from textwrap import dedent
 from typing import Annotated
 
 import pytest
 
-from cyclopts import MissingArgumentError, Parameter
+from cyclopts import MissingArgumentError, Parameter, convert
 from cyclopts.exceptions import CoercionError, UnknownOptionError
 
 
@@ -461,3 +461,151 @@ def test_flag_only_negated_members_in_dataclass(app, assert_parse_args):
         pass
 
     assert_parse_args(main, "--config.perms.no-read", Config(Permission(0)))
+
+
+@pytest.mark.parametrize("cmd_str", ["none", "NULL", "--perm none", "--perm=null"])
+def test_optional_enum_flag_none(app, assert_parse_args, cmd_str):
+    """``"none"``/``"null"`` select ``None`` on an optional flag, like other optional types."""
+
+    @app.default
+    def default(perm: Permission | None = Permission.READ):
+        pass
+
+    assert_parse_args(default, cmd_str, None)
+
+
+def test_optional_enum_flag_none_member_wins(app, assert_parse_args):
+    class Mode(Flag):
+        NONE = auto()
+        FAST = auto()
+
+    @app.default
+    def default(mode: Mode | None = None):
+        pass
+
+    assert_parse_args(default, "none", Mode.NONE)
+
+
+def test_optional_enum_flag_none_without_keys(app, assert_parse_args):
+    @app.default
+    def default(perm: Annotated[Permission | None, Parameter(accepts_keys=False)] = Permission.READ):
+        pass
+
+    assert_parse_args(default, "none", None)
+
+
+def test_optional_enum_flag_none_var_positional(app, assert_parse_args):
+    @app.default
+    def default(*perms: Permission | None):
+        pass
+
+    assert_parse_args(default, "none read", None, Permission.READ)
+
+
+@pytest.mark.parametrize("cmd", ["--perms.a none --perms.b read", ["--perms", '{"a": null, "b": "read"}']])
+def test_optional_enum_flag_none_dict_value(app, assert_parse_args, cmd):
+    @app.default
+    def default(perms: dict[str, Permission | None]):
+        pass
+
+    assert_parse_args(default, cmd, {"a": None, "b": Permission.READ})
+
+
+def test_optional_enum_flag_zero_member_replaces_default(app, assert_parse_args):
+    class Mode(Flag):
+        OFF = 0
+        FAST = auto()
+
+    @app.default
+    def default(mode: Mode | None = Mode.FAST):
+        pass
+
+    assert_parse_args(default, "off", Mode.OFF)
+
+
+def test_optional_enum_flag_converter_returns_none(app, assert_parse_args):
+    def converter(type_, tokens):
+        return None
+
+    @app.default
+    def default(perm: Annotated[Permission | None, Parameter(converter=converter)] = Permission.READ):
+        pass
+
+    assert_parse_args(default, "write", None)
+
+
+@pytest.mark.parametrize("hint", [Permission, Permission | None])
+def test_enum_flag_dict_value_validator(app, hint):
+    values = []
+
+    def validator(type_, value):
+        values.append(value)
+
+    @app.default
+    def default(perms: dict[str, Annotated[hint, Parameter(validator=validator)]]):  # pyright: ignore[reportInvalidTypeForm]
+        pass
+
+    app("--perms.a read")
+    assert values == [Permission.READ]
+
+
+def _permission_from_letters(type_, tokens):
+    letters = {"r": Permission.READ, "w": Permission.WRITE}
+    # More than one token means that the whole value was passed.
+    return letters[tokens[0].value] if len(tokens) == 1 else Permission.EXECUTE
+
+
+@pytest.mark.parametrize("hint", [Permission, Permission | None])
+def test_enum_flag_dict_value_converter(app, assert_parse_args, hint):
+    """The converter gets all of the value's tokens at once, like at top level."""
+
+    @app.default
+    def default(perms: dict[str, Annotated[hint, Parameter(converter=_permission_from_letters)]]):  # pyright: ignore[reportInvalidTypeForm]
+        pass
+
+    assert_parse_args(default, "--perms.a r --perms.b r --perms.b w", {"a": Permission.READ, "b": Permission.EXECUTE})
+
+
+def test_enum_flag_list_element_converter(app, assert_parse_args):
+    @app.default
+    def default(perms: list[Annotated[Permission, Parameter(converter=_permission_from_letters)]]):
+        pass
+
+    assert_parse_args(default, "r w", [Permission.READ, Permission.WRITE])
+
+
+@pytest.mark.parametrize("hint", [Permission, Permission | None])
+def test_convert_enum_flag_str_converter(hint):
+    """A plain ``convert`` converter receives each token's string; the results are combined."""
+
+    def converter(type_, value):
+        return type_[{"r": "READ", "w": "WRITE"}[value]]
+
+    assert convert(hint, ["r"], converter=converter) == Permission.READ
+    assert convert(hint, ["r", "w"], converter=converter) == Permission.READ | Permission.WRITE
+
+
+@pytest.mark.parametrize("base", [Flag, Enum])
+def test_optional_enum_string_converter(app, assert_parse_args, base):
+    """A class's string-named converter doesn't prevent the class from being optional."""
+
+    @Parameter(converter="parse")
+    class Mode(base):
+        SLOW = 1
+        FAST = 2
+
+        @classmethod
+        def parse(cls, tokens):
+            return {"s": cls.SLOW, "f": cls.FAST}[tokens[0].value]
+
+    @app.default
+    def default(*, mode: Mode | None, modes: list[Mode | None], by_name: dict[str, Mode | None]):
+        pass
+
+    assert_parse_args(
+        default,
+        "--mode f --modes slow --by-name.a fast",
+        mode=Mode.FAST,
+        modes=[Mode.SLOW],
+        by_name={"a": Mode.FAST},
+    )

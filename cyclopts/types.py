@@ -245,7 +245,9 @@ Int64 = Annotated[int, Parameter(validator=validators.Number(gte=(-1 << 63), lt=
 "A signed 64-bit integer."
 
 
-def _hex_formatter(value: int, digits=0) -> str:
+def _hex_formatter(value: int | None, digits=0) -> str | None:
+    if value is None:
+        return None
     return f"0x{value:X}" if digits <= 0 else f"0x{value:0{digits}X}"
 
 
@@ -350,12 +352,13 @@ def _url_validator(type_: Any, value: Any):
         import re
 
         _url_validator.regex = re.compile(  # pyright: ignore[reportFunctionMemberAccess]
-            r"^(?:(?:https?|ftp):\/\/)?"  # protocol
+            r"^(?:(?:https?|ftp):\/\/(?:[^\s\/?#@]+@)?)?"  # protocol, credentials
             r"(?:(?:[A-Z0-9](?:[A-Z0-9-]{0,61}[A-Z0-9])?\.)+(?:[A-Z]{2,6}\.?|[A-Z0-9-]{2,}\.?)|"  # domain
             r"localhost|"  # localhost
-            r"\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})"  # IP
+            r"\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}|"  # IPv4
+            r"\[[A-F0-9:.]*:[A-F0-9:.]*\])"  # IPv6
             r"(?::\d+)?"  # port
-            r"(?:\/\S*)?\Z",  # path, query string, fragment
+            r"(?:[\/?#]\S*)?\Z",  # path, query string, fragment
             re.IGNORECASE,
         )
 

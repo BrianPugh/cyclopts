@@ -1,4 +1,5 @@
 import os
+import sys
 import tempfile
 import time
 from collections.abc import Sequence
@@ -24,6 +25,17 @@ class EditorNotFoundError(EditorError):
     """Could not find a valid text editor for :func`.edit`."""
 
 
+def _split_command(command: str) -> list[str]:
+    import shlex
+
+    lexer = shlex.shlex(command, posix=True, punctuation_chars=False)
+    lexer.whitespace_split = True
+    lexer.commenters = ""
+    if sys.platform == "win32":
+        lexer.escape = ""  # Backslash is a path separator.
+    return list(lexer)
+
+
 def edit(
     initial_text: str = "",
     *,
@@ -41,7 +53,7 @@ def edit(
     initial_text: str
         Initial text to populate the text file with.
     fallback_editors: Sequence[str]
-        If the text editor cannot be determined from the environment variable ``EDITOR``, attempt to use these text editors in the order provided.
+        If the text editor cannot be determined from the environment variable ``EDITOR`` (which may include arguments, e.g. ``code --wait``), attempt to use these text editors in the order provided.
     editor_args: Sequence[str]
         Additional CLI arguments that are passed along to the editor-launch command.
     path: Union[str, Path]
@@ -75,8 +87,21 @@ def edit(
     import shutil
     import subprocess
 
+    editor_cmd: list[str] = []
     for editor in (os.environ.get("EDITOR"), *fallback_editors):
-        if editor and shutil.which(editor):
+        if not editor:
+            continue
+        # Run the path that ``which`` finds, not the name: on Windows, a name only starts an ``.exe``,
+        # and VS Code's ``code`` is ``code.cmd``.
+        if executable := shutil.which(editor):
+            editor_cmd = [executable]
+            break
+        try:
+            parts = _split_command(editor)
+        except ValueError:
+            continue
+        if parts and (executable := shutil.which(parts[0])):
+            editor_cmd = [executable, *parts[1:]]
             break
     else:
         raise EditorNotFoundError
@@ -92,13 +117,13 @@ def edit(
     start_stat = path.stat()
 
     try:
-        subprocess.check_call([editor, path, *editor_args])
+        subprocess.check_call([*editor_cmd, path, *editor_args])
         end_stat = path.stat()
         if save and end_stat.st_mtime <= start_stat.st_mtime:
             raise EditorDidNotSaveError
         edited_text = path.read_text(encoding=encoding)
     except subprocess.CalledProcessError as e:
-        raise EditorError(f"{editor} exited with status {e.returncode}") from e
+        raise EditorError(f"{' '.join(editor_cmd)} exited with status {e.returncode}") from e
     finally:
         path.unlink(missing_ok=True)
 

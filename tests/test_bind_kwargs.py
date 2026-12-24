@@ -24,6 +24,24 @@ def test_kwargs_int(app, assert_parse_args):
     assert_parse_args(foo, "foo 1", 1)
 
 
+def test_kwargs_bool(app, assert_parse_args):
+    @app.command
+    def foo(a: int, **kwargs: bool):
+        pass
+
+    assert_parse_args(
+        foo, "foo --cache 1 --color=yes --dry-run=false", 1, **{"cache": True, "color": True, "dry-run": False}
+    )
+
+
+def test_kwargs_list_bool(app, assert_parse_args):
+    @app.command
+    def foo(**kwargs: list[bool]):
+        pass
+
+    assert_parse_args(foo, "foo --a --a=false --b", a=[True, False], b=[True])
+
+
 def test_args_and_kwargs_int(app, assert_parse_args):
     @app.command
     def foo(a: int, *args: int, **kwargs: int):
@@ -144,6 +162,38 @@ def test_kwargs_negative_number_without_positional_is_unused(app):
 
     with pytest.raises(UnusedCliTokensError):
         app("-5 a", exit_on_error=False)
+
+
+@pytest.mark.parametrize(
+    "cmd, args, kwargs",
+    [
+        ("-la src", ("src",), {"long": True, "show_all": True}),
+        ("-la src --color never", ("src",), {"long": True, "show_all": True, "color": "never"}),
+        ("-vv", (), {"verbose": 2}),
+        ("-lvo out src", ("src",), {"long": True, "verbose": 1, "output": "out"}),
+        ("-lvoout src", ("src",), {"long": True, "verbose": 1, "output": "out"}),
+        # Not a group of declared options.
+        ("-lq src", (), {"lq": "src"}),
+        ("-name src", (), {"name": "src"}),
+        ("-vv=3", (), {"vv": "3"}),
+        # An option that is declared with several letters.
+        ("-lo src", ("src",), {"low": True}),
+    ],
+)
+def test_kwargs_do_not_capture_combined_short_options(app, assert_parse_args, cmd, args, kwargs):
+    @app.default
+    def foo(
+        *args: str,
+        long: Annotated[bool, Parameter(alias="-l")] = False,
+        show_all: Annotated[bool, Parameter(alias="-a")] = False,
+        verbose: Annotated[int, Parameter(alias="-v", count=True)] = 0,
+        output: Annotated[str, Parameter(alias="-o")] = "",
+        low: Annotated[bool, Parameter(alias="-lo")] = False,
+        **kwargs: str,
+    ):
+        pass
+
+    assert_parse_args(foo, cmd, *args, **kwargs)
 
 
 def test_meta_kwargs_do_not_capture_negative_numbers(app):

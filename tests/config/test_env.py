@@ -3,7 +3,7 @@ from typing import Annotated
 
 import pytest
 
-from cyclopts import Parameter
+from cyclopts import App, Parameter
 from cyclopts.argument import ArgumentCollection
 from cyclopts.config import Env
 from cyclopts.token import Token
@@ -11,8 +11,7 @@ from cyclopts.token import Token
 
 @pytest.fixture
 def apps():
-    """App is only used as a dictionary in these tests."""
-    return [{"function1": None}]
+    return App()
 
 
 def test_config_env_default(apps, monkeypatch):
@@ -227,3 +226,26 @@ def test_config_env_split_documented_signature(app, assert_parse_args, monkeypat
     app.config = Env("CYCLOPTS_TEST_APP_")
 
     assert_parse_args(default, "", values=["one", "two"])
+
+
+@pytest.mark.parametrize(
+    "name, value, expected",
+    [
+        ("NO_COLOR", "1", (False, ["a"])),
+        ("NO_COLOR", "true", (False, ["a"])),
+        ("NO_COLOR", "false", (True, ["a"])),
+        ("EMPTY_ITEMS", "true", (True, [])),
+        ("EMPTY_ITEMS", "false", (True, ["a"])),
+    ],
+)
+def test_config_env_negative_name(app, monkeypatch, name, value, expected):
+    """A negative name's value has the same meaning as on the CLI, e.g. ``--no-color=true``."""
+
+    @app.default
+    def main(*, color: bool = True, items: list[str] = ["a"]):  # noqa: B006
+        return color, items
+
+    monkeypatch.setenv(f"CYCLOPTS_TEST_APP_{name}", value)
+    app.config = Env("CYCLOPTS_TEST_APP_")
+
+    assert app([], exit_on_error=False, result_action="return_value") == expected

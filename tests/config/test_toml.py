@@ -98,3 +98,17 @@ def test_config_toml_permission_error(tmp_path, monkeypatch):
     with pytest.raises(CycloptsError) as e:
         _ = Toml(path).config
     assert str(e.value) == f"PermissionError: [Errno 13] Permission denied: {str(path)!r}"
+
+
+def test_config_toml_quoted_key_with_dot(tmp_path):
+    """A quoted TOML key containing a "." is one dictionary key."""
+    fn = tmp_path / "test.toml"
+    fn.write_text('[versions]\n"3.11" = "a"\n')
+
+    app = App(config=Toml(fn), result_action="return_value")
+
+    @app.default
+    def main(versions: dict[str, str]):
+        return versions
+
+    assert app([], exit_on_error=False) == {"3.11": "a"}
