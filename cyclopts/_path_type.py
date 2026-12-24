@@ -79,7 +79,11 @@ class StdioPath(Path):
         if not self.is_stdio:
             return super().open(mode, buffering, encoding, errors, newline)
 
-        stdio = sys.stdout if "w" in mode or "a" in mode else sys.stdin
+        writing = "w" in mode or "a" in mode
+        stdio = sys.stdout if writing else sys.stdin
+        if writing:
+            # Earlier output may still sit in the text layer, above the binary buffer.
+            stdio.flush()
         if "b" in mode:
             return _NonClosingIOWrapper(stdio.buffer)
         if not hasattr(stdio, "buffer"):
@@ -128,5 +132,6 @@ class StdioPath(Path):
     def write_bytes(self, data: "Buffer") -> int:
         """Write binary data."""
         if self.is_stdio:
+            sys.stdout.flush()
             return sys.stdout.buffer.write(data)
         return super().write_bytes(data)

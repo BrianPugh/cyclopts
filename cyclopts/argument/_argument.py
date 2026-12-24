@@ -16,6 +16,7 @@ from attrs import define, evolve, field
 from cyclopts._convert import (
     _UTC_OFFSET_RE,
     _abstract_to_concrete_type_mapping,
+    _bool,
     _convert_entry,
     _timedelta,
     _validate_json_extra_keys,
@@ -786,6 +787,26 @@ class Argument:
             if bool(token.keys) ^ any(x.keys for x in self.tokens):
                 raise MixedArgumentError(argument=self)
         self.tokens.append(token)
+
+    def _assigned_flag_token(self, token: Token, implicit_value: Any) -> Token | None:
+        """Convert a flag's explicit boolean assignment (e.g. ``--no-flag=true``) into the token it stands for.
+
+        ``implicit_value`` is what the bare flag sets, as returned by :meth:`match`.
+        Returns :obj:`None` if the assignment has no effect (e.g. ``--empty-list=false``).
+        """
+        try:
+            assigned = _bool(bool, token.value)
+        except CoercionError as e:
+            if e.token is None:
+                e.token = token
+            if e.argument is None:
+                e.argument = self
+            raise
+        if not assigned:
+            if not isinstance(implicit_value, bool):
+                return None
+            implicit_value = not implicit_value
+        return token.evolve(value="", implicit_value=implicit_value)
 
     def _is_whole_implicit_value(self, token: Token) -> bool:
         """Whether a flag's implicit value is this argument's complete value.
