@@ -1,11 +1,13 @@
+import json
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
-from typing import Annotated, TypedDict
+from typing import Annotated, Any, NamedTuple, TypedDict
 
 import pytest
 from attrs import define
 
 from cyclopts import CoercionError, CycloptsError, MissingArgumentError, Parameter, ValidationError
+from cyclopts.config import Dict
 
 LIST_STR_LIKE_TYPES = [
     pytest.param(list, id="list"),
@@ -24,6 +26,41 @@ LIST_STR_LIKE_TYPES = [
 class User:
     name: str
     age: int
+
+
+@dataclass
+class Record:
+    name: str
+    data: Any
+
+
+class Point(NamedTuple):
+    x: int
+    y: int
+
+
+class Line(NamedTuple):
+    start: Point
+    end: Point
+
+
+@dataclass
+class Box:
+    corner: tuple[int, int]
+    label: str
+    note: str = ""
+
+
+def _json_lines(type_, tokens):
+    points = [Point(*json.loads(token.value)) for token in tokens]
+    return [Line(*points)]
+
+
+def _json_complex(type_, tokens):
+    return complex(*json.loads(tokens[0].value))
+
+
+JsonComplex = Annotated[complex, Parameter(n_tokens=1, converter=_json_complex)]
 
 
 @pytest.mark.parametrize(
@@ -479,9 +516,23 @@ def test_json_list_nested_array_raises(app):
         (tuple[tuple[int, int], ...], "[[1, 2], [3, 4]]", ((1, 2), (3, 4))),
         (set[tuple[str, int]], '[["[a", 1]]', {("[a", 1)}),
         (list[tuple[tuple[int, int], bool]], "[[[1, 2], true]]", [((1, 2), True)]),
+        (list[tuple[str, Any]], '[["a", [1, 2]]]', [("a", "[1, 2]")]),
+        (list[Record], '[["a", [1, 2]]]', [Record("a", "[1, 2]")]),
+        (list[tuple[str, JsonComplex]], '[["a", [1, 2]]]', [("a", 1 + 2j)]),
+        (list[tuple[JsonComplex, JsonComplex]], "[[[1, 2], [3, 4]]]", [(1 + 2j, 3 + 4j)]),
+        (list[tuple[tuple[int, int], JsonComplex]], "[[[1, 2], [3, 4]]]", [((1, 2), 3 + 4j)]),
+        (list[Line], "[[[1, 2], [3, 4]]]", [Line(Point(1, 2), Point(3, 4))]),
+        (list[Box], '[[[1, 2], "a"]]', [Box((1, 2), "a")]),
+        (
+            list[tuple[tuple[int, int], Line]],
+            "[[[1, 2], [[3, 4], [5, 6]]]]",
+            [((1, 2), Line(Point(3, 4), Point(5, 6)))],
+        ),
     ],
 )
 def test_json_list_of_tuples(app, assert_parse_args, monkeypatch, annotation, value, expected):
+    """A list given to a member of a tuple or class is flattened only if that member takes several tokens."""
+
     @app.default
     def main(*, values: Annotated[annotation, Parameter(env_var="VALUES")]):  # pyright: ignore
         pass
@@ -489,16 +540,49 @@ def test_json_list_of_tuples(app, assert_parse_args, monkeypatch, annotation, va
     assert_parse_args(main, ["--values", value], values=expected)
     monkeypatch.setenv("VALUES", value)
     assert_parse_args(main, [], values=expected)
+    monkeypatch.delenv("VALUES")
+    app.config = Dict({"values": json.loads(value)})
+    assert_parse_args(main, [], values=expected)
 
 
-@pytest.mark.parametrize("value", ["[[1, 2], [3]]", "[[1, 2], []]", "[[]]"])
-def test_json_list_of_incomplete_tuples_raises(app, value):
+def test_json_list_n_tokens_converter_receives_unflattened_fields(app, assert_parse_args):
+    """An element that already has ``n_tokens`` values is passed to the converter as is."""
+
     @app.default
-    def main(*, values: list[tuple[int, int]]):
+    def main(*, values: Annotated[list[Line], Parameter(n_tokens=2, converter=_json_lines)]):
+        pass
+
+    app.config = Dict({"values": [[[1, 2], [3, 4]]]})
+    assert_parse_args(main, [], values=[Line(Point(1, 2), Point(3, 4))])
+
+
+def test_json_list_flat_tuple_with_list_member(app, assert_parse_args):
+    @app.default
+    def main(*, values: list[tuple[str, JsonComplex]]):
+        pass
+
+    assert_parse_args(main, ["--values", '["a", [1, 2]]'], values=[("a", 1 + 2j)])
+
+
+@pytest.mark.parametrize("annotation", [list[tuple[int, int]], list[tuple[str, str]]])
+@pytest.mark.parametrize("value", ["[[1, 2], [3]]", "[[1, 2], []]", "[[]]", "[[1, 2], [], []]"])
+def test_json_list_of_incomplete_tuples_raises(app, annotation, value):
+    @app.default
+    def main(*, values: annotation):  # pyright: ignore
         pass
 
     with pytest.raises(CoercionError, match="expected multiple of 2"):
         app(["--values", value], exit_on_error=False, print_error=False)
+
+
+def test_json_list_of_incomplete_tuples_var_positional_raises(app, monkeypatch):
+    @app.default
+    def main(*values: Annotated[tuple[int, int], Parameter(env_var="VALUES")]):
+        pass
+
+    monkeypatch.setenv("VALUES", "[[1, 2], [3]]")
+    with pytest.raises(CoercionError, match="expected multiple of 2 but got 3"):
+        app([], exit_on_error=False, print_error=False)
 
 
 # =============================================================================
