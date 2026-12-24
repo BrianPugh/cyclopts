@@ -108,6 +108,33 @@ def test_hexuint_help_no_default(app, console):
     assert expected == actual
 
 
+def test_hexuint_help_none_default(app, console):
+    """A ``None`` default is not shown, as for ``int | None``."""
+
+    @app.command
+    def foo(*, a: HexUInt | None = None, b: HexUInt8 | None = None, c: int | None = None):
+        pass
+
+    with console.capture() as capture:
+        app.help_print("foo", console=console)
+
+    actual = capture.get()
+
+    expected = dedent(
+        """\
+        Usage: test_types_number foo [OPTIONS]
+
+        ╭─ Parameters ───────────────────────────────────────────────────────╮
+        │ --a INT                                                            │
+        │ --b INT                                                            │
+        │ --c INT                                                            │
+        ╰────────────────────────────────────────────────────────────────────╯
+        """
+    )
+
+    assert expected == actual
+
+
 def test_norm_float(app, assert_parse_args):
     @app.default
     def default(val: NormFloat):
