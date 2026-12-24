@@ -2,7 +2,7 @@
 
 import sys
 from contextlib import redirect_stdout
-from io import BytesIO, StringIO
+from io import BufferedWriter, BytesIO, StringIO, TextIOWrapper
 from pathlib import Path
 from typing import Annotated
 
@@ -421,3 +421,30 @@ def test_stdio_path_subclass_custom_matching():
     assert MultiStdioPath("STDIN").is_stdio is True
     assert MultiStdioPath("STDOUT").is_stdio is True
     assert MultiStdioPath("/tmp/test.txt").is_stdio is False
+
+
+def _write_opened(path, mode, data):
+    with path.open(mode) as f:
+        f.write(data)
+
+
+@pytest.mark.parametrize(
+    "write",
+    [
+        lambda p: p.write_text("body"),
+        lambda p: p.write_bytes(b"body"),
+        lambda p: _write_opened(p, "w", "body"),
+        lambda p: _write_opened(p, "wb", b"body"),
+    ],
+    ids=["write_text", "write_bytes", "open_w", "open_wb"],
+)
+def test_stdio_path_write_keeps_order_with_print(write, monkeypatch):
+    raw = BytesIO()
+    stdout = TextIOWrapper(BufferedWriter(raw), encoding="utf-8", newline="")
+    monkeypatch.setattr(sys, "stdout", stdout)
+
+    print("header", end=";")
+    write(StdioPath("-"))
+    stdout.flush()
+
+    assert raw.getvalue() == b"header;body"
