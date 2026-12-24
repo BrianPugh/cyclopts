@@ -373,6 +373,16 @@ def _pattern(type_: Any, s: str) -> re.Pattern:
         raise ValueError(str(e)) from e
 
 
+def _dict(type_: Any, s: str) -> Any:
+    """A lone string is never a whole ``dict``, though ``dict("")`` would build an empty one.
+
+    Subclasses also resolve to this converter, but may parse a string themselves.
+    """
+    if (get_origin(type_) or type_) is dict:
+        raise CoercionError(target_type=type_)
+    return type_(s)
+
+
 def _any(type_: Any, s: str) -> Any:
     return s if type_ is Any else type_(s)
 
@@ -397,6 +407,7 @@ _converters: dict[Any, Callable] = {
     timezone: _timezone,
     timedelta: _timedelta,
     NoneType: _none,
+    dict: _dict,
     slice: _slice,
     re.Pattern: _pattern,
     Any: _any,
@@ -1312,11 +1323,14 @@ def _convert_entry(
         annotated_type_ = Annotated[(type_, *annotations_)] if annotations_ else type_
         return convert_priv(annotated_type_, tokens)  # pyright: ignore
     elif dispatch_origin is dict:
-        if not isinstance(tokens, dict):
-            raise ValueError  # Programming error
         if cparam is not None and cparam.converter is not None:
             converted = _call_value_converter(cparam, dispatch_type, tokens)
             return _apply_validators(Annotated[(type_, *annotations_)], converted)
+        if not isinstance(tokens, dict):
+            if lone and dispatch_type is not type_:
+                # ``dict[...] | None``: the union decides which member takes a keyless token.
+                return convert_priv(Annotated[(type_, *annotations_)] if annotations_ else type_, lone)
+            raise ValueError
         try:
             value_type = get_args(dispatch_type)[1]
         except IndexError:
