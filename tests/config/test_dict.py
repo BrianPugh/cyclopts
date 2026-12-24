@@ -2151,6 +2151,53 @@ def test_config_dict_array_for_n_tokens_kwargs():
     assert app([], exit_on_error=False) == {"k": "p+q"}
 
 
+@pytest.mark.parametrize(
+    "config, expected",
+    [
+        ({"no-flag": True}, (False, ["a"])),
+        ({"no_flag": True}, (False, ["a"])),
+        ({"no-flag": "yes"}, (False, ["a"])),
+        ({"no-flag": False}, (True, ["a"])),
+        ({"empty-items": True}, (True, [])),
+        ({"empty-items": False}, (True, ["a"])),
+    ],
+)
+def test_config_dict_negative_name(config, expected):
+    """A negative name's value has the same meaning as on the CLI, e.g. ``--no-flag=true``."""
+    app = App(config=Dict(config), result_action="return_value")
+
+    @app.default
+    def main(*, flag: bool = True, items: list[str] = ["a"]):  # noqa: B006
+        return flag, items
+
+    ((key, value),) = config.items()
+    assert app([], exit_on_error=False) == expected
+    assert app([f"--{key}={value}"], exit_on_error=False) == expected
+
+
+def test_config_dict_custom_negative_name():
+    app = App(config=Dict({"quiet": True}), result_action="return_value")
+
+    @app.default
+    def main(*, verbose: Annotated[bool, Parameter(negative="--quiet")] = True):
+        return verbose
+
+    assert app([], exit_on_error=False) is False
+    assert app(["--verbose"], exit_on_error=False) is True
+
+
+def test_config_dict_negative_name_invalid_value():
+    app = App(config=Dict({"no-flag": "maybe"}), result_action="return_value")
+
+    @app.default
+    def main(*, flag: bool = True):
+        return flag
+
+    with pytest.raises(CoercionError) as e:
+        app([], exit_on_error=False, print_error=False)
+    assert str(e.value) == 'Invalid value for [no-flag] from dict: unable to convert "maybe" into bool.'
+
+
 @dataclass
 class _Versions:
     versions: dict[str, str]

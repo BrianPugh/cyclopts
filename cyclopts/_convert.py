@@ -1291,6 +1291,10 @@ def _convert_entry(
         args = get_args(dispatch_type)
         tokens = _json_object_tokens(lone, dispatch_type, Any if untyped or len(args) != 2 else args[1])
 
+    if isinstance(tokens, dict):
+        # ``T`` of an Optional-like Union was not normalized above, e.g. ``Mapping[str, int] | None``.
+        dispatch_origin = _abstract_to_concrete_type_mapping.get(dispatch_origin, dispatch_origin)
+
     # The stashed metadata, combined into a single ``Parameter`` (if any was stashed).
     cparam = None
     if annotations_:

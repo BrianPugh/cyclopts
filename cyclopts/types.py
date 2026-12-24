@@ -245,7 +245,9 @@ Int64 = Annotated[int, Parameter(validator=validators.Number(gte=(-1 << 63), lt=
 "A signed 64-bit integer."
 
 
-def _hex_formatter(value: int, digits=0) -> str:
+def _hex_formatter(value: int | None, digits=0) -> str | None:
+    if value is None:
+        return None
     return f"0x{value:X}" if digits <= 0 else f"0x{value:0{digits}X}"
 
 
