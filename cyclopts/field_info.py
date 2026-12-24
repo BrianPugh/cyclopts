@@ -377,12 +377,25 @@ def _enum_flag_field_infos(enum_flag) -> dict[str, FieldInfo]:
     return out
 
 
+def _own_field_names(cls, field_infos: dict[str, FieldInfo]) -> set[str]:
+    """Names in ``field_infos`` that ``cls`` declares itself, rather than inherits."""
+    if is_typeddict(cls):
+        return set()  # ``__annotations__`` includes inherited fields, so they can't be told apart.
+    elif is_attrs(cls):
+        return {attribute.alias for attribute in cls.__dict__.get("__attrs_attrs__", ()) if not attribute.inherited}
+    elif is_dataclass(cls) or is_namedtuple(cls):
+        return set(inspect.get_annotations(cls))
+    else:
+        return set(field_infos) if "__init__" in cls.__dict__ else set()
+
+
 def _bind_type_arguments(hint, field_infos: dict[str, FieldInfo]) -> dict[str, FieldInfo]:
     """Replace type variables in the annotations of ``field_infos`` with the type arguments of ``hint`` and its bases.
 
     ``field_infos`` are those of the unsubscripted class.
     """
-    if not any(get_type_vars(field_info.annotation) for field_info in field_infos.values()):
+    unbound = {name for name, field_info in field_infos.items() if get_type_vars(field_info.annotation)}
+    if not unbound:
         return field_infos
 
     cls = get_origin(hint) or hint
@@ -390,14 +403,18 @@ def _bind_type_arguments(hint, field_infos: dict[str, FieldInfo]) -> dict[str, F
 
     # An inherited field uses the type variables of the base that declares it, which are
     # unrelated to those of ``cls``; e.g. ``class Boxes(Box[list[T]], Generic[T])``.
-    for base in reversed(cls.__dict__.get("__orig_bases__", cls.__bases__)):
+    inherited = unbound - _own_field_names(cls, field_infos)
+    for base in cls.__dict__.get("__orig_bases__", cls.__bases__):
+        if not inherited:
+            break
         base_cls = get_origin(base) or base
         if not getattr(base_cls, "__orig_bases__", None):
             continue
         base_field_infos = _get_unbound_field_infos(base_cls)
         for name, bound in _bind_type_arguments(base, base_field_infos).items():
-            if name in field_infos and field_infos[name].annotation == base_field_infos[name].annotation:
+            if name in inherited and field_infos[name].annotation == base_field_infos[name].annotation:
                 annotations[name] = bound.annotation
+                inherited.remove(name)
 
     parameters = getattr(cls, "__parameters__", ())
     if all(isinstance(p, TypeVar) for p in parameters):
@@ -411,10 +428,12 @@ def _bind_type_arguments(hint, field_infos: dict[str, FieldInfo]) -> dict[str, F
 
 
 def get_field_infos(hint) -> dict[str, FieldInfo]:
-    cls = get_origin(hint) if is_generic_class_alias(hint) else hint
+    is_alias = is_generic_class_alias(hint)
+    cls = get_origin(hint) if is_alias else hint
     field_infos = _get_unbound_field_infos(cls)
-    # Pydantic binds the type arguments of its models itself.
-    if getattr(cls, "__orig_bases__", None) and not is_pydantic(cls):
+    # Pydantic validates its own classes, including models like ``Model[int]``, which are real classes.
+    # A subscripted pydantic dataclass is a plain alias, so its type arguments are bound here.
+    if getattr(cls, "__orig_bases__", None) and (is_alias or not is_pydantic(cls)):
         return _bind_type_arguments(hint, field_infos)
     return field_infos
 

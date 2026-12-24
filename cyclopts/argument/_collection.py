@@ -286,6 +286,7 @@ class ArgumentCollection(list[Argument]):
         used_short_aliases: set[str] | None = None,
         pending_short_aliases: list["Argument"] | None = None,
         _resolve_groups: bool = True,
+        _ancestor_hints: tuple[Any, ...] = (),
     ):
         from cyclopts.parameter import get_parameters
 
@@ -432,7 +433,8 @@ class ArgumentCollection(list[Argument]):
                 positional_index += 1
 
         out.append(argument)
-        if argument._accepts_keywords:
+        # A self-referencing type, e.g. a tree node, would otherwise expand forever.
+        if argument._accepts_keywords and argument.resolved_hint not in _ancestor_hints:
             # Use resolved_hint for extracting docstrings (needs a class, not Optional[class])
             hint_docstring_lookup = {}
             if parse_docstring:
@@ -483,6 +485,7 @@ class ArgumentCollection(list[Argument]):
                     used_short_aliases=used_short_aliases,
                     pending_short_aliases=pending_short_aliases,
                     _resolve_groups=_resolve_groups,
+                    _ancestor_hints=(*_ancestor_hints, argument.resolved_hint),
                 )
                 if subkey_argument_collection:
                     argument.children.append(subkey_argument_collection[0])
