@@ -1,3 +1,4 @@
+from collections.abc import Mapping, MutableMapping
 from typing import Annotated, Any
 
 import pytest
@@ -384,6 +385,27 @@ def test_bind_dict_json_object_for_mapping_value(app, hint, value, expected):
         return d
 
     assert app(["--d", value], exit_on_error=False) == expected
+
+
+@pytest.mark.parametrize(
+    "hint, value, expected",
+    [
+        (Mapping[str, int] | None, '{"a": 1}', {"a": 1}),
+        (Mapping[str, int] | None, "{}", {}),
+        (Mapping[str, int] | None, "none", None),
+        (MutableMapping[str, list[int]] | None, '{"a": [1, 2]}', {"a": [1, 2]}),
+        (Mapping | None, '{"a": "b"}', {"a": "b"}),
+        (dict[str, Mapping[str, int] | None], '{"k": {"a": 1}}', {"k": {"a": 1}}),
+    ],
+)
+def test_bind_optional_abstract_mapping_json(app, hint, value, expected):
+    """A JSON object binds to an optional abstract mapping, like it does to ``Mapping[str, int]``."""
+
+    @app.default
+    def main(d: hint):  # pyright: ignore[reportInvalidTypeForm]
+        return d
+
+    assert app(["--d", value], exit_on_error=False, result_action="return_value") == expected
 
 
 @pytest.mark.parametrize(
