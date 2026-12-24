@@ -11,7 +11,7 @@ from typing import Annotated
 import pytest
 
 from cyclopts import Parameter
-from cyclopts.exceptions import MissingArgumentError
+from cyclopts.exceptions import CoercionError, MissingArgumentError
 from cyclopts.help.help import _resolve_metavar
 
 
@@ -412,6 +412,38 @@ def test_list_union_str_first_always_matches_str(app, assert_parse_args):
 
     # All values become strings because str matches first
     assert_parse_args(main, "1 2 hello", ["1", "2", "hello"])
+
+
+@pytest.mark.parametrize(
+    "hint,cmd,expected",
+    [
+        (list[list[int] | str], "7", [[7]]),
+        (list[list[int] | str], "7 8", [[7, 8]]),
+        (list[list[int] | None], "7", [[7]]),
+        (list[set[int] | None], "7", [{7}]),
+    ],
+)
+def test_list_union_consume_all_element_single_token(app, assert_parse_args, hint, cmd, expected):
+    """A consume-all union member (e.g. ``list[int]``) still matches a single token."""
+
+    @app.default
+    def main(values: hint):  # pyright: ignore[reportInvalidTypeForm]
+        pass
+
+    assert_parse_args(main, cmd, expected)
+
+
+def test_list_union_element_error_names_token(app):
+    """A union element that fails reports the token it could not convert."""
+
+    @app.default
+    def main(values: list[tuple[int, int] | int]):
+        pass
+
+    with pytest.raises(CoercionError) as e:
+        app.parse_args("1 2 x", print_error=False, exit_on_error=False)
+    assert e.value.token is not None
+    assert e.value.token.value == "x"
 
 
 def test_list_multi_token_union_three_token_type(app, assert_parse_args):

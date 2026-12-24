@@ -1053,7 +1053,7 @@ class Argument:
             out = UNSET
             if (
                 self._enum_flag_type
-                and is_union(self.resolved_hint)
+                and is_union(self.hint)
                 and not any(token.keys for token in self.tokens)
                 and not any(child.has_tokens for child in self.children)
             ):

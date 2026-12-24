@@ -748,19 +748,8 @@ def _convert(
             converter_needs_token = True
 
             def converter_with_token(t_, value):
-                assert cparam.converter
-
-                resolved_converter = cparam.resolve_converter(t_)
-                assert resolved_converter  # For pyright: cparam.converter is truthy, so this won't be None
-
-                # Detect bound methods (classmethods/instance methods)
-                # Bound methods already have their first parameter bound
-                if inspect.ismethod(resolved_converter):
-                    # Call with just tokens - cls/self already bound
-                    return resolved_converter((value,))
-                else:
-                    # Regular function - pass type and tokens
-                    return resolved_converter(t_, (value,))
+                tokens = tuple(value) if isinstance(value, Sequence) else (value,)
+                return _call_value_converter(cparam, t_, tokens)
 
             converter_with_token._cyclopts_needs_token = True  # pyright: ignore[reportFunctionMemberAccess]
             converter = converter_with_token
@@ -883,8 +872,12 @@ def _convert(
                     element_tokens = remaining[:tc]
                     remaining = remaining[tc:]
 
-                # Convert expects single Token for tc=1, list for tc>1
-                converted = convert(inner_type, element_tokens[0] if len(element_tokens) == 1 else element_tokens)
+                # Convert expects single Token for tc=1, list for tc>1.
+                # A consume-all element (e.g. ``list[int]``) keeps its list even for one token.
+                if len(element_tokens) == 1 and not consume_all:
+                    converted = convert(inner_type, element_tokens[0])
+                else:
+                    converted = convert(inner_type, element_tokens)
                 result.append(converted)
 
                 if consume_all:
@@ -923,8 +916,13 @@ def _convert(
                     ) from e
                 raise
     elif is_class_and_subclass(type_, Flag):
-        # TODO: this might never execute since enum.Flag is now handled in ``convert``.
-        out = convert_enum_flag(type_, token if isinstance(token, Sequence) else [token], name_transform)
+        tokens = token if isinstance(token, Sequence) else [token]
+        if converter is None:
+            out = convert_enum_flag(type_, tokens, name_transform)
+        elif converter_needs_token:
+            out = converter(type_, tokens)  # pyright: ignore[reportArgumentType]
+        else:
+            out = reduce(operator.or_, (converter(type_, x.value) for x in tokens))
     elif is_class_and_subclass(type_, Enum):
         if isinstance(token, Sequence):
             raise ValueError
@@ -1338,10 +1336,6 @@ def _convert_entry(
         return out
     elif isinstance(tokens, dict):
         raise ValueError(f"Dictionary of tokens provided for unknown {type_!r}.")  # Programming error
-    elif is_enum_flag(dispatch_origin):
-        # Unlike other types that can accept multiple tokens, the result is not a sequence, it's a single
-        # enum.Flag object.
-        return convert_enum_flag(dispatch_origin, tokens, name_transform)
     else:
         # Structural pre-check (no upcoming_tokens): a union containing a consume_all
         # member (e.g. ``str | list[int]``) must convert ALL accumulated tokens together;
