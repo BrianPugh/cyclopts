@@ -323,14 +323,6 @@ def get_enum_member(
     )
 
 
-def is_flag_none_token(flag_type: type[Flag], token: "Token", name_transform: Callable[[str], str]) -> bool:
-    """Whether ``token`` selects :obj:`None` for a ``flag_type | None`` hint."""
-    if token.implicit_value is not UNSET or token.value.lower() not in {"none", "null"}:
-        return False
-    # A member of that name wins over ``None``.
-    return name_transform(token.value) not in {name_transform(x) for x in flag_type.__members__}
-
-
 def convert_enum_flag(
     enum_type: type[F],
     tokens: Iterable[str] | Iterable["Token"],
@@ -756,19 +748,8 @@ def _convert(
             converter_needs_token = True
 
             def converter_with_token(t_, value):
-                assert cparam.converter
-
-                resolved_converter = cparam.resolve_converter(t_)
-                assert resolved_converter  # For pyright: cparam.converter is truthy, so this won't be None
-
-                # Detect bound methods (classmethods/instance methods)
-                # Bound methods already have their first parameter bound
-                if inspect.ismethod(resolved_converter):
-                    # Call with just tokens - cls/self already bound
-                    return resolved_converter((value,))
-                else:
-                    # Regular function - pass type and tokens
-                    return resolved_converter(t_, (value,))
+                tokens = tuple(value) if isinstance(value, Sequence) else (value,)
+                return _call_value_converter(cparam, t_, tokens)
 
             converter_with_token._cyclopts_needs_token = True  # pyright: ignore[reportFunctionMemberAccess]
             converter = converter_with_token
@@ -931,8 +912,13 @@ def _convert(
                     ) from e
                 raise
     elif is_class_and_subclass(type_, Flag):
-        # TODO: this might never execute since enum.Flag is now handled in ``convert``.
-        out = convert_enum_flag(type_, token if isinstance(token, Sequence) else [token], name_transform)
+        tokens = token if isinstance(token, Sequence) else [token]
+        if converter is None:
+            out = convert_enum_flag(type_, tokens, name_transform)
+        elif converter_needs_token:
+            out = converter(type_, tokens)  # pyright: ignore[reportArgumentType]
+        else:
+            out = reduce(operator.or_, (converter(type_, x.value) for x in tokens))
     elif is_class_and_subclass(type_, Enum):
         if isinstance(token, Sequence):
             raise ValueError
@@ -1346,12 +1332,6 @@ def _convert_entry(
         return out
     elif isinstance(tokens, dict):
         raise ValueError(f"Dictionary of tokens provided for unknown {type_!r}.")  # Programming error
-    elif is_enum_flag(dispatch_origin):
-        # Unlike other types that can accept multiple tokens, the result is not a sequence, it's a single
-        # enum.Flag object.
-        if dispatch_type is not type_ and lone and is_flag_none_token(dispatch_origin, lone, name_transform):
-            return None
-        return convert_enum_flag(dispatch_origin, tokens, name_transform)
     else:
         # Structural pre-check (no upcoming_tokens): a union containing a consume_all
         # member (e.g. ``str | list[int]``) must convert ALL accumulated tokens together;

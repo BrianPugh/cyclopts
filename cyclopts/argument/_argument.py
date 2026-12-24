@@ -22,7 +22,6 @@ from cyclopts._convert import (
     _validate_json_extra_keys,
     create_empty_instance,
     instantiate_from_dict,
-    is_flag_none_token,
     takes_scalar,
     token_count,
 )
@@ -1046,7 +1045,7 @@ class Argument:
             out = UNSET
             if (
                 self._enum_flag_type
-                and is_union(self.resolved_hint)
+                and is_union(self.hint)
                 and not any(token.keys for token in self.tokens)
                 and not any(child.has_tokens for child in self.children)
             ):
@@ -1057,9 +1056,6 @@ class Argument:
                     return positional_tokens[0].implicit_value
                 if positional_tokens:
                     return safe_converter(self.hint, tuple(positional_tokens))
-
-            if self._is_flag_none_token():
-                return None
 
             if self._enum_flag_type:
                 out = self._enum_flag_type(0)
@@ -1155,21 +1151,6 @@ class Argument:
                 out = UNSET
 
         return out
-
-    def _is_flag_none_token(self) -> bool:
-        """Whether a lone ``"none"``/``"null"`` selects :obj:`None` for a ``Flag | None`` hint."""
-        if (
-            self._enum_flag_type is None
-            or len(self.tokens) != 1
-            or self.parameter.converter is not None
-            or not _admits_none(self.hint)
-            or any(child.has_tokens for child in self.children)
-        ):
-            return False
-
-        token = self.tokens[0]
-        # ``--x.<member>`` tokens set a flag member; their value is not the flag itself.
-        return not token.keys and is_flag_none_token(self._enum_flag_type, token, self.parameter.name_transform)
 
     def convert(self, converter: Callable | None = None):
         """Converts :attr:`tokens` into :attr:`value`.
