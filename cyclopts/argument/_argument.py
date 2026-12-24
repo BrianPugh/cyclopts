@@ -430,19 +430,15 @@ class Argument:
         return self._lone_null and (self._allows_none or self.field_info.default is None)
 
     @property
-    def _explicit_none_string(self) -> bool:
-        """A lone keyless "none"/"null" string given to an optional dict or Pydantic model."""
-        if not (
+    def _is_none_string(self) -> bool:
+        """A lone keyless "none"/"null" string whose annotation allows ``None``."""
+        return (
             len(self.tokens) == 1
             and not self.tokens[0].keys
             and self.tokens[0].implicit_value is UNSET
-            and self.tokens[0].value.lower() in ("none", "null")
-            and not any(child.has_tokens for child in self.children)
+            and self.tokens[0].value.lower() in {"none", "null"}
             and self._allows_none
-        ):
-            return False
-        resolved = self.resolved_hint
-        return dict in (resolved, get_origin(resolved)) or is_pydantic(resolved)
+        )
 
     @property
     def _allows_none(self) -> bool:
@@ -933,6 +929,27 @@ class Argument:
             raise CoercionError(token=token, argument=self, msg="Count values must be non-negative.")
         return count
 
+    def _pydantic_validate(self, value: Any, hint: Any = UNSET, config: Any = None) -> Any:
+        import pydantic
+
+        hint = self.field_info.annotation if hint is UNSET else hint
+        validate = pydantic.TypeAdapter(hint, config=config).validate_python
+        # ``_json`` is keyed by python field names; ``by_name`` (pydantic>=2.11) lets aliased fields accept them.
+        if parse_version(pydantic.__version__) >= (2, 11):
+            return validate(value, by_name=True)
+        return validate(value)
+
+    def _pydantic_accepts(self, value: str) -> bool:
+        """Whether this argument's type accepts the string, e.g. ``str | None``, with or without its constraints."""
+        origin = get_origin(self.resolved_hint) or self.resolved_hint
+        is_iterable = _abstract_to_concrete_type_mapping.get(origin, origin) in ITERABLE_TYPES
+        for hint in (self.field_info.annotation, self.resolved_hint | None):
+            # The model that allows arbitrary types isn't part of this argument's annotation.
+            with suppress(Exception):
+                self._pydantic_validate([value] if is_iterable else value, hint, {"arbitrary_types_allowed": True})
+                return True
+        return False
+
     def _convert_pydantic(self):
         if self.has_tokens:
             import pydantic
@@ -943,15 +960,29 @@ class Argument:
                     # listed spelling rather than the raw input (e.g. Enum ``RED`` -> ``red``).
                     child.tokens = child._validate_choices(child._expand_json_list_tokens(child.tokens))
             keyless_value = self._keyless_json_value()
-            unstructured_data = self._json() if keyless_value is UNSET else keyless_value
             try:
-                adapter = pydantic.TypeAdapter(self.field_info.annotation)
-                # The dict is keyed by python field names; ``by_name`` (pydantic>=2.11) lets aliased fields accept them.
-                if parse_version(pydantic.__version__) >= (2, 11):
-                    return adapter.validate_python(unstructured_data, by_name=True)
-                return adapter.validate_python(unstructured_data)
-            except pydantic.ValidationError as e:
-                self._handle_pydantic_validation_error(e, value=keyless_value)
+                return self._pydantic_validate(self._json() if keyless_value is UNSET else keyless_value)
+            except Exception as e:  # A user's validator may raise anything for a "none" that it doesn't expect.
+                error = e
+
+            # Pydantic doesn't read "none" as ``None``. Only a retry, since a model may accept the string itself.
+            none_arguments = [
+                x
+                for x in (self, *self.children_recursive)
+                if x._is_none_string and not x._pydantic_accepts(x.tokens[0].value)
+            ]
+            if none_arguments:
+                for argument in none_arguments:
+                    argument.tokens = [argument.tokens[0].evolve(implicit_value=None)]
+                try:
+                    return self._pydantic_validate(self._json() if keyless_value is UNSET else None)
+                except pydantic.ValidationError as e:
+                    error = e
+                except Exception:  # E.g. a user's validator that doesn't handle ``None``.
+                    pass
+            if not isinstance(error, pydantic.ValidationError):
+                raise error
+            self._handle_pydantic_validation_error(error, value=keyless_value)
         else:
             return UNSET
 
@@ -1000,7 +1031,7 @@ class Argument:
 
         if not self.parse:
             out = UNSET
-        elif self._explicit_none or self._explicit_none_string:
+        elif self._explicit_none:
             # The whole value is ``None``, so no child (e.g. a required field of ``Foo | None``) converts alone.
             for child in self.children_recursive:
                 child._marked = True
@@ -1692,7 +1723,7 @@ class Argument:
             if not child.has_tokens:
                 continue
             keys = child.keys[len(self.keys) :]
-            if child._explicit_none or child._explicit_none_string:
+            if child._explicit_none:
                 out[keys[0]] = None
             elif child.parameter.count:
                 out[keys[0]] = child._count_value()
