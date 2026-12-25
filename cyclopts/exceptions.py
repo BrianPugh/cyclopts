@@ -213,6 +213,10 @@ class CombinedShortOptionError(CycloptsError):
     """Cannot combine short, token-consuming options with short flags."""
 
 
+def _value_to_str(value: Any) -> str:
+    return slice_to_str(value) if isinstance(value, slice) else f"{value}"
+
+
 @define(kw_only=True)
 class ValidationError(CycloptsError):
     """Validator function raised an exception."""
@@ -238,9 +242,8 @@ class ValidationError(CycloptsError):
             else:
                 provided_by = "" if not token.source or token.source == "cli" else f" provided by {token.source}"
                 name = token.keyword if token.keyword else self.argument.name.lstrip("-").upper()
-                value_str = slice_to_str(value) if isinstance(value, slice) else f"{value}"
                 body.append(('Invalid value "', ""))
-                body.append((value_str, STYLE_OFFENDING_VALUE))
+                body.append((_value_to_str(value), STYLE_OFFENDING_VALUE))
                 body.append(('" for ', ""))
                 body.append((name, STYLE_NAME))
                 if provided_by:
@@ -255,8 +258,11 @@ class ValidationError(CycloptsError):
             body.append(('Invalid values for command "', ""))
             body.append((self.command_chain[-1], STYLE_NAME))
             body.append(('".', ""))
-        else:
-            raise NotImplementedError
+        elif self.value is not cyclopts.utils.UNSET:
+            # Raised by a direct ``cyclopts.convert`` call; there is no argument to name.
+            body.append(('Invalid value "', ""))
+            body.append((_value_to_str(self.value), STYLE_OFFENDING_VALUE))
+            body.append(('".', ""))
 
         preamble = list(super()._segments())
         yield from preamble
