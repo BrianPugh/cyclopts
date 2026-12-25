@@ -183,3 +183,14 @@ def test_env_var_var_positional_not_passed_to_var_keyword(app, monkeypatch):
 
     monkeypatch.setenv("BACKUP_SOURCES", "etc home")
     assert app(["--compress", "zstd"]) == ("/backup", ("etc", "home"), {"compress": "zstd"})
+
+
+def test_env_var_positional_only_after_defaulted_parameter(app, monkeypatch):
+    """A positional-only parameter filled from the environment while the one before it keeps its default."""
+
+    @app.default
+    def resize(width: int = 1, height: Annotated[int, Parameter(env_var="HEIGHT")] = 2, /, **options: str):
+        return width, height, options
+
+    monkeypatch.setenv("HEIGHT", "5")
+    assert app([]) == (1, 5, {})

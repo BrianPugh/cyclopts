@@ -1322,14 +1322,15 @@ def _bind(
         if argument.value is not UNSET:
             bound.arguments[argument.field_info.name] = argument.value
 
-    # ``*args`` can only be passed positionally, so every parameter before it has to be bound too.
-    # Some of them may be left at their defaults, e.g. if an environment variable filled ``*args``.
-    parameters = list(signature.parameters.values())
-    for index, parameter in enumerate(parameters):
-        if parameter.kind is VAR_POSITIONAL and parameter.name in bound.arguments:
-            for preceding in parameters[:index]:
-                if preceding.default is not preceding.empty:
-                    bound.arguments.setdefault(preceding.name, preceding.default)
+    # Positional-only parameters and ``*args`` can't be passed by keyword, so parameters
+    # left at their defaults before them must be bound too.
+    skipped = {}
+    for name, parameter in signature.parameters.items():
+        if name not in bound.arguments:
+            if parameter.default is not parameter.empty:
+                skipped[name] = parameter.default
+        elif parameter.kind in (POSITIONAL_ONLY, VAR_POSITIONAL):
+            bound.arguments.update(skipped)
     return bound
 
 
