@@ -1,7 +1,7 @@
 ========================
 Interactive Shell & Help
 ========================
-Cyclopts has a `builtin interactive shell-like feature <../api.html#cyclopts.App.interactive_shell>`__:
+Cyclopts has a :meth:`builtin interactive shell-like feature <cyclopts.App.interactive_shell>`:
 
 .. code-block:: python
 

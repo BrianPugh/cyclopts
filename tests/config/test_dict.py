@@ -2309,6 +2309,53 @@ def test_json_dataclass_dict_key_with_dot():
     assert app(["--v", '{"versions": {"3.11": "a"}}'], exit_on_error=False) == _Versions({"3.11": "a"})
 
 
+@dataclass
+class _Point:
+    x: int = 0
+    y: int = 0
+
+
+@dataclass
+class _RequiredPoint:
+    x: int
+    y: int
+
+
+@pytest.mark.parametrize("hint", [_Point, _Point | None, _Point | int, _RequiredPoint])
+def test_config_dict_array_builds_one_dataclass(app, hint):
+    """An array is one dataclass, like positional CLI values, not one per element."""
+    app.config = Dict({"point": [1, 2]})
+
+    @app.default
+    def main(point: hint = None):  # pyright: ignore[reportInvalidTypeForm]
+        return point
+
+    result = app([], exit_on_error=False)
+    assert (result.x, result.y) == (1, 2)
+
+
+@pytest.mark.parametrize("hint", [_Point, _RequiredPoint])
+def test_config_dict_array_too_long_for_dataclass(app, hint):
+    app.config = Dict({"point": [1, 2, 3]})
+
+    @app.default
+    def main(point: hint = None):  # pyright: ignore[reportInvalidTypeForm]
+        pass
+
+    with pytest.raises(CoercionError, match=r"\[point\]: Incorrect number of values for .*: expected 2 but got 3"):
+        app([], exit_on_error=False)
+
+
+def test_config_dict_array_builds_one_dataclass_per_dict_value(app):
+    app.config = Dict({"points": {"a": [1, 2]}})
+
+    @app.default
+    def main(points: dict[str, _Point]):
+        return points
+
+    assert app([], exit_on_error=False) == {"a": _Point(1, 2)}
+
+
 def test_config_dict_of_pydantic_models_nested_tuple():
     """The fields of a model below a dict key get whole config elements."""
     pydantic = pytest.importorskip("pydantic")

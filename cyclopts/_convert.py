@@ -775,6 +775,8 @@ def _convert_structured_type(
     T
         Instance of type_ constructed from the tokens.
     """
+    from cyclopts.parameter import Parameter
+
     i = 0
     data = {}
     hint = type_
@@ -783,14 +785,21 @@ def _convert_structured_type(
         hint = field_info.hint
 
         # Convert the token(s) for this field
-        if is_class_and_subclass(hint, str):  # Avoids infinite recursion
+        if hint is str:  # Plain str needs no conversion; subclasses go through convert().
             value = token[i].value
             i += 1
             should_break = False
         else:
             tokens_per_element, consume_all = token_count(hint)
             tokens_per_element = max(tokens_per_element, 1)  # A bool field is one token here.
-            if tokens_per_element == 1:
+            _, cparam = Parameter.from_annotation(hint)
+            if consume_all and cparam.n_tokens is None:  # E.g. a list field takes every remaining token.
+                if cparam.converter is None:
+                    value = convert(hint, token[i:])
+                else:
+                    value = _apply_validators(hint, _call_value_converter(cparam, hint, token[i:]))
+                i = len(token)
+            elif tokens_per_element == 1:
                 value = convert(hint, token[i])
                 i += 1
             else:
@@ -806,7 +815,11 @@ def _convert_structured_type(
         if i == len(token):
             break
 
-    assert i == len(token)
+    if i != len(token):
+        raise CoercionError(
+            msg=f"Incorrect number of values for {get_hint_name(type_)}: expected {i} but got {len(token)}.",
+            token=token[-1],
+        )
     return instantiate_from_dict(type_, data)
 
 
@@ -1303,10 +1316,13 @@ def _convert_entry(
     name: str | None = None,
     *,
     json_dict: bool = True,
+    single_value: bool = False,
 ):
     """:func:`convert`, plus ``name``: the owning parameter's name for errors inside JSON values.
 
     ``json_dict=False`` (from :attr:`.Parameter.json_dict`) doesn't parse a JSON object for a ``dict``.
+    ``single_value=True`` (a parameter's own tokens) builds one instance of a class from all of them,
+    e.g. a config file's ``x = [1, 2]`` for a dataclass, rather than one instance per token.
     """
     from cyclopts.argument import Token
 
@@ -1423,7 +1439,13 @@ def _convert_entry(
             value_type = str
         dict_converted = {
             k: _convert_entry(
-                value_type, v, converter, name_transform, f"{name}.{k}" if name else None, json_dict=json_dict
+                value_type,
+                v,
+                converter,
+                name_transform,
+                f"{name}.{k}" if name else None,
+                json_dict=json_dict,
+                single_value=single_value,
             )
             for k, v in tokens.items()
         }
@@ -1447,7 +1469,7 @@ def _convert_entry(
         # otherwise convert element-wise, producing a value outside the union.
         tokens_per_element, consume_all = token_count(type_)
         annotated_type_ = Annotated[(type_, *annotations_)] if annotations_ else type_
-        if consume_all:
+        if consume_all or (single_value and len(tokens) > 1 and is_structured_type(type_)):
             return convert_priv(annotated_type_, tokens)  # pyright: ignore
         elif len(tokens) == 1:
             return convert_priv(annotated_type_, tokens[0])  # pyright: ignore

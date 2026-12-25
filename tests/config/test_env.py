@@ -1,9 +1,11 @@
+import os
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Annotated
 
 import pytest
 
-from cyclopts import App, Parameter
+from cyclopts import App, Parameter, env_var_split
 from cyclopts.argument import ArgumentCollection
 from cyclopts.config import Env
 from cyclopts.token import Token
@@ -249,3 +251,46 @@ def test_config_env_negative_name(app, monkeypatch, name, value, expected):
     app.config = Env("CYCLOPTS_TEST_APP_")
 
     assert app([], exit_on_error=False, result_action="return_value") == expected
+
+
+def test_config_env_dict_value_split(app, monkeypatch):
+    """The value of a dictionary key is split by the value type, as for a parameter of that type."""
+
+    @app.default
+    def main(
+        *,
+        regions: dict[str, list[str]],
+        ports: dict[str, list[int]] | None = None,
+        volumes: dict[str, list[Path]] | None = None,
+        owner: dict[str, str] | None = None,
+    ):
+        return regions, ports, volumes, owner
+
+    monkeypatch.setenv("CYCLOPTS_TEST_APP_REGIONS_WEB", "us-east eu-west")
+    monkeypatch.setenv("CYCLOPTS_TEST_APP_PORTS_WEB", "80 443")
+    monkeypatch.setenv("CYCLOPTS_TEST_APP_VOLUMES_WEB", f"/srv/my site{os.pathsep}/var/log")
+    monkeypatch.setenv("CYCLOPTS_TEST_APP_OWNER_WEB", "platform team")
+    app.config = Env("CYCLOPTS_TEST_APP_")
+
+    assert app([], exit_on_error=False, result_action="return_value") == (
+        {"web": ["us-east", "eu-west"]},
+        {"web": [80, 443]},
+        {"web": [Path("/srv/my site"), Path("/var/log")]},
+        {"web": "platform team"},
+    )
+
+
+def test_config_env_dict_value_custom_split(app, monkeypatch):
+    """A custom ``env_var_split`` receives the value type for a dictionary key."""
+
+    def split_on_comma(type_, val):
+        return env_var_split(type_, val, delimiter=",")
+
+    @app.default
+    def main(*, ports: Annotated[dict[str, list[int]], Parameter(env_var_split=split_on_comma)]):
+        return ports
+
+    monkeypatch.setenv("CYCLOPTS_TEST_APP_PORTS_WEB", "80,443")
+    app.config = Env("CYCLOPTS_TEST_APP_")
+
+    assert app([], exit_on_error=False, result_action="return_value") == {"web": [80, 443]}

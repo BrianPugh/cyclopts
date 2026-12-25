@@ -8,19 +8,17 @@ from cyclopts.docs.base import (
     adjust_filters_for_subcommand,
     build_command_chain,
     extract_description,
-    extract_usage,
-    format_usage_line,
     generate_anchor,
     get_app_info,
     is_all_builtin_flags,
     iterate_commands,
     normalize_command_filters,
+    render_usage,
     resolve_doc_root_name,
     should_include_command,
     should_show_commands_list,
     should_show_usage,
     unique_anchor,
-    usage_display_chain,
 )
 
 if TYPE_CHECKING:
@@ -189,18 +187,10 @@ def _render_usage_section(
         Optional replacement for the chain's root in Usage: lines only.
     """
     if should_show_usage(app):
-        usage = extract_usage(app)
+        usage = render_usage(app, command_chain, usage_name, resolve_doc_root_name(app))
         if usage:
             lines.append("```console")
-            if isinstance(usage, str):
-                usage_text = usage
-            else:
-                usage_text = extract_text(usage, None, preserve_markup=False)
-            # Root Usage-line name substitution; None leaves a custom app.usage intact. See #910.
-            root_name = resolve_doc_root_name(app) if app.usage is None else None
-            display_chain = usage_display_chain(command_chain, usage_name, root_name)
-            usage_line = format_usage_line(usage_text, display_chain)
-            lines.append(usage_line)
+            lines.append(usage)
             lines.append("```")
             lines.append("")
 
@@ -424,6 +414,7 @@ def generate_markdown_docs(
 
     # Get help format (needed for both current level and recursive docs)
     help_format = app.app_stack.resolve("help_format", fallback=DEFAULT_FORMAT)
+    preserve = help_format in ("markdown", "md")
 
     # Add usage section first (skip if skipping current level or skip_preamble is True)
     if not skip_current_level and not skip_preamble:
@@ -490,6 +481,8 @@ def generate_markdown_docs(
                 if filtered_entries:
                     if panel.title:
                         lines.append(f"**{panel.title}**:\n")
+                    if panel_desc := extract_text(panel.description, None, preserve_markup=preserve):
+                        lines.append(f"{panel_desc}\n")
 
                     # Render command entries with hyperlinks to their sections
                     for entry in filtered_entries:
@@ -663,6 +656,10 @@ def generate_markdown_docs(
                                 if command_entries:
                                     if panel.title:
                                         lines.append(f"**{panel.title}**:\n")
+                                    if panel_desc := extract_text(
+                                        panel.description, None, preserve_markup=preserve_sub
+                                    ):
+                                        lines.append(f"{panel_desc}\n")
                                     lines.extend(command_entries)
                                     lines.append("")
                             else:

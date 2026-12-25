@@ -1,5 +1,6 @@
 import sys
 from dataclasses import dataclass, field
+from enum import Enum
 from textwrap import dedent
 from typing import Annotated, Any, Final
 
@@ -1026,3 +1027,59 @@ def test_bind_dataclass_final_wrapping_annotated(app, assert_parse_args):
         pass
 
     assert_parse_args(default, "--c.renamed-a=1 --c.renamed-b=5", Config(a=1, b=5))
+
+
+def test_bind_dataclass_accepts_keys_false_list_field(app, assert_parse_args):
+    """A list field of a class parsed like a tuple takes every remaining token."""
+
+    @dataclass
+    class Point:
+        x: int
+        y: int
+
+    @dataclass
+    class Path:
+        name: str
+        points: list[Point]
+
+    @dataclass
+    class Batch:
+        values: list[int]
+
+    @app.default
+    def default(batch: Annotated[Batch, Parameter(accepts_keys=False)]):
+        pass
+
+    assert_parse_args(default, "1 2", Batch([1, 2]))
+    assert cyclopts.convert(Batch, ["1", "2"]) == Batch([1, 2])
+    assert cyclopts.convert(Path, ["a", "1", "2", "3", "4"]) == Path("a", [Point(1, 2), Point(3, 4)])
+
+
+def test_convert_dataclass_field_with_own_token_parameter():
+    """A list field's ``converter`` gets every remaining token; an explicit ``n_tokens`` is left alone."""
+
+    def join(type_, tokens):
+        return [" ".join(t.value for t in tokens)]
+
+    def not_empty(type_, value):
+        if value == [""]:
+            raise ValueError("Must not be empty.")
+
+    @Parameter(n_tokens=-1)
+    class Priority(Enum):
+        HIGH = 1
+
+    @dataclass
+    class Message:
+        priority: int
+        text: Annotated[list[str] | None, Parameter(converter=join, validator=not_empty)]
+
+    @dataclass
+    class Task:
+        name: str
+        priority: Priority
+
+    assert cyclopts.convert(Message, ["1", "hello", "world"]) == Message(1, ["hello world"])
+    with pytest.raises(cyclopts.ValidationError):
+        cyclopts.convert(Message, ["1", ""])
+    assert cyclopts.convert(Task, ["a", "high"]) == Task("a", Priority.HIGH)

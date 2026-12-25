@@ -23,6 +23,7 @@ from cyclopts import (
     UnknownCommandError,
     UnknownOptionError,
     ValidationError,
+    types,
 )
 from cyclopts._convert import convert
 from cyclopts.panel import CycloptsPanel
@@ -586,6 +587,43 @@ def test_validation_error_str_parity_with_argument_and_source():
     e.verbose = False
 
     assert str(e) == 'Invalid value "-2" for BAR provided by test. Value must be positive.'
+
+
+@pytest.mark.parametrize(
+    "type_, tokens, expected",
+    [
+        (types.PositiveInt, ["-1"], 'Invalid value "-1". Must be > 0.'),
+        (list[types.PositiveInt], ["1", "-1"], 'Invalid value "-1". Must be > 0.'),
+    ],
+)
+def test_validation_error_str_from_convert(type_, tokens, expected):
+    """Without a bound argument, only the value and the validator's message are known."""
+    with pytest.raises(ValidationError) as ei:
+        convert(type_, tokens)
+    e = ei.value
+    e.verbose = False
+
+    assert str(e) == expected
+    assert e.__rich__().plain == expected
+    assert ("-1", "bold red") in _spans(e.__rich__())
+
+
+def test_validation_error_str_from_root_app_validator(app):
+    """The root default command has no command name to report."""
+
+    def validator(**kwargs):
+        raise ValueError("Must be > 0.")
+
+    app.validator = validator
+
+    @app.default
+    def default(value: int):
+        pass
+
+    with pytest.raises(ValidationError) as ei:
+        app("1", exit_on_error=False, print_error=False)
+
+    assert str(ei.value) == "Must be > 0."
 
 
 def test_validation_error_rich_styles_value_name_source_and_appended_message():

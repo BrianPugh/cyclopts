@@ -7,7 +7,7 @@ from typing import Annotated
 
 import pytest
 
-from cyclopts import App, Parameter
+from cyclopts import App, Group, Parameter
 
 
 def test_generate_docs_simple_app():
@@ -591,6 +591,77 @@ def test_generate_docs_with_aliases():
     assert "Start the server" in docs
     # Note: Aliases might not be shown in current implementation
     # This is acceptable as the main command name is shown
+
+
+@pytest.mark.parametrize("fmt", ["markdown", "rst", "html"])
+def test_generate_docs_command_group_help(fmt):
+    """A command group's help is shown between its title and its commands, like in ``--help``."""
+    app = App(name="myapp")
+    db = App(name="db", group=Group("Storage", help="Commands that touch the disk."))
+    app.command(db)
+
+    @db.default
+    def status():
+        """Show the status."""
+
+    @db.command(group=Group("Danger", help="Commands that can't be undone."))
+    def drop():
+        """Drop all tables."""
+
+    # HTML escapes the apostrophe.
+    actual = app.generate_docs(output_format=fmt).replace("&#x27;", "'")
+    for title, group_help, command_help in [
+        ("Storage", "Commands that touch the disk.", "Show the status."),
+        ("Danger", "Commands that can't be undone.", "Drop all tables."),
+    ]:
+        assert actual.count(group_help) == 1
+        _, after_title = actual.split(title, 1)
+        assert after_title.index(group_help) < after_title.index(command_help)
+
+
+@pytest.mark.parametrize(
+    "fmt, group_help",
+    [
+        ("markdown", "See the [guide](https://example.com) first."),
+        ("rst", "See the `guide <https://example.com>`_ first."),
+    ],
+)
+def test_generate_docs_command_group_help_preserves_markup(fmt, group_help):
+    """Markup is kept when ``help_format`` matches the output format."""
+    app = App(name="myapp", help_format=fmt)
+    group = Group("Storage", help=group_help)
+    db = App(name="db", group=group)
+    app.command(db)
+
+    @db.default
+    def status():
+        """Show the status."""
+
+    @db.command(group=group)
+    def drop():
+        """Drop all tables."""
+
+    assert app.generate_docs(output_format=fmt).count(group_help) == 2
+
+
+def test_generate_docs_command_group_help_is_dedented():
+    """The indentation of a triple-quoted help would make it a Markdown code block."""
+    app = App(name="myapp")
+
+    @app.command(
+        group=Group(
+            "Admin",
+            help="""
+            Needs root access.
+
+            Be careful.
+            """,
+        )
+    )
+    def restart():
+        """Restart the server."""
+
+    assert "**Admin**:\n\nNeeds root access.\n\nBe careful.\n\n" in app.generate_docs()
 
 
 def test_generate_docs_with_meta_app():
@@ -1189,3 +1260,30 @@ def test_generate_docs_unnamed_app_uses_module_name_not_argv(importable_tmp_path
     md = app.generate_docs(output_format="markdown")
     assert "sphinx-build" not in md
     assert "docstool COMMAND" in md
+
+
+@pytest.mark.parametrize("output_format", ["markdown", "rst", "html"])
+@pytest.mark.parametrize("usage_name", [None, "uv run mytool"])
+def test_generate_docs_usage_multi_word_program_name(monkeypatch, output_format, usage_name):
+    """A program name containing spaces must be replaced as a whole in ``Usage:`` lines."""
+    # Simulate documentation being built via ``python -m sphinx``.
+    monkeypatch.setattr("cyclopts.core._default_app_name", lambda: "python -m sphinx")
+    monkeypatch.setattr("cyclopts.help.help._default_app_name", lambda: "python -m sphinx")
+
+    app = App(name="python -m mytool")
+
+    @app.default
+    def main(src: str):
+        pass
+
+    @app.command
+    def build(src: str):
+        pass
+
+    actual = app.generate_docs(output_format=output_format, usage_name=usage_name)
+    root = usage_name or "python -m mytool"
+    usage_lines = [line for line in actual.splitlines() if line.endswith((" SRC", " SRC</pre>"))]
+    assert [line.split("$ ")[-1].removesuffix("</pre>").strip() for line in usage_lines] == [
+        f"{root} COMMAND SRC",
+        f"{root} build SRC",
+    ]

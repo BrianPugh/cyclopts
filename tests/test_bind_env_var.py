@@ -151,3 +151,46 @@ def test_env_var_single_path_value_with_pathsep_not_split(app, assert_parse_args
 
     monkeypatch.setenv("BAR", "/a/b:/c/d")
     assert_parse_args(foo, [], Path("/a/b:/c/d"))
+
+
+def test_env_var_var_positional_after_defaulted_parameters(app, monkeypatch):
+    """``*args`` filled from the environment while the parameters before it keep their defaults."""
+
+    @app.default
+    def backup(
+        dest: str = "/backup",
+        /,
+        level: int = 3,
+        *sources: Annotated[str, Parameter(env_var="BACKUP_SOURCES")],
+    ):
+        return dest, level, sources
+
+    monkeypatch.setenv("BACKUP_SOURCES", "etc home")
+    assert app([]) == ("/backup", 3, ("etc", "home"))
+    assert app(["--level", "5"]) == ("/backup", 5, ("etc", "home"))
+
+
+def test_env_var_var_positional_not_passed_to_var_keyword(app, monkeypatch):
+    """``*args`` filled from the environment must not end up inside ``**kwargs``."""
+
+    @app.default
+    def backup(
+        dest: str = "/backup",
+        *sources: Annotated[str, Parameter(env_var="BACKUP_SOURCES")],
+        **options: str,
+    ):
+        return dest, sources, options
+
+    monkeypatch.setenv("BACKUP_SOURCES", "etc home")
+    assert app(["--compress", "zstd"]) == ("/backup", ("etc", "home"), {"compress": "zstd"})
+
+
+def test_env_var_positional_only_after_defaulted_parameter(app, monkeypatch):
+    """A positional-only parameter filled from the environment while the one before it keeps its default."""
+
+    @app.default
+    def resize(width: int = 1, height: Annotated[int, Parameter(env_var="HEIGHT")] = 2, /, **options: str):
+        return width, height, options
+
+    monkeypatch.setenv("HEIGHT", "5")
+    assert app([]) == (1, 5, {})
