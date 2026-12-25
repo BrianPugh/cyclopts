@@ -679,10 +679,10 @@ class MyDeque(collections.deque):
 @pytest.mark.parametrize(
     "hint, expected",
     [
-        (MyList[int], MyList([1, 2])),
-        (MySet[int], MySet({1, 2})),
-        (MyFrozenSet[int], MyFrozenSet({1, 2})),
-        (MyDeque[int], MyDeque([1, 2])),
+        (MyList[int], MyList([1, 2])),  # pyright: ignore[reportInvalidTypeArguments]
+        (MySet[int], MySet({1, 2})),  # pyright: ignore[reportInvalidTypeArguments]
+        (MyFrozenSet[int], MyFrozenSet({1, 2})),  # pyright: ignore[reportInvalidTypeArguments]
+        (MyDeque[int], MyDeque([1, 2])),  # pyright: ignore[reportInvalidTypeArguments]
     ],
 )
 @pytest.mark.parametrize("tokens", [["1", "2"], ["--x", "1", "--x", "2"], ["--x", "[1, 2]"]])
