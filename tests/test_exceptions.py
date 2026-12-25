@@ -359,6 +359,43 @@ def test_exceptions_argument_order_error_singular(app, console):
     assert actual == expected
 
 
+@pytest.mark.parametrize(
+    "cmd",
+    [
+        ["--server", "localhost", "80", "x"],
+        ["--server", '{"host": "localhost", "port": 80}', "x"],
+    ],
+)
+def test_exceptions_argument_order_error_dataclass(app, console, cmd):
+    """The fields of a class supplied with ``--server`` have no tokens of their own."""
+
+    @dataclass
+    class Server:
+        host: str
+        port: int
+
+    @app.default
+    def default(server: Server, name: str):
+        pass
+
+    with console.capture() as capture, pytest.raises(ArgumentOrderError):
+        app(cmd, error_console=console, exit_on_error=False)
+
+    actual = capture.get()
+
+    expected = dedent(
+        """\
+        ╭─ Error ────────────────────────────────────────────────────────────╮
+        │ Cannot specify token "x" positionally for parameter name due to    │
+        │ previously specified keyword --server. --server must either be     │
+        │ passed positionally, or "x" must be passed as a keyword to --name. │
+        ╰────────────────────────────────────────────────────────────────────╯
+        """
+    )
+
+    assert actual == expected
+
+
 def test_exceptions_argument_order_error_plural(app, console):
     @app.command
     def foo(a, b, c):
