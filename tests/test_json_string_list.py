@@ -930,3 +930,19 @@ def test_json_list_str_enum_or_str(app, assert_parse_args):
         pass
 
     assert_parse_args(main, ["--colors", '["red"]'], ['["red"]'])
+
+
+def test_json_dict_env_var_union_with_str_enum(app, assert_parse_args, monkeypatch):
+    @dataclass
+    class User:
+        name: str
+        age: int
+
+    @app.default
+    def main(*, user: Annotated[User | Color, Parameter(env_var="USER_JSON")]):
+        pass
+
+    monkeypatch.setenv("USER_JSON", '{"name": "Bob", "age": 5}')
+    assert_parse_args(main, "", user=User("Bob", 5))
+    monkeypatch.setenv("USER_JSON", "red")
+    assert_parse_args(main, "", user=Color.RED)

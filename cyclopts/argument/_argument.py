@@ -8,7 +8,6 @@ import sys
 from collections.abc import Callable, Mapping, Sequence
 from contextlib import suppress
 from datetime import timedelta, timezone
-from enum import Enum
 from functools import partial, reduce
 from typing import TYPE_CHECKING, Any, Literal, get_args, get_origin
 
@@ -36,6 +35,7 @@ from cyclopts.annotations import (
     is_attrs,
     is_bool_flag,
     is_dataclass,
+    is_enum,
     is_enum_flag,
     is_generic_class_alias,
     is_namedtuple,
@@ -116,7 +116,7 @@ def _accepts_any_str(hint: Any) -> bool:
     hint = resolve(hint)
     if is_union(hint):
         return any(_accepts_any_str(x) for x in get_args(hint))
-    return is_class_and_subclass(hint, str) and not is_class_and_subclass(hint, Enum)
+    return is_class_and_subclass(hint, str) and not is_enum(hint)
 
 
 def _is_json_list(value: str) -> bool:
@@ -531,7 +531,7 @@ class Argument:
         if self._accepts_keywords:
             if self.parameter.json_dict is not None:
                 return self.parameter.json_dict
-            if contains_hint(self.field_info.annotation, str):
+            if _accepts_any_str(self.field_info.annotation):
                 return False
             return True
 
