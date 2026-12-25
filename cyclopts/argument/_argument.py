@@ -1025,6 +1025,7 @@ class Argument:
                 name_transform=self.parameter.name_transform,
                 name=self.names[0] if self.names else None,
                 json_dict=self.parameter.json_dict is not False,
+                single_value=True,
             )
 
         assert converter is not None  # Ensure converter is set at this point

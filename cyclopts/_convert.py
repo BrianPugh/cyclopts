@@ -756,7 +756,11 @@ def _convert_structured_type(
         if i == len(token):
             break
 
-    assert i == len(token)
+    if i != len(token):
+        raise CoercionError(
+            msg=f"Incorrect number of values for {get_hint_name(type_)}: expected {i} but got {len(token)}.",
+            token=token[-1],
+        )
     return instantiate_from_dict(type_, data)
 
 
@@ -1253,10 +1257,13 @@ def _convert_entry(
     name: str | None = None,
     *,
     json_dict: bool = True,
+    single_value: bool = False,
 ):
     """:func:`convert`, plus ``name``: the owning parameter's name for errors inside JSON values.
 
     ``json_dict=False`` (from :attr:`.Parameter.json_dict`) doesn't parse a JSON object for a ``dict``.
+    ``single_value=True`` (a parameter's own tokens) builds one instance of a class from all of them,
+    e.g. a config file's ``x = [1, 2]`` for a dataclass, rather than one instance per token.
     """
     from cyclopts.argument import Token
 
@@ -1371,7 +1378,13 @@ def _convert_entry(
             value_type = str
         dict_converted = {
             k: _convert_entry(
-                value_type, v, converter, name_transform, f"{name}.{k}" if name else None, json_dict=json_dict
+                value_type,
+                v,
+                converter,
+                name_transform,
+                f"{name}.{k}" if name else None,
+                json_dict=json_dict,
+                single_value=single_value,
             )
             for k, v in tokens.items()
         }
@@ -1395,7 +1408,7 @@ def _convert_entry(
         # otherwise convert element-wise, producing a value outside the union.
         tokens_per_element, consume_all = token_count(type_)
         annotated_type_ = Annotated[(type_, *annotations_)] if annotations_ else type_
-        if consume_all:
+        if consume_all or (single_value and len(tokens) > 1 and is_structured_type(type_)):
             return convert_priv(annotated_type_, tokens)  # pyright: ignore
         elif len(tokens) == 1:
             return convert_priv(annotated_type_, tokens[0])  # pyright: ignore
