@@ -166,6 +166,12 @@ def test_gte(type_, value, gte, expectation):
         (Fraction, Fraction(9, 10), Fraction(3, 10), None),
         (Decimal, Decimal("1E30"), Decimal("0.1"), None),
         (Decimal, Decimal("1000000000000000000000000000000.05"), Decimal("0.1"), raises(ValueError, match=MOD_PAT)),
+        (int, 2**53, 2.0, None),
+        (int, 2**53 + 1, 2.0, raises(ValueError, match=MOD_PAT)),
+        (int, 10**400, 1.0, None),
+        (int, -(10**400), 1.0, None),
+        (int, 10**400, 0.5, None),
+        (int, 10**400 + 1, 2.0, raises(ValueError, match=MOD_PAT)),
         *(
             (type(value), value, 4, raises(ValueError, match=MOD_PAT))
             for value in [
