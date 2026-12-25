@@ -561,7 +561,8 @@ def static_candidates(slot: Slot) -> list[tuple[str, "Argument | RegisteredComma
         ]
 
     candidates: list[tuple[str, Argument | RegisteredCommand | None]] = []
-    if not slot.unused:
+    # After ``--opt=`` only a value fits, not a command.
+    if not slot.unused and not slot.prefix:
         candidates += [(name, rc) for rc in commands for name in rc.names if not name.startswith("-")]
         if not slot.prior and root.app_stack.overrides.get("remap_flags"):
             # ``interactive_shell`` accepts the bare word (``help`` for ``--help``) at the root.
