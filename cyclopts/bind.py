@@ -1316,10 +1316,20 @@ def _bind(
     func: Callable,
 ):
     """Bind the mapping to the function signature."""
-    bound = inspect.signature(func).bind_partial()
+    signature = inspect.signature(func)
+    bound = signature.bind_partial()
     for argument in argument_collection._root_arguments:
         if argument.value is not UNSET:
             bound.arguments[argument.field_info.name] = argument.value
+
+    # ``*args`` can only be passed positionally, so every parameter before it has to be bound too.
+    # Some of them may be left at their defaults, e.g. if an environment variable filled ``*args``.
+    parameters = list(signature.parameters.values())
+    for index, parameter in enumerate(parameters):
+        if parameter.kind is VAR_POSITIONAL and parameter.name in bound.arguments:
+            for preceding in parameters[:index]:
+                if preceding.default is not preceding.empty:
+                    bound.arguments.setdefault(preceding.name, preceding.default)
     return bound
 
 
