@@ -716,6 +716,8 @@ def _convert_structured_type(
     T
         Instance of type_ constructed from the tokens.
     """
+    from cyclopts.parameter import Parameter
+
     i = 0
     data = {}
     hint = type_
@@ -731,7 +733,9 @@ def _convert_structured_type(
         else:
             tokens_per_element, consume_all = token_count(hint)
             tokens_per_element = max(tokens_per_element, 1)  # A bool field is one token here.
-            if consume_all:  # E.g. a list field takes every remaining token.
+            _, cparam = Parameter.from_annotation(hint)
+            # E.g. a list field. One with its own ``n_tokens`` or ``converter`` only gets a single element's tokens.
+            if consume_all and cparam.n_tokens is None and cparam.converter is None:
                 value = convert(hint, token[i:])
                 i = len(token)
             elif tokens_per_element == 1:

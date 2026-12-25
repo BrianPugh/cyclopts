@@ -1,5 +1,6 @@
 import sys
 from dataclasses import dataclass, field
+from enum import Enum
 from textwrap import dedent
 from typing import Annotated, Any, Final
 
@@ -1052,3 +1053,27 @@ def test_bind_dataclass_accepts_keys_false_list_field(app, assert_parse_args):
     assert_parse_args(default, "1 2", Batch([1, 2]))
     assert cyclopts.convert(Batch, ["1", "2"]) == Batch([1, 2])
     assert cyclopts.convert(Path, ["a", "1", "2", "3", "4"]) == Path("a", [Point(1, 2), Point(3, 4)])
+
+
+def test_convert_dataclass_field_with_own_token_parameter():
+    """A field with its own ``n_tokens`` or ``converter`` converts from a single remaining token."""
+
+    def join(type_, tokens):
+        return [" ".join(t.value for t in tokens)]
+
+    @Parameter(n_tokens=-1)
+    class Priority(Enum):
+        HIGH = 1
+
+    @dataclass
+    class Message:
+        priority: int
+        text: Annotated[list[str] | None, Parameter(converter=join)]
+
+    @dataclass
+    class Task:
+        name: str
+        priority: Priority
+
+    assert cyclopts.convert(Message, ["1", "hello"]) == Message(1, ["hello"])
+    assert cyclopts.convert(Task, ["a", "high"]) == Task("a", Priority.HIGH)
