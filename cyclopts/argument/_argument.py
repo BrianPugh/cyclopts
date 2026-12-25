@@ -18,6 +18,7 @@ from cyclopts._convert import (
     _abstract_to_concrete_type_mapping,
     _bool,
     _convert_entry,
+    _json_tuple_values,
     _timedelta,
     _validate_json_extra_keys,
     create_empty_instance,
@@ -130,31 +131,6 @@ def _is_json_list(value: str) -> bool:
 
 def _contains_dict(value: Any) -> bool:
     return isinstance(value, dict) or (isinstance(value, list) and any(_contains_dict(x) for x in value))
-
-
-def _json_tuple_values(hint: Any, value: list, count: int) -> list:
-    """Flatten the nested multi-token members of a JSON list into the ``count`` values that ``hint`` takes.
-
-    E.g. ``[[1, 2], 3]`` for ``tuple[tuple[int, int], int]``, or for a class with such fields.
-    """
-    if len(value) == count:
-        return value
-    hint = resolve(hint)
-    if get_origin(hint) is tuple:
-        members = get_args(hint)
-    else:
-        # The fields that ``token_count`` counts.
-        members = [field_info.hint for field_info in get_field_infos(hint).values() if field_info.required]
-    if ... in members or len(members) != len(value):
-        return value
-    out = []
-    for member, x in zip(members, value, strict=True):
-        tokens_per_element, consume_all = token_count(member)
-        if isinstance(x, list) and x and tokens_per_element > 1 and not consume_all:
-            out.extend(_json_tuple_values(member, x, tokens_per_element))
-        else:
-            out.append(x)
-    return out
 
 
 @define(kw_only=True)
