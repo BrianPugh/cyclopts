@@ -1137,7 +1137,7 @@ def test_config_dict_with_tuple_type():
     assert result == "Coordinates: (1, 2, 3)"
 
 
-@pytest.mark.parametrize("points", [[[1, 2], [3]], [[1, 2], [3, 4, 5]], [[1]]])
+@pytest.mark.parametrize("points", [[[1, 2], [3]], [[1, 2], [3, 4, 5]], [[1]], [[1], [2]], [[1, 2, 3], [4]]])
 def test_config_dict_with_list_of_tuple_incomplete_element(points):
     """An element of the wrong length is reported, not silently dropped or truncated."""
     app = App(config=Dict({"points": points}), result_action="return_value")
