@@ -2580,7 +2580,9 @@ class App:
                     panels[group.name] = (group, command_panel)
 
                 if group.help:
-                    group_help = InlineText.from_format(group.help, format=help_format, force_empty_end=True)
+                    group_help = InlineText.from_format(
+                        inspect.cleandoc(group.help), format=help_format, force_empty_end=True
+                    )
 
                     if command_panel.description:
                         command_panel.description = RichGroup(command_panel.description, NewLine(), group_help)

@@ -414,6 +414,7 @@ def generate_markdown_docs(
 
     # Get help format (needed for both current level and recursive docs)
     help_format = app.app_stack.resolve("help_format", fallback=DEFAULT_FORMAT)
+    preserve = help_format in ("markdown", "md")
 
     # Add usage section first (skip if skipping current level or skip_preamble is True)
     if not skip_current_level and not skip_preamble:
@@ -480,6 +481,8 @@ def generate_markdown_docs(
                 if filtered_entries:
                     if panel.title:
                         lines.append(f"**{panel.title}**:\n")
+                    if panel_desc := extract_text(panel.description, None, preserve_markup=preserve):
+                        lines.append(f"{panel_desc}\n")
 
                     # Render command entries with hyperlinks to their sections
                     for entry in filtered_entries:
@@ -653,6 +656,10 @@ def generate_markdown_docs(
                                 if command_entries:
                                     if panel.title:
                                         lines.append(f"**{panel.title}**:\n")
+                                    if panel_desc := extract_text(
+                                        panel.description, None, preserve_markup=preserve_sub
+                                    ):
+                                        lines.append(f"{panel_desc}\n")
                                     lines.extend(command_entries)
                                     lines.append("")
                             else:
