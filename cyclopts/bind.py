@@ -1325,10 +1325,21 @@ def _bind(
     func: Callable,
 ):
     """Bind the mapping to the function signature."""
-    bound = inspect.signature(func).bind_partial()
+    signature = inspect.signature(func)
+    bound = signature.bind_partial()
     for argument in argument_collection._root_arguments:
         if argument.value is not UNSET:
             bound.arguments[argument.field_info.name] = argument.value
+
+    # Positional-only parameters and ``*args`` can't be passed by keyword, so parameters
+    # left at their defaults before them must be bound too.
+    skipped = {}
+    for name, parameter in signature.parameters.items():
+        if name not in bound.arguments:
+            if parameter.default is not parameter.empty:
+                skipped[name] = parameter.default
+        elif parameter.kind in (POSITIONAL_ONLY, VAR_POSITIONAL):
+            bound.arguments.update(skipped)
     return bound
 
 
