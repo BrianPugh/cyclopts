@@ -619,6 +619,51 @@ def test_generate_docs_command_group_help(fmt):
         assert after_title.index(group_help) < after_title.index(command_help)
 
 
+@pytest.mark.parametrize(
+    "fmt, group_help",
+    [
+        ("markdown", "See the [guide](https://example.com) first."),
+        ("rst", "See the `guide <https://example.com>`_ first."),
+    ],
+)
+def test_generate_docs_command_group_help_preserves_markup(fmt, group_help):
+    """Markup is kept when ``help_format`` matches the output format."""
+    app = App(name="myapp", help_format=fmt)
+    group = Group("Storage", help=group_help)
+    db = App(name="db", group=group)
+    app.command(db)
+
+    @db.default
+    def status():
+        """Show the status."""
+
+    @db.command(group=group)
+    def drop():
+        """Drop all tables."""
+
+    assert app.generate_docs(output_format=fmt).count(group_help) == 2
+
+
+def test_generate_docs_command_group_help_is_dedented():
+    """The indentation of a triple-quoted help would make it a Markdown code block."""
+    app = App(name="myapp")
+
+    @app.command(
+        group=Group(
+            "Admin",
+            help="""
+            Needs root access.
+
+            Be careful.
+            """,
+        )
+    )
+    def restart():
+        """Restart the server."""
+
+    assert "**Admin**:\n\nNeeds root access.\n\nBe careful.\n\n" in app.generate_docs()
+
+
 def test_generate_docs_with_meta_app():
     """Test documentation generation with meta app."""
     from typing import Annotated

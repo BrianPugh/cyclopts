@@ -317,6 +317,8 @@ def generate_rst_docs(
         lines.append("")
 
     help_format = app.app_stack.resolve("help_format", fallback="restructuredtext")
+    # Preserve markup when help_format matches output format (RST)
+    preserve = help_format in ("restructuredtext", "rst")
 
     # Add usage section first if appropriate (skip if skip_preamble is True)
     if not skip_preamble and should_show_usage(app):
@@ -362,9 +364,6 @@ def generate_rst_docs(
     if not skip_preamble:
         description = extract_description(app, help_format)
         if description:
-            # Extract plain text from description
-            # Preserve markup when help_format matches output format (RST)
-            preserve = help_format in ("restructuredtext", "rst")
             desc_text = extract_text(description, None, preserve_markup=preserve)
             if desc_text:
                 lines.append(desc_text.strip())
@@ -427,7 +426,7 @@ def generate_rst_docs(
             if panel.title:
                 lines.append(f"**{panel.title}:**")
                 lines.append("")
-            if panel_desc := extract_text(panel.description, None):
+            if panel_desc := extract_text(panel.description, None, preserve_markup=preserve):
                 lines.append(panel_desc)
                 lines.append("")
 
