@@ -1083,3 +1083,23 @@ def test_convert_dataclass_field_with_own_token_parameter():
     with pytest.raises(cyclopts.ValidationError):
         cyclopts.convert(Message, ["1", ""])
     assert cyclopts.convert(Task, ["a", "high"]) == Task("a", Priority.HIGH)
+
+
+def test_dataclass_from_positional_values_skips_unparsed_field(app):
+    """A ``parse=False`` field keeps its default when a class is built from values in order."""
+
+    @dataclass
+    class Job:
+        name: str
+        internal: Annotated[int, Parameter(parse=False)] = field(default=0, kw_only=True)
+        retries: int = field(kw_only=False)
+
+    assert cyclopts.convert(list[Job], ["a", "1", "b", "2"]) == [Job("a", retries=1), Job("b", retries=2)]
+
+    app.config = cyclopts.config.Dict({"job": ["a", 1]})
+
+    @app.default
+    def main(job: Job):
+        return job
+
+    assert app([], exit_on_error=False) == Job("a", retries=1)
