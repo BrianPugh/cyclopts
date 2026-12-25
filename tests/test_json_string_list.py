@@ -2,6 +2,7 @@ import json
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from enum import Enum
+from pathlib import Path
 from typing import Annotated, Any, NamedTuple, TypedDict
 
 import pytest
@@ -946,3 +947,172 @@ def test_json_dict_env_var_union_with_str_enum(app, assert_parse_args, monkeypat
     assert_parse_args(main, "", user=User("Bob", 5))
     monkeypatch.setenv("USER_JSON", "red")
     assert_parse_args(main, "", user=Color.RED)
+
+
+@pytest.mark.parametrize(
+    "annotation, payload, expected",
+    [
+        (dict[str, list[tuple[int, int]]], '{"a": [[1, 2], [3, 4]]}', {"a": [(1, 2), (3, 4)]}),
+        (dict[str, set[tuple[int, int]]], '{"a": [[1, 2], [3, 4]]}', {"a": {(1, 2), (3, 4)}}),
+        (dict[str, tuple[tuple[int, int], ...]], '{"a": [[1, 2], [3, 4]]}', {"a": ((1, 2), (3, 4))}),
+        (
+            dict[str, list[tuple[tuple[int, int], int]]],
+            '{"a": [[[1, 2], 3], [[4, 5], 6]]}',
+            {"a": [((1, 2), 3), ((4, 5), 6)]},
+        ),
+        (
+            dict[str, list[tuple[int, int]] | None],
+            '{"a": [[1, 2], [3, 4]], "b": null}',
+            {"a": [(1, 2), (3, 4)], "b": None},
+        ),
+    ],
+    ids=["list", "set", "tuple", "nested_tuple", "optional_value"],
+)
+def test_dict_value_json_list_of_tuples(app, assert_parse_args, monkeypatch, annotation, payload, expected):
+    @app.default
+    def main(*, items: Annotated[annotation, Parameter(env_var="ITEMS")]):  # pyright: ignore[reportInvalidTypeForm]
+        pass
+
+    assert_parse_args(main, ["--items", payload], items=expected)
+
+    monkeypatch.setenv("ITEMS", payload)
+    assert_parse_args(main, [], items=expected)
+
+
+@pytest.mark.parametrize(
+    "annotation, payload, expected",
+    [
+        (dict[str, list[tuple[int, int]]], '{"a": [[1, 2], [3, 4]]}', {"a": [(1, 2), (3, 4)]}),
+        (dict[str, set[tuple[int, int]]], '{"a": [[1, 2], [3, 4]]}', {"a": {(1, 2), (3, 4)}}),
+        (
+            dict[str, list[tuple[tuple[int, int], int]]],
+            '{"a": [[[1, 2], 3], [[4, 5], 6]]}',
+            {"a": [((1, 2), 3), ((4, 5), 6)]},
+        ),
+    ],
+    ids=["list", "set", "nested_tuple"],
+)
+def test_dict_value_config_and_keyed_list_of_tuples(app, assert_parse_args, tmp_path, annotation, payload, expected):
+    import json
+
+    from cyclopts import App, config
+
+    cfg = tmp_path / "cfg.json"
+    cfg.write_text(json.dumps({"items": json.loads(payload)}))
+
+    @app.default
+    def main(*, items: annotation):  # pyright: ignore[reportInvalidTypeForm]
+        pass
+
+    assert_parse_args(main, ["--items.a", payload.split('"a": ', 1)[1].rstrip("}")], items=expected)
+
+    app_cfg = App(config=config.Json(cfg))
+    app_cfg.default(main)
+    _, bound, _ = app_cfg.parse_args([])
+    assert bound.arguments["items"] == expected
+
+
+@pytest.mark.parametrize(
+    "annotation, payload",
+    [
+        (dict[str, list[tuple[int, int]]], '{"a": [[]]}'),
+        (dict[str, list[tuple[int, int]]], '{"a": [[1]]}'),
+        (dict[str, list[tuple[tuple[int, int], tuple[int, int]]]], '{"a": [[[1, 2, 3], [4]]]}'),
+        (dict[str, list[int]], '{"a": [[1, 2]]}'),
+    ],
+    ids=["empty_tuple", "incomplete_tuple", "uneven_nested_tuples", "nested_list_for_scalar"],
+)
+def test_dict_value_invalid_nested_json_list_raises(app, tmp_path, annotation, payload):
+    import json
+
+    from cyclopts import App, config
+
+    @app.default
+    def main(*, items: annotation):  # pyright: ignore[reportInvalidTypeForm]
+        pass
+
+    with pytest.raises(CycloptsError):
+        app(["--items", payload], exit_on_error=False)
+
+    cfg = tmp_path / "cfg.json"
+    cfg.write_text(json.dumps({"items": json.loads(payload)}))
+    app_cfg = App(config=config.Json(cfg))
+    app_cfg.default(main)
+    with pytest.raises(CycloptsError):
+        app_cfg([], exit_on_error=False)
+
+
+@pytest.mark.parametrize("args", [["--items", '{"a": [[1, 2]]}'], ["--items.a", "[[1, 2]]"]])
+def test_dict_value_json_list_of_tuples_annotated(app, assert_parse_args, args):
+    @app.default
+    def main(*, items: dict[str, Annotated[list[tuple[int, int]], Parameter(help="Pairs.")]]):
+        pass
+
+    assert_parse_args(main, args, items={"a": [(1, 2)]})
+
+
+def test_dict_value_annotated_list_of_str_keeps_json_text(app, assert_parse_args):
+    @app.default
+    def main(*, items: dict[str, Annotated[list[str], Parameter(help="Names.")]]):
+        pass
+
+    assert_parse_args(main, ["--items.a", "[1]"], items={"a": ["[1]"]})
+
+
+def test_dict_value_json_list_of_paths(app, assert_parse_args):
+    """A JSON list is split like for a plain ``list[Path]``; other text is a file name."""
+
+    @app.default
+    def main(*, items: dict[str, list[Path]]):
+        pass
+
+    assert_parse_args(main, ["--items.a", '["x", "y"]'], items={"a": [Path("x"), Path("y")]})
+    assert_parse_args(main, ["--items.a", "[id].tsx"], items={"a": [Path("[id].tsx")]})
+
+
+def test_dict_value_empty_json_list_of_tuples(app, assert_parse_args):
+    @app.default
+    def main(*, items: dict[str, list[tuple[int, int]]]):
+        pass
+
+    assert_parse_args(main, ["--items.a", "[]"], items={"a": []})
+
+
+@pytest.mark.parametrize(
+    "annotation, value, expected",
+    [
+        (list[tuple[int, int]], "[1, 2, 3, 4]", [(1, 2), (3, 4)]),
+        (list[tuple[int, int]], "[]", []),
+        (list[tuple[tuple[int, int], tuple[int, int]]], [[0, 0], [1, 1]], [((0, 0), (1, 1))]),
+    ],
+    ids=["string", "empty_string", "flat_nested_tuple"],
+)
+def test_config_list_of_tuples_lenient_shapes(annotation, value, expected):
+    from cyclopts import App, config
+
+    app = App(config=config.Dict({"items": value}), result_action="return_value")
+
+    @app.default
+    def main(*, items: annotation):  # pyright: ignore[reportInvalidTypeForm]
+        return items
+
+    assert app([]) == expected
+
+
+def test_config_dict_of_pydantic_models_list_of_tuples():
+    """The fields of a model below a dict key get whole config elements."""
+    pydantic = pytest.importorskip("pydantic")
+    from cyclopts import App, config
+
+    class Shape(pydantic.BaseModel):
+        points: list[tuple[int, int]]
+        named: dict[str, list[tuple[int, int]]]
+
+    shape = {"points": [[1, 2], [3, 4]], "named": {"a": [[5, 6]]}}
+    app = App(config=config.Dict({"shapes": {"x": shape}}), result_action="return_value")
+
+    @app.default
+    def main(*, shapes: dict[str, Shape]):
+        return shapes
+
+    assert app([]) == {"x": Shape(points=[(1, 2), (3, 4)], named={"a": [(5, 6)]})}

@@ -453,6 +453,33 @@ def _json_tuple_values(hint: Any, value: list, count: int) -> list:
     return out
 
 
+def _contains_dict(value: Any) -> bool:
+    return isinstance(value, dict) or (isinstance(value, list) and any(_contains_dict(x) for x in value))
+
+
+def _flatten_json_list(hint: Any, value: list, count: int, token: "Token", *, is_element: bool = False) -> list:
+    """The value of each token that a JSON list for ``hint`` expands into, e.g. 4 for ``[[1, 2], [3, 4]]`` as 2 pairs.
+
+    An element of ``hint`` takes ``count`` tokens. With ``is_element``, ``value`` is one element instead of the whole
+    list. ``token`` is the source of ``value``, for errors.
+    """
+    if count <= 1:
+        return value
+    element_hint = next(iter(get_args(resolve(hint))), Any)
+    is_nested = not is_element and all(isinstance(x, list) for x in value) and not _contains_dict(value)
+    out = []
+    for element in value if is_nested else [value]:
+        values = _json_tuple_values(element_hint, element, count)
+        # A lone ``[]`` from a config may also be the string ``"[]"``.
+        if not values and (is_nested or token.keys):
+            raise CoercionError(
+                msg=f"Incorrect number of arguments: expected multiple of {count} but got an empty list.",
+                token=token,
+            )
+        out.extend(values)
+    return out
+
+
 def _split_config_arrays(type_: Any, tokens: "Sequence[Token]") -> "Sequence[Token]":
     """Split the nested arrays of a config array for the tuple ``type_`` into one token per value.
 
@@ -1230,6 +1257,16 @@ def _lone_token(tokens: Sequence[str] | Sequence["Token"] | NestedCliArgs) -> "T
     return None
 
 
+def _expand_json_object_list(value_type: Any, value: list, token: "Token") -> list:
+    """Flatten the multi-token elements of a JSON list, e.g. ``[[1, 2], [3, 4]]`` for ``list[tuple[int, int]]``."""
+    hint = resolve(value_type)
+    origin = get_origin(hint)
+    count, consume_all = token_count(value_type)
+    if not consume_all or _abstract_to_concrete_type_mapping.get(origin, origin) not in ITERABLE_TYPES:
+        return value
+    return _flatten_json_list(hint, value, count, token)
+
+
 def _json_object_tokens(token: "Token", type_: Any, value_type: Any) -> dict[str, Any]:
     """Split a JSON-object token for a ``dict[...]`` type into per-key tokens, like a config file's."""
     import json
@@ -1257,7 +1294,10 @@ def _json_object_tokens(token: "Token", type_: Any, value_type: Any) -> dict[str
             raise CoercionError(token=to_token(key, 0, value), target_type=value_type)
 
     return {
-        key: [to_token(key, i, v) for i, v in enumerate(value)]
+        key: [
+            to_token(key, i, v)
+            for i, v in enumerate(_expand_json_object_list(value_type, value, to_token(key, 0, value)))
+        ]
         if isinstance(value, list) and value
         else [to_token(key, 0, value)]
         for key, value in data.items()

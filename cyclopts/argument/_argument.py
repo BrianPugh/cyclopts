@@ -18,7 +18,7 @@ from cyclopts._convert import (
     _abstract_to_concrete_type_mapping,
     _bool,
     _convert_entry,
-    _json_tuple_values,
+    _flatten_json_list,
     _timedelta,
     _validate_json_extra_keys,
     create_empty_instance,
@@ -64,6 +64,7 @@ from cyclopts.field_info import (
     _pydantic_field_infos,
     _typed_dict_field_infos,
     get_field_infos,
+    is_structured_type,
     signature_parameters,
 )
 from cyclopts.parameter import Parameter, get_parameters
@@ -127,10 +128,6 @@ def _is_json_list(value: str) -> bool:
         return isinstance(json.loads(value), list)
     except json.JSONDecodeError:
         return False
-
-
-def _contains_dict(value: Any) -> bool:
-    return isinstance(value, dict) or (isinstance(value, list) and any(_contains_dict(x) for x in value))
 
 
 @define(kw_only=True)
@@ -540,7 +537,7 @@ class Argument:
             return False
         if self.parameter.json_list is not None:
             return self.parameter.json_list
-        hint = resolve_optional(self.hint)
+        hint = resolve(_hint_at_keys(self.hint, keys))
         for arg in get_args(hint) or (str,):
             if _accepts_any_str(arg):
                 return False
@@ -1555,7 +1552,13 @@ class Argument:
         """Split JSON-list tokens into one token per element."""
         out = []
         for token in tokens:
-            if not self._should_attempt_json_list(token):
+            if _is_class_field(self.hint, token.keys) or not self._should_attempt_json_list(token, token.keys):
+                out.append(token)
+                continue
+            count, _ = self.token_count(token.keys)
+            # Only config tokens have an ``_option_name``; a config array already has one token per element.
+            is_element = token._option_name is not None
+            if is_element and token.keys and count <= 1:
                 out.append(token)
                 continue
             import json
@@ -1568,7 +1571,8 @@ class Argument:
                 raise CoercionError(token=token, target_type=self.hint)
             if not parsed_json:
                 out.append(token.evolve(value="", implicit_value=[]))
-            for element in self._json_list_values(token, parsed_json):
+            hint = _hint_at_keys(self.hint, token.keys)
+            for element in _flatten_json_list(hint, parsed_json, count, token, is_element=is_element):
                 if element is None:
                     out.append(token.evolve(value="", implicit_value=element))
                 elif isinstance(element, dict):
@@ -1576,28 +1580,6 @@ class Argument:
                 else:
                     out.append(token.evolve(value=str(element)))
         return out
-
-    def _json_list_values(self, token: Token, parsed_json: list) -> list:
-        """The value of each token that a JSON list expands into, e.g. 4 for ``[[1, 2], [3, 4]]`` as 2 pairs."""
-        count, _ = self.token_count(token.keys)
-        if count <= 1:
-            return parsed_json
-        elements = [parsed_json]
-        # Only config tokens have an ``_option_name``; a config array already has one token per element.
-        if (
-            token._option_name is None
-            and all(isinstance(x, list) for x in parsed_json)
-            and not _contains_dict(parsed_json)
-        ):
-            elements = parsed_json
-            if [] in elements:
-                raise CoercionError(
-                    msg=f"Incorrect number of arguments: expected multiple of {count} but got an empty list.",
-                    token=token,
-                    argument=self,
-                )
-        element_hint = next(iter(get_args(resolve(_hint_at_keys(self.hint, token.keys)))), Any)
-        return [value for element in elements for value in _json_tuple_values(element_hint, element, count)]
 
     def _validate_choices(self, tokens: Sequence[Token]) -> list[Token]:
         """Reject tokens outside ``Parameter.choices``; rewrite matches to the listed spelling.
@@ -2030,3 +2012,8 @@ def _hint_at_keys(hint: Any, keys: tuple[str, ...]) -> Any:
         else:
             return Any
     return hint
+
+
+def _is_class_field(hint: Any, keys: tuple[str, ...]) -> bool:
+    """Whether ``keys`` lead to a field of a class below a dict key, whose own arguments expand its tokens."""
+    return any(is_structured_type(resolve(_hint_at_keys(hint, keys[:i]))) for i in range(1, len(keys)))
