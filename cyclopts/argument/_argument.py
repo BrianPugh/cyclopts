@@ -37,6 +37,7 @@ from cyclopts.annotations import (
     is_bool_flag,
     is_dataclass,
     is_enum_flag,
+    is_generic_class_alias,
     is_namedtuple,
     is_nonetype,
     is_pydantic,
@@ -66,11 +67,20 @@ from cyclopts.field_info import (
 )
 from cyclopts.parameter import Parameter, get_parameters
 from cyclopts.token import Token
-from cyclopts.utils import UNSET, grouper, is_builtin, is_class_and_subclass, is_option_like, parse_version
+from cyclopts.utils import (
+    UNSET,
+    grouper,
+    is_builtin,
+    is_class_and_subclass,
+    is_iterable,
+    is_option_like,
+    parse_version,
+)
 
 from .utils import (
     enum_flag_from_dict,
     missing_keys_factory,
+    resolve_field_names,
     startswith,
 )
 
@@ -116,6 +126,35 @@ def _is_json_list(value: str) -> bool:
         return isinstance(json.loads(value), list)
     except json.JSONDecodeError:
         return False
+
+
+def _contains_dict(value: Any) -> bool:
+    return isinstance(value, dict) or (isinstance(value, list) and any(_contains_dict(x) for x in value))
+
+
+def _json_tuple_values(hint: Any, value: list, count: int) -> list:
+    """Flatten the nested multi-token members of a JSON list into the ``count`` values that ``hint`` takes.
+
+    E.g. ``[[1, 2], 3]`` for ``tuple[tuple[int, int], int]``, or for a class with such fields.
+    """
+    if len(value) == count:
+        return value
+    hint = resolve(hint)
+    if get_origin(hint) is tuple:
+        members = get_args(hint)
+    else:
+        # The fields that ``token_count`` counts.
+        members = [field_info.hint for field_info in get_field_infos(hint).values() if field_info.required]
+    if ... in members or len(members) != len(value):
+        return value
+    out = []
+    for member, x in zip(members, value, strict=True):
+        tokens_per_element, consume_all = token_count(member)
+        if isinstance(x, list) and x and tokens_per_element > 1 and not consume_all:
+            out.extend(_json_tuple_values(member, x, tokens_per_element))
+        else:
+            out.append(x)
+    return out
 
 
 @define(kw_only=True)
@@ -293,6 +332,10 @@ class Argument:
                 if key_type is not str:
                     raise TypeError('Dictionary type annotations must have "str" keys.')
                 self._default = val_type
+            elif is_generic_class_alias(hint) and field_infos:
+                self._missing_keys_checker = missing_keys_factory(get_field_infos)
+                self._accepts_keywords = True
+                self._update_lookup(field_infos)
             elif is_typeddict(hint):
                 self._missing_keys_checker = missing_keys_factory(_typed_dict_field_infos)
                 self._accepts_keywords = True
@@ -333,7 +376,8 @@ class Argument:
 
             self._accepts_keywords = True
             self._missing_keys_checker = missing_keys_factory(_generic_class_field_infos)
-            for i, field_info in enumerate(signature_parameters(hint.__init__).values()):
+            cls = origin if is_generic_class_alias(hint) else hint
+            for i, field_info in enumerate(signature_parameters(cls.__init__).values()):
                 if i == 0 and field_info.name == "self":
                     continue
                 if field_info.kind is field_info.VAR_KEYWORD:
@@ -439,6 +483,17 @@ class Argument:
         return self._lone_null and (self._allows_none or self.field_info.default is None)
 
     @property
+    def _is_none_string(self) -> bool:
+        """A lone keyless "none"/"null" string whose annotation allows ``None``."""
+        return (
+            len(self.tokens) == 1
+            and not self.tokens[0].keys
+            and self.tokens[0].implicit_value is UNSET
+            and self.tokens[0].value.lower() in {"none", "null"}
+            and self._allows_none
+        )
+
+    @property
     def _allows_none(self) -> bool:
         if self.field_info.is_any:  # ``self.hint`` reads these as ``str``.
             return True
@@ -447,11 +502,11 @@ class Argument:
     @property
     def _use_pydantic_type_adapter(self) -> bool:
         return bool(
-            is_pydantic(self.hint)
+            is_pydantic(get_origin(self.hint) or self.hint)
             or (
                 is_union(self.hint)
                 and (
-                    any(is_pydantic(x) for x in get_args(self.hint))
+                    any(is_pydantic(get_origin(x) or x) for x in get_args(self.hint))
                     or get_annotated_discriminator(self.field_info.annotation)
                 )
             )
@@ -575,67 +630,42 @@ class Argument:
         )
 
     def _normalize_trailing_keys(self, trailing: tuple[str, ...]) -> tuple[str, ...]:
-        """Map kebab-case segments back to their canonical Python field names.
+        """Replace the field names in ``trailing`` with their canonical Python field names.
 
         Walks the type hint segment-by-segment:
 
         * Dynamic ``dict`` keys pass through unchanged (advance to the value type).
         * Segments addressing a structured type (pydantic / dataclass / attrs /
-          TypedDict / NamedTuple) are looked up in a ``{name_transform(name): name}``
-          map built from the type's field_infos; on hit, the segment is replaced
-          with the canonical name and the walk advances to that field's annotation.
+          TypedDict / NamedTuple) are looked up in :func:`_fields_by_name`; on hit,
+          the segment is replaced with the canonical name (preceded by the names of
+          the ``Parameter(name="*")`` fields that contain it) and the walk advances
+          to that field's annotation.
         * On miss or when the hint is unwalkable (plain scalar, unresolved forward
-          ref, etc.) remaining segments pass through unchanged — this preserves the
-          existing raw-snake_case behavior as a backward-compat fallback.
+          ref, etc.) remaining segments pass through unchanged.
         """
         name_transform = self.parameter.name_transform
-        if name_transform is None or not trailing:
-            return trailing
 
         # Seed from ``self.hint`` (not ``field_info.annotation``): for
         # ``**kwargs: SubConfig``, the annotation is ``SubConfig`` but the hint
         # is ``dict[str, SubConfig]`` — we need the wrapped form so the first
         # trailing segment is routed as a dict key rather than a field name.
-        hint = resolve(self.hint)
+        hint = self.hint
         out: list[str] = []
-        i = 0
-        while i < len(trailing):
-            segment = trailing[i]
-            hint = resolve_optional(hint)
-
-            if get_origin(hint) is dict:
+        for i, segment in enumerate(trailing):
+            resolved_hint = resolve_optional(resolve(hint))
+            if get_origin(resolved_hint) is dict:
                 out.append(segment)
-                args = get_args(hint)
+                args = get_args(resolved_hint)
                 hint = args[1] if len(args) > 1 else str
-                i += 1
                 continue
 
-            field_infos = {}
-            try:
-                field_infos = get_field_infos(hint)
-            except Exception:
-                pass
-            if not field_infos:
-                out.extend(trailing[i:])
-                break
-
-            # Build a kebab→canonical map from ``fi.names`` only.  Cyclopts's
-            # field_info extractors populate ``names`` with exactly the names
-            # the underlying library accepts (e.g. pydantic omits the python
-            # name when ``populate_by_name=False``); trust that.
-            name_map: dict[str, tuple[str, Any]] = {}
-            for canonical_name, fi in field_infos.items():
-                for alias in fi.names:
-                    name_map.setdefault(name_transform(alias), (canonical_name, fi.annotation))
-
-            match = name_map.get(segment)
+            # This argument's own fields are separate arguments, so its first key is never one of them.
+            match = _fields_by_name(hint, name_transform).get(segment) if i else None
             if match is None:
                 out.extend(trailing[i:])
                 break
-            canonical_name, next_hint = match
-            out.append(canonical_name)
-            hint = resolve(next_hint)
-            i += 1
+            keys, hint, name_transform = match
+            out.extend(keys)
 
         return tuple(out)
 
@@ -927,6 +957,27 @@ class Argument:
             raise CoercionError(token=token, argument=self, msg="Count values must be non-negative.")
         return count
 
+    def _pydantic_validate(self, value: Any, hint: Any = UNSET, config: Any = None) -> Any:
+        import pydantic
+
+        hint = self.field_info.annotation if hint is UNSET else hint
+        validate = pydantic.TypeAdapter(hint, config=config).validate_python
+        # ``_json`` is keyed by python field names; ``by_name`` (pydantic>=2.11) lets aliased fields accept them.
+        if parse_version(pydantic.__version__) >= (2, 11):
+            return validate(value, by_name=True)
+        return validate(value)
+
+    def _pydantic_accepts(self, value: str) -> bool:
+        """Whether this argument's type accepts the string, e.g. ``str | None``, with or without its constraints."""
+        origin = get_origin(self.resolved_hint) or self.resolved_hint
+        is_iterable = _abstract_to_concrete_type_mapping.get(origin, origin) in ITERABLE_TYPES
+        for hint in (self.field_info.annotation, self.resolved_hint | None):
+            # The model that allows arbitrary types isn't part of this argument's annotation.
+            with suppress(Exception):
+                self._pydantic_validate([value] if is_iterable else value, hint, {"arbitrary_types_allowed": True})
+                return True
+        return False
+
     def _convert_pydantic(self):
         if self.has_tokens:
             import pydantic
@@ -937,15 +988,29 @@ class Argument:
                     # listed spelling rather than the raw input (e.g. Enum ``RED`` -> ``red``).
                     child.tokens = child._validate_choices(child._expand_json_list_tokens(child.tokens))
             keyless_value = self._keyless_json_value()
-            unstructured_data = self._json() if keyless_value is UNSET else keyless_value
             try:
-                adapter = pydantic.TypeAdapter(self.field_info.annotation)
-                # The dict is keyed by python field names; ``by_name`` (pydantic>=2.11) lets aliased fields accept them.
-                if parse_version(pydantic.__version__) >= (2, 11):
-                    return adapter.validate_python(unstructured_data, by_name=True)
-                return adapter.validate_python(unstructured_data)
-            except pydantic.ValidationError as e:
-                self._handle_pydantic_validation_error(e, value=keyless_value)
+                return self._pydantic_validate(self._json() if keyless_value is UNSET else keyless_value)
+            except Exception as e:  # A user's validator may raise anything for a "none" that it doesn't expect.
+                error = e
+
+            # Pydantic doesn't read "none" as ``None``. Only a retry, since a model may accept the string itself.
+            none_arguments = [
+                x
+                for x in (self, *self.children_recursive)
+                if x._is_none_string and not x._pydantic_accepts(x.tokens[0].value)
+            ]
+            if none_arguments:
+                for argument in none_arguments:
+                    argument.tokens = [argument.tokens[0].evolve(implicit_value=None)]
+                try:
+                    return self._pydantic_validate(self._json() if keyless_value is UNSET else None)
+                except pydantic.ValidationError as e:
+                    error = e
+                except Exception:  # E.g. a user's validator that doesn't handle ``None``.
+                    pass
+            if not isinstance(error, pydantic.ValidationError):
+                raise error
+            self._handle_pydantic_validation_error(error, value=keyless_value)
         else:
             return UNSET
 
@@ -1036,6 +1101,12 @@ class Argument:
                     hint = get_args(self.hint)[0]
                     # A bool consumes no token after its keyword, but a positional bool is one token.
                     tokens_per_element = max(self.token_count()[0], 1)
+                    if len(positional) % tokens_per_element:
+                        raise CoercionError(
+                            msg=f"Incorrect number of arguments: expected multiple of {tokens_per_element} "
+                            f"but got {len(positional)}.",
+                            argument=self,
+                        )
                     out = tuple(safe_converter(hint, values) for values in grouper(positional, tokens_per_element))
                 else:
                     out = safe_converter(self.hint, tuple(positional))
@@ -1054,7 +1125,7 @@ class Argument:
             out = UNSET
             if (
                 self._enum_flag_type
-                and is_union(self.resolved_hint)
+                and is_union(self.hint)
                 and not any(token.keys for token in self.tokens)
                 and not any(child.has_tokens for child in self.children)
             ):
@@ -1516,7 +1587,7 @@ class Argument:
                 raise CoercionError(token=token, target_type=self.hint)
             if not parsed_json:
                 out.append(token.evolve(value="", implicit_value=[]))
-            for element in parsed_json:
+            for element in self._json_list_values(token, parsed_json):
                 if element is None:
                     out.append(token.evolve(value="", implicit_value=element))
                 elif isinstance(element, dict):
@@ -1524,6 +1595,28 @@ class Argument:
                 else:
                     out.append(token.evolve(value=str(element)))
         return out
+
+    def _json_list_values(self, token: Token, parsed_json: list) -> list:
+        """The value of each token that a JSON list expands into, e.g. 4 for ``[[1, 2], [3, 4]]`` as 2 pairs."""
+        count, _ = self.token_count(token.keys)
+        if count <= 1:
+            return parsed_json
+        elements = [parsed_json]
+        # Only config tokens have an ``_option_name``; a config array already has one token per element.
+        if (
+            token._option_name is None
+            and all(isinstance(x, list) for x in parsed_json)
+            and not _contains_dict(parsed_json)
+        ):
+            elements = parsed_json
+            if [] in elements:
+                raise CoercionError(
+                    msg=f"Incorrect number of arguments: expected multiple of {count} but got an empty list.",
+                    token=token,
+                    argument=self,
+                )
+        element_hint = next(iter(get_args(resolve(_hint_at_keys(self.hint, token.keys)))), Any)
+        return [value for element in elements for value in _json_tuple_values(element_hint, element, count)]
 
     def _validate_choices(self, tokens: Sequence[Token]) -> list[Token]:
         """Reject tokens outside ``Parameter.choices``; rewrite matches to the listed spelling.
@@ -1686,6 +1779,8 @@ class Argument:
             if not child.has_tokens:
                 continue
             keys = child.keys[len(self.keys) :]
+            # Use resolved_hint for checking iterable types (e.g., list[str] | None -> list[str])
+            origin = get_origin(child.resolved_hint) or child.resolved_hint
             if child._explicit_none:
                 out[keys[0]] = None
             elif child.parameter.count:
@@ -1697,11 +1792,14 @@ class Argument:
                 result = child._json()
                 if result or any(not token.keys for token in child.tokens):
                     out.setdefault(keys[0], {}).update(result)
-            # Use resolved_hint for checking iterable types (e.g., list[str] | None -> list[str])
-            elif (get_origin(child.resolved_hint) or child.resolved_hint) in ITERABLE_TYPES:
+            elif _abstract_to_concrete_type_mapping.get(origin, origin) in ITERABLE_TYPES:
+                elements = out.setdefault(keys[-1], [])
                 for token in child.tokens:
                     if token.implicit_value is not UNSET:
-                        out.setdefault(keys[-1], []).extend(token.implicit_value)
+                        if is_iterable(token.implicit_value):  # An empty container (``--empty-*``, ``[]``, or ``{}``).
+                            elements.extend(token.implicit_value)
+                        else:
+                            elements.append(token.implicit_value)
                     else:
                         value = token.value
                         # Deserialize JSON strings (from update_argument_collection) back to dict/list
@@ -1712,7 +1810,7 @@ class Argument:
                                 value = json.loads(value)
                             except json.JSONDecodeError:
                                 pass
-                        out.setdefault(keys[-1], []).append(value)
+                        elements.append(value)
             else:
                 token = child.tokens[0]
                 out[keys[0]] = token.value if token.implicit_value is UNSET else token.implicit_value
@@ -1905,6 +2003,38 @@ def _is_json_object_token(token: Token) -> bool:
     return isinstance(token.implicit_value, dict) or (
         token.implicit_value is UNSET and token.value.lstrip().startswith("{")
     )
+
+
+def _fields_by_name(
+    hint: Any, name_transform: Callable[[str], str]
+) -> dict[str, tuple[tuple[str, ...], Any, Callable[[str], str]]]:
+    """Map each name that a field of ``hint`` goes by to its python keys, annotation, and ``name_transform``.
+
+    The names on the help page take precedence over the names of the field itself, which a config may also use.
+    """
+    hint, parameter = Parameter.from_annotation(hint, Parameter(name_transform=name_transform))
+    inherited = Parameter(name_transform=parameter.name_transform)
+    hint = resolve_optional(resolve(hint))
+    shown = {}
+    fallback = {}
+    for member in get_args(hint) if is_union(hint) else (hint,):
+        try:
+            field_infos = get_field_infos(member)
+        except Exception:  # E.g. an unresolved forward reference.
+            continue
+        for key, field_info in field_infos.items():
+            _, field_parameter = Parameter.from_annotation(field_info.annotation, inherited)
+            transform = field_parameter.name_transform
+            match = ((key,), field_info.annotation, transform)
+            for name in resolve_field_names(field_parameter, field_info):
+                if name == "*":
+                    for child_name, (keys, *child) in _fields_by_name(field_info.annotation, transform).items():
+                        shown.setdefault(child_name, ((key, *keys), *child))
+                else:
+                    shown.setdefault(name, match)
+            for name in (*map(transform, field_info.names), *field_info.names, key):
+                fallback.setdefault(name, match)
+    return fallback | shown
 
 
 def _hint_at_keys(hint: Any, keys: tuple[str, ...]) -> Any:

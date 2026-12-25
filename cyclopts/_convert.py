@@ -51,7 +51,7 @@ else:  # pragma: no cover
 if TYPE_CHECKING:
     import json
 
-    from cyclopts.argument import Token
+    from cyclopts.argument import ArgumentCollection, Token
 
 
 T = TypeVar("T")
@@ -373,6 +373,16 @@ def _pattern(type_: Any, s: str) -> re.Pattern:
         raise ValueError(str(e)) from e
 
 
+def _dict(type_: Any, s: str) -> Any:
+    """A lone string is never a whole ``dict``, though ``dict("")`` would build an empty one.
+
+    Subclasses also resolve to this converter, but may parse a string themselves.
+    """
+    if (get_origin(type_) or type_) is dict:
+        raise CoercionError(target_type=type_)
+    return type_(s)
+
+
 def _any(type_: Any, s: str) -> Any:
     return s if type_ is Any else type_(s)
 
@@ -397,6 +407,7 @@ _converters: dict[Any, Callable] = {
     timezone: _timezone,
     timedelta: _timedelta,
     NoneType: _none,
+    dict: _dict,
     slice: _slice,
     re.Pattern: _pattern,
     Any: _any,
@@ -500,6 +511,49 @@ def _validate_json_extra_keys(
         )
 
 
+def _structured_arguments(type_: Any, name: str, name_transform: Callable[[str], str]) -> "ArgumentCollection":
+    """Build a throwaway :class:`ArgumentCollection` for ``type_``, as if it were a parameter called ``name``."""
+    from cyclopts.argument import ArgumentCollection
+    from cyclopts.group import Group
+    from cyclopts.parameter import Parameter
+
+    field_info = FieldInfo(
+        names=(name.lstrip("-"),), kind=FieldInfo.POSITIONAL_OR_KEYWORD, annotation=type_, required=True
+    )
+    collection = ArgumentCollection._from_type(
+        field_info,
+        (),
+        Parameter(name=name, name_transform=name_transform),
+        group_lookup={},
+        group_arguments=Group.create_default_arguments(),
+        group_parameters=Group.create_default_parameters(),
+        parse_docstring=False,
+        _resolve_groups=False,
+    )
+    assert not collection[0].keys
+    return collection
+
+
+def _convert_keyed_tokens(
+    type_: Any, tokens: NestedCliArgs, name_transform: Callable[[str], str], name: str | None = None
+):
+    """Convert ``--name.field`` tokens into the structured ``type_``, e.g. the value type of a ``dict[str, Dataclass]``.
+
+    The keys of ``tokens`` are field names; see :meth:`.Argument._normalize_trailing_keys`.
+    """
+    from cyclopts.argument.utils import walk_leaves
+
+    collection = _structured_arguments(type_, name or "--key", name_transform)
+    for keys, leaf_tokens in walk_leaves(tokens):
+        argument = max((x for x in collection if x.keys == keys[: len(x.keys)]), key=lambda x: len(x.keys))
+        leftover = keys[len(argument.keys) :]
+        if leftover and not argument._accepts_arbitrary_keywords:
+            raise ValueError(f'Unknown field "{leftover[0]}" for {get_hint_name(type_)}.')
+        for token in leaf_tokens:
+            argument.append(token.evolve(keys=leftover))
+    return collection[0].convert_and_validate()
+
+
 def _convert_json_dict(type_: Any, token: "Token", name_transform: Callable[[str], str], name: str | None = None):
     """Convert a JSON-object token into ``type_`` via the Argument machinery.
 
@@ -524,27 +578,9 @@ def _convert_json_dict(type_: Any, token: "Token", name_transform: Callable[[str
     -------
     Instance of type_.
     """
-    from cyclopts.argument import ArgumentCollection
-    from cyclopts.group import Group
-    from cyclopts.parameter import Parameter
-
     # Reuse the originating option name so nested error messages read ``--outer.field``.
     display_name = token.keyword if token.keyword and token.keyword.startswith("-") else (name or "--json")
-    field_info = FieldInfo(
-        names=(display_name.lstrip("-"),), kind=FieldInfo.POSITIONAL_OR_KEYWORD, annotation=type_, required=True
-    )
-    collection = ArgumentCollection._from_type(
-        field_info,
-        (),
-        Parameter(name=display_name, name_transform=name_transform),
-        group_lookup={},
-        group_arguments=Group.create_default_arguments(),
-        group_parameters=Group.create_default_parameters(),
-        parse_docstring=False,
-        _resolve_groups=False,
-    )
-    argument = collection[0]
-    assert not argument.keys
+    argument = _structured_arguments(type_, display_name, name_transform)[0]
     argument.append(token.evolve(keys=()))
     return argument.convert_and_validate()
 
@@ -748,19 +784,8 @@ def _convert(
             converter_needs_token = True
 
             def converter_with_token(t_, value):
-                assert cparam.converter
-
-                resolved_converter = cparam.resolve_converter(t_)
-                assert resolved_converter  # For pyright: cparam.converter is truthy, so this won't be None
-
-                # Detect bound methods (classmethods/instance methods)
-                # Bound methods already have their first parameter bound
-                if inspect.ismethod(resolved_converter):
-                    # Call with just tokens - cls/self already bound
-                    return resolved_converter((value,))
-                else:
-                    # Regular function - pass type and tokens
-                    return resolved_converter(t_, (value,))
+                tokens = tuple(value) if isinstance(value, Sequence) else (value,)
+                return _call_value_converter(cparam, t_, tokens)
 
             converter_with_token._cyclopts_needs_token = True  # pyright: ignore[reportFunctionMemberAccess]
             converter = converter_with_token
@@ -883,8 +908,12 @@ def _convert(
                     element_tokens = remaining[:tc]
                     remaining = remaining[tc:]
 
-                # Convert expects single Token for tc=1, list for tc>1
-                converted = convert(inner_type, element_tokens[0] if len(element_tokens) == 1 else element_tokens)
+                # Convert expects single Token for tc=1, list for tc>1.
+                # A consume-all element (e.g. ``list[int]``) keeps its list even for one token.
+                if len(element_tokens) == 1 and not consume_all:
+                    converted = convert(inner_type, element_tokens[0])
+                else:
+                    converted = convert(inner_type, element_tokens)
                 result.append(converted)
 
                 if consume_all:
@@ -923,8 +952,13 @@ def _convert(
                     ) from e
                 raise
     elif is_class_and_subclass(type_, Flag):
-        # TODO: this might never execute since enum.Flag is now handled in ``convert``.
-        out = convert_enum_flag(type_, token if isinstance(token, Sequence) else [token], name_transform)
+        tokens = token if isinstance(token, Sequence) else [token]
+        if converter is None:
+            out = convert_enum_flag(type_, tokens, name_transform)
+        elif converter_needs_token:
+            out = converter(type_, tokens)  # pyright: ignore[reportArgumentType]
+        else:
+            out = reduce(operator.or_, (converter(type_, x.value) for x in tokens))
     elif is_class_and_subclass(type_, Enum):
         if isinstance(token, Sequence):
             raise ValueError
@@ -1314,11 +1348,14 @@ def _convert_entry(
         annotated_type_ = Annotated[(type_, *annotations_)] if annotations_ else type_
         return convert_priv(annotated_type_, tokens)  # pyright: ignore
     elif dispatch_origin is dict:
-        if not isinstance(tokens, dict):
-            raise ValueError  # Programming error
         if cparam is not None and cparam.converter is not None:
             converted = _call_value_converter(cparam, dispatch_type, tokens)
             return _apply_validators(Annotated[(type_, *annotations_)], converted)
+        if not isinstance(tokens, dict):
+            if lone and dispatch_type is not type_:
+                # ``dict[...] | None``: the union decides which member takes a keyless token.
+                return convert_priv(Annotated[(type_, *annotations_)] if annotations_ else type_, lone)
+            raise ValueError
         try:
             value_type = get_args(dispatch_type)[1]
         except IndexError:
@@ -1337,11 +1374,11 @@ def _convert_entry(
             out = _apply_validators(Annotated[(type_, *annotations_)], out)
         return out
     elif isinstance(tokens, dict):
+        if is_structured_type(dispatch_type):
+            return _convert_keyed_tokens(
+                Annotated[(type_, *annotations_)] if annotations_ else type_, tokens, name_transform, name
+            )
         raise ValueError(f"Dictionary of tokens provided for unknown {type_!r}.")  # Programming error
-    elif is_enum_flag(dispatch_origin):
-        # Unlike other types that can accept multiple tokens, the result is not a sequence, it's a single
-        # enum.Flag object.
-        return convert_enum_flag(dispatch_origin, tokens, name_transform)
     else:
         # Structural pre-check (no upcoming_tokens): a union containing a consume_all
         # member (e.g. ``str | list[int]``) must convert ALL accumulated tokens together;

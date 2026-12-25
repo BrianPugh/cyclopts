@@ -10,7 +10,7 @@ if TYPE_CHECKING:
     from cyclopts.help import HelpEntry, HelpPanel
 
 
-def _to_plain_text(obj: Any, console: "Console") -> str:
+def _to_plain_text(obj: Any, console: "Console", *, width: int | None = None) -> str:
     """Extract plain text from Rich renderables.
 
     Parameters
@@ -19,6 +19,9 @@ def _to_plain_text(obj: Any, console: "Console") -> str:
         Object to convert to plain text.
     console : ~rich.console.Console
         Console for rendering Rich objects.
+    width : int | None
+        Width to render Rich objects at.
+        Defaults to the console's width.
 
     Returns
     -------
@@ -39,7 +42,7 @@ def _to_plain_text(obj: Any, console: "Console") -> str:
 
         plain_console = Console(
             file=io.StringIO(),
-            width=console.width,
+            width=width or console.width,
             height=console.height,
             tab_size=console.tab_size,
             legacy_windows=console.legacy_windows,
@@ -53,7 +56,8 @@ def _to_plain_text(obj: Any, console: "Console") -> str:
         )
         with plain_console.capture() as capture:
             plain_console.print(obj, end="")
-        return capture.get().rstrip()
+        # Some renderables (e.g. Markdown) pad each line to the console's width.
+        return "\n".join(line.rstrip() for line in capture.get().splitlines()).rstrip()
 
     # Fallback for non-Rich objects
     return str(obj).rstrip()
@@ -108,7 +112,11 @@ class PlainFormatter:
             self._print_plain(console, f"{panel.title}:")
 
         for entry in panel.entries:
-            desc = _to_plain_text(entry.description, console)
+            # The entry's name goes in front of the description, so leave the wrapping of a single paragraph
+            # to the final print. Anything else (e.g. lists, code blocks) is laid out for the space after the indent.
+            desc = _to_plain_text(entry.description, console, width=10_000)
+            if "\n" in desc:
+                desc = _to_plain_text(entry.description, console, width=console.width - self.indent_width)
 
             # Format the entry line
             if entry.display_labels:
