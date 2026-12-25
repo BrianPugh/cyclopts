@@ -5,15 +5,18 @@
 # https://www.sphinx-doc.org/en/master/usage/configuration.html
 
 # -- Path setup --------------------------------------------------------------
+import html
 import importlib
 import inspect
 import json
 import os
+import re
 import sys
 from datetime import date
 from pathlib import Path
 
 import git
+from docutils import nodes
 from sphinx.application import Sphinx
 from sphinx.ext.autodoc import Options
 
@@ -231,8 +234,10 @@ llms_txt_nested_enabled = False
 llms_txt_exclude = ["vs_*/**"]
 # The ``*`` in signatures is kept, but has no Markdown equivalent.
 llms_txt_suppress_unknown_node_warnings = ["abbreviation"]
-# Absolute links in ``llms.txt``.
+# Absolute links in all generated Markdown.
 markdown_http_base = html_baseurl
+markdown_anchor_sections = True
+markdown_anchor_signatures = True
 
 # --- Other Custom Stuff
 
@@ -255,10 +260,28 @@ def prepend_idioms_to_llms_full(app: Sphinx, exception):
     if exception is not None or not llms_full.exists():
         return
     idioms = _idioms_path.read_text(encoding="utf-8")
-    llms_full.write_text(idioms + "\n\n" + llms_full.read_text(encoding="utf-8"), encoding="utf-8")
+    content = llms_full.read_text(encoding="utf-8")
+    if not content.startswith(idioms):
+        llms_full.write_text(idioms + "\n\n" + content, encoding="utf-8")
+
+
+def adapt_doctree_for_markdown(app: Sphinx, doctree, docname):
+    """Adapt nodes that the Markdown builder doesn't handle."""
+    if app.builder.name != "llms-markdown":
+        return
+    for node in list(doctree.findall(nodes.meta)):
+        node.parent.remove(node)
+    for node in list(doctree.findall(nodes.raw)):
+        if "<pre" in node.astext():  # Colored terminal output.
+            text = html.unescape(re.sub(r"<[^>]+>", "", node.astext())).strip()
+            node.replace_self(nodes.literal_block(text, text, language="text"))
+    for node in doctree.findall(nodes.reference):
+        if "refid" in node and "refuri" not in node:
+            node["refuri"] = f"#{node['refid']}"
 
 
 def setup(app: Sphinx):
     app.connect("autodoc-process-signature", simplify_exception_signature)
+    app.connect("doctree-resolved", adapt_doctree_for_markdown)
     app.connect("build-finished", prepend_idioms_to_llms_full, priority=900)
     app.connect("autodoc-process-docstring", remove_attrs_methods)
