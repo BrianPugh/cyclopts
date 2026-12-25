@@ -53,6 +53,18 @@ def test_complete_line(app, line, expected):
     assert complete_line(app, line) == expected
 
 
+def test_complete_line_option_value_without_commands(app):
+    """After ``--opt=`` only the option's values are offered, not the commands."""
+
+    @app.default
+    def main(*, env: Literal["dev", "prod"] = "dev"):
+        pass
+
+    assert complete_line(app, "--env ") == ["dev", "prod"]
+    assert complete_line(app, "--env=") == ["--env=dev", "--env=prod"]
+    assert complete_line(app, "--env=d") == ["--env=dev"]
+
+
 def test_complete_line_options_listed(app):
     assert complete_line(app, "deploy prod --") == [
         "--env",
