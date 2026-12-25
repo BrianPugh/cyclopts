@@ -1149,6 +1149,45 @@ def test_config_dict_with_list_of_tuple_incomplete_element(points):
         app([], exit_on_error=False, print_error=False)
 
 
+@pytest.mark.parametrize(
+    "hint, value, expected",
+    [
+        (tuple[tuple[int, int], tuple[int, int]], [[0, 1], [2, 3]], ((0, 1), (2, 3))),
+        (tuple[tuple[int, int], tuple[int, int]] | None, [[0, 1], [2, 3]], ((0, 1), (2, 3))),
+        (tuple[str, tuple[int, int]], ["[0, 1]", [2, 3]], ("[0, 1]", (2, 3))),
+        (tuple[tuple[tuple[int, int], str], int | None], [[[0, 1], "a"], None], (((0, 1), "a"), None)),
+        (tuple[tuple[int | None, int], int], [[None, 1], 2], ((None, 1), 2)),
+        (
+            dict[str, tuple[tuple[int, int], str]],
+            {"a": [[0, 1], "x"], "b": [[2, 3], "y"]},
+            {"a": ((0, 1), "x"), "b": ((2, 3), "y")},
+        ),
+    ],
+)
+def test_config_dict_with_nested_tuple(hint, value, expected):
+    """The nested tuples of a config array are populated like from the command line."""
+    app = App(config=Dict({"box": value}), result_action="return_value")
+
+    @app.default
+    def main(*, box: hint):  # pyright: ignore[reportInvalidTypeForm]
+        return box
+
+    assert app([], exit_on_error=False, print_error=False) == expected
+
+
+@pytest.mark.parametrize("box", [[[0, 1], [2]], [[0, 1, 2], [3]], [[0, 1]]])
+def test_config_dict_with_nested_tuple_wrong_length(box):
+    """Values don't move from one nested tuple to another."""
+    app = App(config=Dict({"box": box}), result_action="return_value")
+
+    @app.default
+    def main(box: tuple[tuple[int, int], tuple[int, int]]):
+        return box
+
+    with pytest.raises(CoercionError, match="expected 4"):
+        app([], exit_on_error=False, print_error=False)
+
+
 def test_config_dict_with_set_type():
     """Test Dict config with set parameters."""
     config_data = {"tags": ["python", "cli", "config"]}
