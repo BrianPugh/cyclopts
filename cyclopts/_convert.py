@@ -747,7 +747,11 @@ def _convert_structured_type(
         if i == len(token):
             break
 
-    assert i == len(token)
+    if i != len(token):
+        raise CoercionError(
+            msg=f"Incorrect number of values for {get_hint_name(type_)}: expected {i} but got {len(token)}.",
+            token=token[-1],
+        )
     return instantiate_from_dict(type_, data)
 
 
@@ -1365,7 +1369,13 @@ def _convert_entry(
             value_type = str
         dict_converted = {
             k: _convert_entry(
-                value_type, v, converter, name_transform, f"{name}.{k}" if name else None, json_dict=json_dict
+                value_type,
+                v,
+                converter,
+                name_transform,
+                f"{name}.{k}" if name else None,
+                json_dict=json_dict,
+                single_value=single_value,
             )
             for k, v in tokens.items()
         }

@@ -2267,5 +2267,15 @@ def test_config_dict_array_too_long_for_dataclass(app, hint):
     def main(point: hint = None):  # pyright: ignore[reportInvalidTypeForm]
         pass
 
-    with pytest.raises(CoercionError):
+    with pytest.raises(CoercionError, match=r"\[point\]: Incorrect number of values for .*: expected 2 but got 3"):
         app([], exit_on_error=False)
+
+
+def test_config_dict_array_builds_one_dataclass_per_dict_value(app):
+    app.config = Dict({"points": {"a": [1, 2]}})
+
+    @app.default
+    def main(points: dict[str, _Point]):
+        return points
+
+    assert app([], exit_on_error=False) == {"a": _Point(1, 2)}
