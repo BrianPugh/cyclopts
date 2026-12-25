@@ -1476,6 +1476,10 @@ class Argument:
         """
         if self._should_attempt_json_dict([value]) or self._should_attempt_json_list([value], keys):
             return [value]
+        if keys:
+            # E.g. split by ``list[str]`` for a key of a ``dict[str, list[str]]``, not by the dict type.
+            hint = _hint_at_keys(self._type_hint_for_key(keys[0]), keys[1:])
+            return self.parameter.env_var_split(hint, value)
         return self.env_var_split(value)
 
     @property
