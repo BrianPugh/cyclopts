@@ -724,7 +724,7 @@ def _convert_structured_type(
         hint = field_info.hint
 
         # Convert the token(s) for this field
-        if is_class_and_subclass(hint, str):  # Avoids infinite recursion
+        if hint is str:  # Plain str needs no conversion; subclasses go through convert().
             value = token[i].value
             i += 1
             should_break = False

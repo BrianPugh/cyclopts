@@ -12,7 +12,7 @@ from collections.abc import Set as AbcSet
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta, timezone
 from decimal import Decimal
-from enum import Enum, auto
+from enum import Enum, StrEnum, auto
 from fractions import Fraction
 from pathlib import Path
 from typing import Annotated, Any, Final, Literal, LiteralString, Optional, TypeVar, Union
@@ -435,6 +435,43 @@ def test_coerce_subclass_of_builtin_converter_cli(app, assert_parse_args):
         pass
 
     assert_parse_args(main, "--delay -1h30m --count 0x10", delay=timedelta(hours=-1, minutes=-30), count=16)
+
+
+def test_coerce_structured_str_enum_field():
+    class Color(StrEnum):
+        RED = "red"
+        BLUE = "blue"
+
+    @dataclass
+    class Shirt:
+        color: Color
+
+    actual = convert(list[Shirt], ["red"])
+    assert actual == [Shirt(color=Color.RED)]
+    assert type(actual[0].color) is Color
+    assert convert(Shirt, ["blue"]) == Shirt(color=Color.BLUE)
+    with pytest.raises(CoercionError):
+        convert(list[Shirt], ["not-a-color"])
+
+
+def test_coerce_structured_str_subclass_field():
+    class Slug(str):
+        def __new__(cls, value):
+            if not value.islower():
+                raise ValueError("slug must be lowercase")
+            return super().__new__(cls, value)
+
+    @dataclass
+    class Post:
+        slug: Slug
+        title: str
+
+    actual = convert(list[Post], ["hello", "Hi"])
+    assert actual == [Post(slug=Slug("hello"), title="Hi")]
+    assert type(actual[0].slug) is Slug
+    assert type(actual[0].title) is str
+    with pytest.raises(CoercionError):
+        convert(list[Post], ["Hello", "Hi"])
 
 
 def test_custom_converter_overflow():
