@@ -1621,15 +1621,15 @@ wheels = [
 
 [[package]]
 name = "sphinx-llms-txt"
-version = "0.7.1"
+version = "0.8.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "sphinx", version = "9.0.4", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
     { name = "sphinx", version = "9.1.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/d3/dd/6d7fa7d6f51ee20959f1734cdbd62e99880dcd87576ce554d4bb8aaabdd7/sphinx_llms_txt-0.7.1.tar.gz", hash = "sha256:b5cefec19d3fd56670aa4a28917d17d32b22c61a9feadbab8564ad11e932f5c0", size = 32464, upload-time = "2025-12-16T22:31:26.379Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/07/71/30d3c70e3458e06e138aa04bb0afbf8703da1861f0b07dd39089a6f32fd3/sphinx_llms_txt-0.8.0.tar.gz", hash = "sha256:566abb74806e4f97d7d2648a16f94c87ab8847bbdff9f769ed89a9d993fcdadd", size = 32976, upload-time = "2026-12-06T23:34:25.032Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/c2/17/a751012a0910e3c3afa41a5d40bdf00132466d072d25891ae7ec1f70dafd/sphinx_llms_txt-0.7.1-py3-none-any.whl", hash = "sha256:8f1cfcfe5897f5be118792f33f73eeb04cbbf66fc60c4c15982ec59252522263", size = 22545, upload-time = "2025-12-16T22:31:25.075Z" },
+    { url = "https://files.pythonhosted.org/packages/dc/ea/c41b1662ddcd261c87974842384d5edd374e4436754bd4837a1ce8d8474f/sphinx_llms_txt-0.8.0-py3-none-any.whl", hash = "sha256:ee07d88231712e9b39f15106be39033ba5e429b0aaaaf1a22b1816a104de9713", size = 22710, upload-time = "2026-12-06T23:34:24.126Z" },
 ]
 
 [[package]]
