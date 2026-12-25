@@ -817,9 +817,11 @@ def _convert_structured_type(
             i += 1
             should_break = False
         else:
+            _, cparam = Parameter.from_annotation(hint)
+            if cparam.parse is False:
+                continue
             tokens_per_element, consume_all = token_count(hint)
             tokens_per_element = max(tokens_per_element, 1)  # A bool field is one token here.
-            _, cparam = Parameter.from_annotation(hint)
             if consume_all and cparam.n_tokens is None:  # E.g. a list field takes every remaining token.
                 if cparam.converter is None:
                     value = convert(hint, token[i:])
