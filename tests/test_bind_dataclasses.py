@@ -1056,10 +1056,14 @@ def test_bind_dataclass_accepts_keys_false_list_field(app, assert_parse_args):
 
 
 def test_convert_dataclass_field_with_own_token_parameter():
-    """A field with its own ``n_tokens`` or ``converter`` converts from a single remaining token."""
+    """A list field's ``converter`` gets every remaining token; an explicit ``n_tokens`` is left alone."""
 
     def join(type_, tokens):
         return [" ".join(t.value for t in tokens)]
+
+    def not_empty(type_, value):
+        if value == [""]:
+            raise ValueError("Must not be empty.")
 
     @Parameter(n_tokens=-1)
     class Priority(Enum):
@@ -1068,12 +1072,14 @@ def test_convert_dataclass_field_with_own_token_parameter():
     @dataclass
     class Message:
         priority: int
-        text: Annotated[list[str] | None, Parameter(converter=join)]
+        text: Annotated[list[str] | None, Parameter(converter=join, validator=not_empty)]
 
     @dataclass
     class Task:
         name: str
         priority: Priority
 
-    assert cyclopts.convert(Message, ["1", "hello"]) == Message(1, ["hello"])
+    assert cyclopts.convert(Message, ["1", "hello", "world"]) == Message(1, ["hello world"])
+    with pytest.raises(cyclopts.ValidationError):
+        cyclopts.convert(Message, ["1", ""])
     assert cyclopts.convert(Task, ["a", "high"]) == Task("a", Priority.HIGH)
