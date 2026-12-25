@@ -1202,10 +1202,15 @@ def _parse_pos(
         except ValueError:
             break
         if argument.field_info.kind is POSITIONAL_OR_KEYWORD:
-            if (argument.tokens and argument.tokens[0].keyword is not None) or _parent_supplied_as_keyword(
-                argument, argument_collection
-            ):
-                prior_positional_or_keyword_supplied_as_keyword_arguments.append(argument)
+            supplied_as_keyword = (
+                argument
+                if argument.tokens and argument.tokens[0].keyword is not None
+                else _parent_supplied_as_keyword(argument, argument_collection)
+            )
+            if supplied_as_keyword is not None:
+                # Several fields can share the same parent; list it once.
+                if not any(x is supplied_as_keyword for x in prior_positional_or_keyword_supplied_as_keyword_arguments):
+                    prior_positional_or_keyword_supplied_as_keyword_arguments.append(supplied_as_keyword)
                 # Continue in case we hit a VAR_POSITIONAL argument.
                 continue
             if prior_positional_or_keyword_supplied_as_keyword_arguments:
@@ -1274,14 +1279,18 @@ def _parse_pos(
     return [x[0] for x in tokens_and_force_positional]
 
 
-def _parent_supplied_as_keyword(argument: Argument, argument_collection: ArgumentCollection) -> bool:
-    """Whether ``--x`` already supplied the class that ``argument`` is a field of, so it isn't a positional slot."""
-    return bool(argument.keys) and any(
-        parent.tokens
-        and parent.tokens[0].keyword is not None
-        and any(child is argument for child in parent.children_recursive)
-        for parent in argument_collection
-    )
+def _parent_supplied_as_keyword(argument: Argument, argument_collection: ArgumentCollection) -> Argument | None:
+    """The class that ``argument`` is a field of, if ``--x`` already supplied it, so ``argument`` isn't a positional slot."""
+    if not argument.keys:
+        return None
+    for parent in argument_collection:
+        if (
+            parent.tokens
+            and parent.tokens[0].keyword is not None
+            and any(child is argument for child in parent.children_recursive)
+        ):
+            return parent
+    return None
 
 
 def _parse_env(argument_collection: ArgumentCollection):
