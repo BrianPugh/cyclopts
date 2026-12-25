@@ -1,6 +1,7 @@
 import json
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
+from enum import Enum
 from typing import Annotated, Any, NamedTuple, TypedDict
 
 import pytest
@@ -899,3 +900,49 @@ def test_json_null_for_nested_model_and_collection_fields(app, assert_parse_args
         assert_parse_args(main, ["--xs", f"[{payload}]"], xs=[expected])
     else:
         assert_parse_args(main, ["--xs", payload], xs=expected)
+
+
+class Color(str, Enum):
+    RED = "red"
+    DARK_BLUE = "dark-blue"
+
+
+@pytest.mark.parametrize("annotation", [list[Color], list[Color] | None, list[Color | None]])
+def test_json_list_str_enum(app, assert_parse_args, annotation, monkeypatch):
+    """An enum with ``str`` members doesn't accept arbitrary text, so it's parsed like any other enum."""
+
+    @app.default
+    def main(colors: Annotated[annotation, Parameter(env_var="COLORS")]):  # pyright: ignore[reportInvalidTypeForm]
+        pass
+
+    expected = [Color.RED, Color.DARK_BLUE]
+    assert_parse_args(main, ["--colors", '["red", "dark-blue"]'], expected)
+    assert_parse_args(main, "--colors red --colors dark-blue", expected)
+    monkeypatch.setenv("COLORS", '["red", "dark-blue"]')
+    assert_parse_args(main, "", expected)
+
+
+def test_json_list_str_enum_or_str(app, assert_parse_args):
+    """Any text is a valid ``str``, so it's not parsed as JSON."""
+
+    @app.default
+    def main(colors: list[Color | str]):
+        pass
+
+    assert_parse_args(main, ["--colors", '["red"]'], ['["red"]'])
+
+
+def test_json_dict_env_var_union_with_str_enum(app, assert_parse_args, monkeypatch):
+    @dataclass
+    class User:
+        name: str
+        age: int
+
+    @app.default
+    def main(*, user: Annotated[User | Color, Parameter(env_var="USER_JSON")]):
+        pass
+
+    monkeypatch.setenv("USER_JSON", '{"name": "Bob", "age": 5}')
+    assert_parse_args(main, "", user=User("Bob", 5))
+    monkeypatch.setenv("USER_JSON", "red")
+    assert_parse_args(main, "", user=Color.RED)

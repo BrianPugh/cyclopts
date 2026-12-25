@@ -35,6 +35,7 @@ from cyclopts.annotations import (
     is_attrs,
     is_bool_flag,
     is_dataclass,
+    is_enum,
     is_enum_flag,
     is_generic_class_alias,
     is_namedtuple,
@@ -108,6 +109,14 @@ _TEXT_TYPES = (str, bytes, bytearray, os.PathLike, re.Pattern)
 def _accepts_type(hint: Any, target: type | tuple[type, ...]) -> bool:
     hint = resolve(hint)
     return is_class_and_subclass(hint, target) or any(_accepts_type(x, target) for x in get_args(hint))
+
+
+def _accepts_any_str(hint: Any) -> bool:
+    """Whether every string is a valid ``hint``; an enum with ``str`` members only accepts its own."""
+    hint = resolve(hint)
+    if is_union(hint):
+        return any(_accepts_any_str(x) for x in get_args(hint))
+    return is_class_and_subclass(hint, str) and not is_enum(hint)
 
 
 def _is_json_list(value: str) -> bool:
@@ -522,7 +531,7 @@ class Argument:
         if self._accepts_keywords:
             if self.parameter.json_dict is not None:
                 return self.parameter.json_dict
-            if contains_hint(self.field_info.annotation, str):
+            if _accepts_any_str(self.field_info.annotation):
                 return False
             return True
 
@@ -557,7 +566,7 @@ class Argument:
             return self.parameter.json_list
         hint = resolve_optional(self.hint)
         for arg in get_args(hint) or (str,):
-            if contains_hint(arg, str):
+            if _accepts_any_str(arg):
                 return False
         if _accepts_type(hint, _TEXT_TYPES):
             # e.g. a file named ``[id].tsx``, or the regular expression ``[a-z]+``.
