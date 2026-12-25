@@ -1,3 +1,4 @@
+import json
 import sys
 import typing
 from dataclasses import dataclass
@@ -1149,6 +1150,12 @@ def test_config_dict_with_list_of_tuple_incomplete_element(points):
         app([], exit_on_error=False, print_error=False)
 
 
+@dataclass
+class _Segment:
+    start: tuple[int, int]
+    length: int
+
+
 @pytest.mark.parametrize(
     "hint, value, expected",
     [
@@ -1157,6 +1164,7 @@ def test_config_dict_with_list_of_tuple_incomplete_element(points):
         (tuple[str, tuple[int, int]], ["[0, 1]", [2, 3]], ("[0, 1]", (2, 3))),
         (tuple[tuple[tuple[int, int], str], int | None], [[[0, 1], "a"], None], (((0, 1), "a"), None)),
         (tuple[tuple[int | None, int], int], [[None, 1], 2], ((None, 1), 2)),
+        (tuple[_Segment, int], [[[1, 2], 3], 4], (_Segment((1, 2), 3), 4)),
         (
             dict[str, tuple[tuple[int, int], str]],
             {"a": [[0, 1], "x"], "b": [[2, 3], "y"]},
@@ -1186,6 +1194,34 @@ def test_config_dict_with_nested_tuple_wrong_length(box):
 
     with pytest.raises(CoercionError, match="expected 4"):
         app([], exit_on_error=False, print_error=False)
+
+
+def test_config_dict_with_list_of_nested_tuple_wrong_length():
+    """Values don't move from one nested tuple of an element to another."""
+    app = App(config=Dict({"boxes": [[[0, 1, 2], [3]]]}), result_action="return_value")
+
+    @app.default
+    def main(boxes: list[tuple[tuple[int, int], tuple[int, int]]]):
+        return boxes
+
+    with pytest.raises(CoercionError, match="expected multiple of 4"):
+        app([], exit_on_error=False, print_error=False)
+
+
+def test_config_dict_with_nested_tuple_value_converter():
+    """The converter of a dict's values gets one token per config element."""
+
+    def convert_box(type_, tokens):
+        inner, last = (json.loads(token.value) for token in tokens)
+        return tuple(inner), last
+
+    app = App(config=Dict({"boxes": {"a": [[0, 1], 2]}}), result_action="return_value")
+
+    @app.default
+    def main(*, boxes: dict[str, Annotated[tuple[tuple[int, int], int], Parameter(converter=convert_box)]]):
+        return boxes
+
+    assert app([], exit_on_error=False, print_error=False) == {"a": ((0, 1), 2)}
 
 
 def test_config_dict_with_set_type():
@@ -2271,3 +2307,30 @@ def test_json_dataclass_dict_key_with_dot():
         return v
 
     assert app(["--v", '{"versions": {"3.11": "a"}}'], exit_on_error=False) == _Versions({"3.11": "a"})
+
+
+def test_config_dict_of_pydantic_models_nested_tuple():
+    """The fields of a model below a dict key get whole config elements."""
+    pydantic = pytest.importorskip("pydantic")
+
+    class Shape(pydantic.BaseModel):
+        segment: tuple[tuple[int, int], int]
+
+    app = App(config=Dict({"shapes": {"x": {"segment": [[1, 2], 3]}}}), result_action="return_value")
+
+    @app.default
+    def main(*, shapes: dict[str, Shape]):
+        return shapes
+
+    assert app([]) == {"x": Shape(segment=((1, 2), 3))}
+
+
+def test_config_dict_mapping_for_tuple_value():
+    app = App(config=Dict({"boxes": {"a": {"x": 1, "y": 2}}}), result_action="return_value")
+
+    @app.default
+    def main(*, boxes: dict[str, tuple[tuple[int, int], int]]):
+        return boxes
+
+    with pytest.raises(CoercionError):
+        app([], exit_on_error=False, print_error=False)

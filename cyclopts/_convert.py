@@ -8,6 +8,7 @@ import sys
 import typing
 from collections import deque
 from collections.abc import Callable, Iterable, Mapping, Sequence
+from contextlib import suppress
 from datetime import date, datetime, time, timedelta, timezone
 from decimal import Decimal
 from enum import Enum, Flag
@@ -426,6 +427,62 @@ def _get_converter(type_: Any) -> Callable[[Any, str], Any]:
     return _construct
 
 
+def _json_tuple_values(hint: Any, value: list, count: int) -> list:
+    """Flatten the nested multi-token members of a JSON list into the ``count`` values that ``hint`` takes.
+
+    E.g. ``[[1, 2], 3]`` for ``tuple[tuple[int, int], int]``, or for a class with such fields.
+    A list of the wrong length is left alone, so its values don't move into the next member.
+    """
+    if len(value) == count:
+        return value
+    hint = resolve(hint)
+    if get_origin(hint) is tuple:
+        members = get_args(hint)
+    else:
+        # The fields that ``token_count`` counts.
+        members = [field_info.hint for field_info in get_field_infos(hint).values() if field_info.required]
+    if ... in members or len(members) != len(value):
+        return value
+    out = []
+    for member, x in zip(members, value, strict=True):
+        tokens_per_element, consume_all = token_count(member)
+        values = [x]
+        if isinstance(x, list) and tokens_per_element > 1 and not consume_all:
+            values = _json_tuple_values(member, x, tokens_per_element)
+        out.extend(values if len(values) == tokens_per_element else [x])
+    return out
+
+
+def _split_config_arrays(type_: Any, tokens: "Sequence[Token]") -> "Sequence[Token]":
+    """Split the nested arrays of a config array for the tuple ``type_`` into one token per value.
+
+    The command line supplies one token per value, but a config array has one token per element.
+    An array of the wrong length is left whole, so that converting ``tokens`` reports it.
+    """
+    import json
+
+    members = get_args(type_)
+    if len(members) != len(tokens):
+        return tokens
+    out = []
+    for member, token in zip(members, tokens, strict=True):
+        count, consume_all = token_count(member)
+        values = None
+        # Only config tokens have an ``_option_name``.
+        if count > 1 and not consume_all and token._option_name is not None and token.value.startswith("["):
+            with suppress(json.JSONDecodeError):
+                values = _json_tuple_values(member, json.loads(token.value), count)
+        if values is None or len(values) != count:
+            out.append(token)
+            continue
+        for x in values:
+            if x is None:
+                out.append(token.evolve(value="", implicit_value=None))
+            else:
+                out.append(token.evolve(value=json.dumps(x) if isinstance(x, dict | list) else str(x)))
+    return out
+
+
 def _convert_tuple(
     type_: type[Any],
     *tokens: "Token",
@@ -458,6 +515,8 @@ def _convert_tuple(
         )
     else:
         # Fixed-length tuple
+        if inner_token_count != len(tokens):
+            tokens = tuple(_split_config_arrays(type_, tokens))
         if inner_token_count != len(tokens):
             raise CoercionError(
                 msg=f"Incorrect number of arguments: expected {inner_token_count} but got {len(tokens)}."
@@ -1332,6 +1391,8 @@ def _convert_entry(
         if cparam is not None and cparam.converter is not None:
             converted = _call_value_converter(cparam, type_, tokens)
             return _apply_validators(Annotated[(type_, *annotations_)], converted)
+        if isinstance(tokens, dict):
+            raise ValueError
         out = convert_tuple(type_, *tokens)  # pyright: ignore
         if annotations_:
             out = _apply_validators(Annotated[(type_, *annotations_)], out)

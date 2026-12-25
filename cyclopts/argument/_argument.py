@@ -1,7 +1,6 @@
 """Argument class and related functionality."""
 
 import inspect
-import itertools
 import operator
 import os
 import re
@@ -19,6 +18,7 @@ from cyclopts._convert import (
     _abstract_to_concrete_type_mapping,
     _bool,
     _convert_entry,
+    _json_tuple_values,
     _timedelta,
     _validate_json_extra_keys,
     create_empty_instance,
@@ -122,61 +122,6 @@ def _is_json_list(value: str) -> bool:
 
 def _contains_dict(value: Any) -> bool:
     return isinstance(value, dict) or (isinstance(value, list) and any(_contains_dict(x) for x in value))
-
-
-def _json_tuple_values(hint: Any, value: list, count: int) -> list:
-    """Flatten the nested multi-token members of a JSON list into the ``count`` values that ``hint`` takes.
-
-    E.g. ``[[1, 2], 3]`` for ``tuple[tuple[int, int], int]``, or for a class with such fields.
-    """
-    if len(value) == count:
-        return value
-    hint = resolve(hint)
-    if get_origin(hint) is tuple:
-        members = get_args(hint)
-    else:
-        # The fields that ``token_count`` counts.
-        members = [field_info.hint for field_info in get_field_infos(hint).values() if field_info.required]
-    if ... in members or len(members) != len(value):
-        return value
-    out = []
-    for member, x in zip(members, value, strict=True):
-        tokens_per_element, consume_all = token_count(member)
-        if isinstance(x, list) and x and tokens_per_element > 1 and not consume_all:
-            out.extend(_json_tuple_values(member, x, tokens_per_element))
-        else:
-            out.append(x)
-    return out
-
-
-def _expand_tuple_tokens(hint: Any, tokens: list[Token]) -> list[Token]:
-    """Expand the config ``tokens`` that hold a nested tuple of the tuple ``hint``.
-
-    A nested array of the wrong length is left alone, so that converting ``tokens`` reports it.
-    """
-    hint = resolve(hint)
-    members = get_args(hint)
-    if get_origin(hint) is not tuple or ... in members or len(members) != len(tokens):
-        return tokens
-    out = []
-    for member, token in zip(members, tokens, strict=True):
-        count, consume_all = token_count(member)
-        # Only config tokens have an ``_option_name``.
-        if count > 1 and not consume_all and token._option_name is not None and _is_json_list(token.value):
-            import json
-
-            values = [
-                token.evolve(value="", implicit_value=None)
-                if x is None
-                else token.evolve(value=json.dumps(x) if isinstance(x, dict | list) else str(x))
-                for x in json.loads(token.value)
-            ]
-            values = _expand_tuple_tokens(member, values)
-            if len(values) == count:
-                out.extend(values)
-                continue
-        out.append(token)
-    return out
 
 
 @define(kw_only=True)
@@ -1098,8 +1043,6 @@ class Argument:
             keyword = {}
 
             expanded_tokens = self._expand_json_list_tokens(self.tokens)
-            if self.parameter.converter is None:
-                expanded_tokens = self._expand_config_tuple_tokens(expanded_tokens)
             if self.parameter.choices:
                 expanded_tokens = self._validate_choices(expanded_tokens)
             for token in expanded_tokens:
@@ -1618,16 +1561,6 @@ class Argument:
                     out.append(token.evolve(value=json.dumps(element)))
                 else:
                     out.append(token.evolve(value=str(element)))
-        return out
-
-    def _expand_config_tuple_tokens(self, tokens: Sequence[Token]) -> list[Token]:
-        """Split the nested tuples of a config array into one token per value, like on the command line.
-
-        E.g. ``[[1, 2], 3]`` for ``tuple[tuple[int, int], int]`` has the tokens ``[1, 2]`` and ``3``.
-        """
-        out = []
-        for keys, group in itertools.groupby(tokens, key=lambda token: token.keys):
-            out.extend(_expand_tuple_tokens(_hint_at_keys(self.hint, keys), list(group)))
         return out
 
     def _json_list_values(self, token: Token, parsed_json: list) -> list:
