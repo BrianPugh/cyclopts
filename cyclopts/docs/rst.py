@@ -427,6 +427,9 @@ def generate_rst_docs(
             if panel.title:
                 lines.append(f"**{panel.title}:**")
                 lines.append("")
+            if panel_desc := extract_text(panel.description, None):
+                lines.append(panel_desc)
+                lines.append("")
 
             # Render commands as RST definition list
             for entry in filtered_entries:

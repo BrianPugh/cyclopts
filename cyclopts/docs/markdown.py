@@ -490,6 +490,8 @@ def generate_markdown_docs(
                 if filtered_entries:
                     if panel.title:
                         lines.append(f"**{panel.title}**:\n")
+                    if panel_desc := extract_text(panel.description, None):
+                        lines.append(f"{panel_desc}\n")
 
                     # Render command entries with hyperlinks to their sections
                     for entry in filtered_entries:
@@ -663,6 +665,8 @@ def generate_markdown_docs(
                                 if command_entries:
                                     if panel.title:
                                         lines.append(f"**{panel.title}**:\n")
+                                    if panel_desc := extract_text(panel.description, None):
+                                        lines.append(f"{panel_desc}\n")
                                     lines.extend(command_entries)
                                     lines.append("")
                             else:

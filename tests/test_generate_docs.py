@@ -7,7 +7,7 @@ from typing import Annotated
 
 import pytest
 
-from cyclopts import App, Parameter
+from cyclopts import App, Group, Parameter
 
 
 def test_generate_docs_simple_app():
@@ -591,6 +591,32 @@ def test_generate_docs_with_aliases():
     assert "Start the server" in docs
     # Note: Aliases might not be shown in current implementation
     # This is acceptable as the main command name is shown
+
+
+@pytest.mark.parametrize("fmt", ["markdown", "rst", "html"])
+def test_generate_docs_command_group_help(fmt):
+    """A command group's help is shown between its title and its commands, like in ``--help``."""
+    app = App(name="myapp")
+    db = App(name="db", group=Group("Storage", help="Commands that touch the disk."))
+    app.command(db)
+
+    @db.default
+    def status():
+        """Show the status."""
+
+    @db.command(group=Group("Danger", help="Commands that can't be undone."))
+    def drop():
+        """Drop all tables."""
+
+    # HTML escapes the apostrophe.
+    actual = app.generate_docs(output_format=fmt).replace("&#x27;", "'")
+    for title, group_help, command_help in [
+        ("Storage", "Commands that touch the disk.", "Show the status."),
+        ("Danger", "Commands that can't be undone.", "Drop all tables."),
+    ]:
+        assert actual.count(group_help) == 1
+        _, after_title = actual.split(title, 1)
+        assert after_title.index(group_help) < after_title.index(command_help)
 
 
 def test_generate_docs_with_meta_app():
