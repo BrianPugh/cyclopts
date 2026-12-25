@@ -23,6 +23,7 @@ from cyclopts import (
     UnknownCommandError,
     UnknownOptionError,
     ValidationError,
+    types,
 )
 from cyclopts._convert import convert
 from cyclopts.panel import CycloptsPanel
@@ -586,6 +587,29 @@ def test_validation_error_str_parity_with_argument_and_source():
     e.verbose = False
 
     assert str(e) == 'Invalid value "-2" for BAR provided by test. Value must be positive.'
+
+
+@pytest.mark.parametrize(
+    "type_, tokens, expected",
+    [
+        (types.PositiveInt, ["-1"], 'Invalid value "-1". Must be > 0.'),
+        (list[types.PositiveInt], ["1", "-1"], 'Invalid value "-1". Must be > 0.'),
+    ],
+)
+def test_validation_error_str_from_convert(type_, tokens, expected):
+    """Without a bound argument, only the value and the validator's message are known."""
+    with pytest.raises(ValidationError) as ei:
+        convert(type_, tokens)
+    e = ei.value
+    e.verbose = False
+
+    assert str(e) == expected
+    assert e.__rich__().plain == expected
+    assert ("-1", "bold red") in _spans(e.__rich__())
+
+
+def test_validation_error_str_without_context():
+    assert str(ValidationError(exception_message="Must be > 0.", verbose=False)) == "Must be > 0."
 
 
 def test_validation_error_rich_styles_value_name_source_and_appended_message():
