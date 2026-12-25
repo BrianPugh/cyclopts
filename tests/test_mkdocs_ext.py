@@ -452,6 +452,24 @@ class TestProcessDirectives:
         options_override = DirectiveOptions.from_directive_block(directive_text_with_level, default_heading_level=3)
         assert options_override.heading_level == 4
 
+    def test_default_heading_level_does_not_override_dashed_keys(self):
+        """The dashed spelling of an option takes priority over the plugin default."""
+        from cyclopts.ext.mkdocs import DirectiveOptions
+
+        directive_text = textwrap.dedent(
+            """\
+            ::: cyclopts
+                module: config_test_app:app
+                heading-level: 4
+                max-heading-level: 5
+            """
+        )
+
+        options = DirectiveOptions.from_directive_block(
+            directive_text, default_heading_level=2, default_max_heading_level=6
+        )
+        assert (options.heading_level, options.max_heading_level) == (4, 5)
+
     def test_no_root_title_in_output(self, importable_tmp_path):
         """Test that the root app title is not included in generated docs."""
         module_file = importable_tmp_path / "no_title_app.py"

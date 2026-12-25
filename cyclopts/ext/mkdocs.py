@@ -85,14 +85,15 @@ class DirectiveOptions:
         if "module" not in options:
             raise ValueError('The "module" option is required for ::: cyclopts directive')
 
-        if default_heading_level is not None:
-            options.setdefault("heading_level", default_heading_level)
-
-        if default_max_heading_level is not None:
-            options.setdefault("max_heading_level", default_max_heading_level)
-
         # Convert keys with dashes to underscores
         normalized_options = {key.replace("-", "_"): value for key, value in options.items()}
+
+        # Apply defaults after normalization, so that they do not override the dashed spelling.
+        if default_heading_level is not None:
+            normalized_options.setdefault("heading_level", default_heading_level)
+
+        if default_max_heading_level is not None:
+            normalized_options.setdefault("max_heading_level", default_max_heading_level)
 
         try:
             return cls(**normalized_options)
