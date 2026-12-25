@@ -555,7 +555,7 @@ class Argument:
             return False
         if self.parameter.json_list is not None:
             return self.parameter.json_list
-        hint = resolve_optional(self.hint)
+        hint = resolve_optional(_hint_at_keys(self.hint, keys))
         for arg in get_args(hint) or (str,):
             if contains_hint(arg, str):
                 return False
@@ -1565,7 +1565,10 @@ class Argument:
         """Split JSON-list tokens into one token per element."""
         out = []
         for token in tokens:
-            if not self._should_attempt_json_list(token):
+            if not self._should_attempt_json_list(token, token.keys):
+                out.append(token)
+                continue
+            if token._option_name is not None and token.keys and self.token_count(token.keys)[0] <= 1:
                 out.append(token)
                 continue
             import json
@@ -1577,6 +1580,15 @@ class Argument:
             if not isinstance(parsed_json, list):
                 raise CoercionError(token=token, target_type=self.hint)
             if not parsed_json:
+                if token.keys and self.token_count(token.keys)[0] > 1:
+                    raise CoercionError(
+                        msg=(
+                            f"Incorrect number of arguments: expected multiple of "
+                            f"{self.token_count(token.keys)[0]} but got an empty list."
+                        ),
+                        token=token,
+                        argument=self,
+                    )
                 out.append(token.evolve(value="", implicit_value=[]))
             for element in self._json_list_values(token, parsed_json):
                 if element is None:

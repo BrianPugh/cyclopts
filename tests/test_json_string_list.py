@@ -899,3 +899,95 @@ def test_json_null_for_nested_model_and_collection_fields(app, assert_parse_args
         assert_parse_args(main, ["--xs", f"[{payload}]"], xs=[expected])
     else:
         assert_parse_args(main, ["--xs", payload], xs=expected)
+
+
+@pytest.mark.parametrize(
+    "annotation, payload, expected",
+    [
+        (dict[str, list[tuple[int, int]]], '{"a": [[1, 2], [3, 4]]}', {"a": [(1, 2), (3, 4)]}),
+        (dict[str, set[tuple[int, int]]], '{"a": [[1, 2], [3, 4]]}', {"a": {(1, 2), (3, 4)}}),
+        (dict[str, tuple[tuple[int, int], ...]], '{"a": [[1, 2], [3, 4]]}', {"a": ((1, 2), (3, 4))}),
+        (
+            dict[str, list[tuple[tuple[int, int], int]]],
+            '{"a": [[[1, 2], 3], [[4, 5], 6]]}',
+            {"a": [((1, 2), 3), ((4, 5), 6)]},
+        ),
+        (
+            dict[str, list[tuple[int, int]] | None],
+            '{"a": [[1, 2], [3, 4]], "b": null}',
+            {"a": [(1, 2), (3, 4)], "b": None},
+        ),
+    ],
+    ids=["list", "set", "tuple", "nested_tuple", "optional_value"],
+)
+def test_dict_value_json_list_of_tuples(app, assert_parse_args, monkeypatch, annotation, payload, expected):
+    @app.default
+    def main(*, items: Annotated[annotation, Parameter(env_var="ITEMS")]):  # pyright: ignore[reportInvalidTypeForm]
+        pass
+
+    assert_parse_args(main, ["--items", payload], items=expected)
+
+    monkeypatch.setenv("ITEMS", payload)
+    assert_parse_args(main, [], items=expected)
+
+
+@pytest.mark.parametrize(
+    "annotation, payload, expected",
+    [
+        (dict[str, list[tuple[int, int]]], '{"a": [[1, 2], [3, 4]]}', {"a": [(1, 2), (3, 4)]}),
+        (dict[str, set[tuple[int, int]]], '{"a": [[1, 2], [3, 4]]}', {"a": {(1, 2), (3, 4)}}),
+        (
+            dict[str, list[tuple[tuple[int, int], int]]],
+            '{"a": [[[1, 2], 3], [[4, 5], 6]]}',
+            {"a": [((1, 2), 3), ((4, 5), 6)]},
+        ),
+    ],
+    ids=["list", "set", "nested_tuple"],
+)
+def test_dict_value_config_and_keyed_list_of_tuples(app, assert_parse_args, tmp_path, annotation, payload, expected):
+    import json
+
+    from cyclopts import App, config
+
+    cfg = tmp_path / "cfg.json"
+    cfg.write_text(json.dumps({"items": json.loads(payload)}))
+
+    @app.default
+    def main(*, items: annotation):  # pyright: ignore[reportInvalidTypeForm]
+        pass
+
+    assert_parse_args(main, ["--items.a", payload.split('"a": ', 1)[1].rstrip("}")], items=expected)
+
+    app_cfg = App(config=config.Json(cfg))
+    app_cfg.default(main)
+    _, bound, _ = app_cfg.parse_args([])
+    assert bound.arguments["items"] == expected
+
+
+@pytest.mark.parametrize(
+    "annotation, payload",
+    [
+        (dict[str, list[tuple[int, int]]], '{"a": [[]]}'),
+        (dict[str, list[tuple[int, int]]], '{"a": [[1]]}'),
+        (dict[str, list[int]], '{"a": [[1, 2]]}'),
+    ],
+    ids=["empty_tuple", "incomplete_tuple", "nested_list_for_scalar"],
+)
+def test_dict_value_invalid_nested_json_list_raises(app, tmp_path, annotation, payload):
+    import json
+
+    from cyclopts import App, config
+
+    @app.default
+    def main(*, items: annotation):  # pyright: ignore[reportInvalidTypeForm]
+        pass
+
+    with pytest.raises(CycloptsError):
+        app(["--items", payload], exit_on_error=False)
+
+    cfg = tmp_path / "cfg.json"
+    cfg.write_text(json.dumps({"items": json.loads(payload)}))
+    app_cfg = App(config=config.Json(cfg))
+    app_cfg.default(main)
+    with pytest.raises(CycloptsError):
+        app_cfg([], exit_on_error=False)

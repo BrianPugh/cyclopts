@@ -1158,6 +1158,30 @@ def _lone_token(tokens: Sequence[str] | Sequence["Token"] | NestedCliArgs) -> "T
     return None
 
 
+def _expand_json_object_list(value_type: Any, value: list, token: "Token") -> list[Any]:
+    """Flatten nested JSON lists for multi-token elements of a dict's container value type."""
+    resolved = resolve_optional(value_type)
+    origin = get_origin(resolved) or resolved
+    origin = _abstract_to_concrete_type_mapping.get(origin, origin)
+    if origin not in ITERABLE_TYPES:
+        return value
+    count, consume_all = token_count(resolved)
+    if not consume_all or count <= 1 or not all(isinstance(x, list) for x in value):
+        return value
+    if [] in value:
+        raise CoercionError(
+            msg=f"Incorrect number of arguments: expected multiple of {count} but got an empty list.",
+            token=token,
+            target_type=resolved,
+        )
+    from cyclopts.argument._argument import _contains_dict, _json_tuple_values
+
+    if _contains_dict(value):
+        return value
+    element_hint = next(iter(get_args(resolved)), Any)
+    return [item for element in value for item in _json_tuple_values(element_hint, element, count)]
+
+
 def _json_object_tokens(token: "Token", type_: Any, value_type: Any) -> dict[str, Any]:
     """Split a JSON-object token for a ``dict[...]`` type into per-key tokens, like a config file's."""
     import json
@@ -1185,7 +1209,7 @@ def _json_object_tokens(token: "Token", type_: Any, value_type: Any) -> dict[str
             raise CoercionError(token=to_token(key, 0, value), target_type=value_type)
 
     return {
-        key: [to_token(key, i, v) for i, v in enumerate(value)]
+        key: [to_token(key, i, v) for i, v in enumerate(_expand_json_object_list(value_type, value, token))]
         if isinstance(value, list) and value
         else [to_token(key, 0, value)]
         for key, value in data.items()
