@@ -1158,28 +1158,16 @@ def _lone_token(tokens: Sequence[str] | Sequence["Token"] | NestedCliArgs) -> "T
     return None
 
 
-def _expand_json_object_list(value_type: Any, value: list, token: "Token") -> list[Any]:
-    """Flatten nested JSON lists for multi-token elements of a dict's container value type."""
-    resolved = resolve_optional(value_type)
-    origin = get_origin(resolved) or resolved
-    origin = _abstract_to_concrete_type_mapping.get(origin, origin)
-    if origin not in ITERABLE_TYPES:
-        return value
-    count, consume_all = token_count(resolved)
-    if not consume_all or count <= 1 or not all(isinstance(x, list) for x in value):
-        return value
-    if [] in value:
-        raise CoercionError(
-            msg=f"Incorrect number of arguments: expected multiple of {count} but got an empty list.",
-            token=token,
-            target_type=resolved,
-        )
-    from cyclopts.argument._argument import _contains_dict, _json_tuple_values
+def _expand_json_object_list(value_type: Any, value: list, token: "Token") -> list:
+    """Flatten the multi-token elements of a JSON list, e.g. ``[[1, 2], [3, 4]]`` for ``list[tuple[int, int]]``."""
+    from cyclopts.argument._argument import _flatten_json_list
 
-    if _contains_dict(value):
+    hint = resolve(value_type)
+    origin = get_origin(hint)
+    count, consume_all = token_count(value_type)
+    if not consume_all or _abstract_to_concrete_type_mapping.get(origin, origin) not in ITERABLE_TYPES:
         return value
-    element_hint = next(iter(get_args(resolved)), Any)
-    return [item for element in value for item in _json_tuple_values(element_hint, element, count)]
+    return _flatten_json_list(hint, value, count, token)
 
 
 def _json_object_tokens(token: "Token", type_: Any, value_type: Any) -> dict[str, Any]:
@@ -1209,7 +1197,10 @@ def _json_object_tokens(token: "Token", type_: Any, value_type: Any) -> dict[str
             raise CoercionError(token=to_token(key, 0, value), target_type=value_type)
 
     return {
-        key: [to_token(key, i, v) for i, v in enumerate(_expand_json_object_list(value_type, value, token))]
+        key: [
+            to_token(key, i, v)
+            for i, v in enumerate(_expand_json_object_list(value_type, value, to_token(key, 0, value)))
+        ]
         if isinstance(value, list) and value
         else [to_token(key, 0, value)]
         for key, value in data.items()
