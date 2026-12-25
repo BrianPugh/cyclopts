@@ -6,15 +6,14 @@ from cyclopts._markup import extract_text
 from cyclopts.docs.base import (
     adjust_filters_for_subcommand,
     extract_description,
-    extract_usage,
     generate_anchor,
     get_app_info,
     is_all_builtin_flags,
     iterate_commands,
     normalize_command_filters,
+    render_usage,
     should_include_command,
     should_show_usage,
-    usage_display_chain,
 )
 
 if TYPE_CHECKING:
@@ -329,26 +328,7 @@ def generate_rst_docs(
         # nowhere else. See #923.
         suppressed_root = no_root_title and not command_chain
         if not suppressed_root or app.default_command is not None:
-            usage = extract_usage(app)
-            usage_text = None
-            if usage:
-                if isinstance(usage, str):
-                    usage_text = usage
-                else:
-                    usage_text = extract_text(usage, None, preserve_markup=False)
-
-                # Root Usage-line name substitution; None leaves a custom app.usage intact. See #910.
-                root_name = app_name if app.usage is None else None
-                display_chain = usage_display_chain(command_chain, usage_name, root_name)
-
-                # Format usage with the display chain when one is present
-                if display_chain:
-                    parts = usage_text.split(None, 1)
-                    if len(parts) > 1:
-                        usage_text = f"{' '.join(display_chain)} {parts[1]}"
-                    else:
-                        usage_text = " ".join(display_chain)
-
+            usage_text = render_usage(app, command_chain, usage_name, app_name)
             if usage_text:
                 # Use literal block with double colon
                 lines.append("::")

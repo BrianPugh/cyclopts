@@ -1189,3 +1189,30 @@ def test_generate_docs_unnamed_app_uses_module_name_not_argv(importable_tmp_path
     md = app.generate_docs(output_format="markdown")
     assert "sphinx-build" not in md
     assert "docstool COMMAND" in md
+
+
+@pytest.mark.parametrize("output_format", ["markdown", "rst", "html"])
+@pytest.mark.parametrize("usage_name", [None, "uv run mytool"])
+def test_generate_docs_usage_multi_word_program_name(monkeypatch, output_format, usage_name):
+    """A program name containing spaces must be replaced as a whole in ``Usage:`` lines."""
+    # Simulate documentation being built via ``python -m sphinx``.
+    monkeypatch.setattr("cyclopts.core._default_app_name", lambda: "python -m sphinx")
+    monkeypatch.setattr("cyclopts.help.help._default_app_name", lambda: "python -m sphinx")
+
+    app = App(name="python -m mytool")
+
+    @app.default
+    def main(src: str):
+        pass
+
+    @app.command
+    def build(src: str):
+        pass
+
+    actual = app.generate_docs(output_format=output_format, usage_name=usage_name)
+    root = usage_name or "python -m mytool"
+    usage_lines = [line for line in actual.splitlines() if line.endswith((" SRC", " SRC</pre>"))]
+    assert [line.split("$ ")[-1].removesuffix("</pre>").strip() for line in usage_lines] == [
+        f"{root} COMMAND SRC",
+        f"{root} build SRC",
+    ]
