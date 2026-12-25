@@ -498,26 +498,6 @@ def extract_description(app: "App", help_format: str) -> Any | None:
     return description
 
 
-def extract_usage(app: "App") -> Any | None:
-    """Extract usage string.
-
-    Parameters
-    ----------
-    app : App
-        The App instance.
-
-    Returns
-    -------
-    Optional[Any]
-        The extracted usage object, or None.
-    """
-    if app.usage is not None:
-        return app.usage if app.usage else None
-
-    # The docs formatters always render row metavars, so the usage line must too.
-    return format_usage(app, [], show_metavar=True)
-
-
 def format_usage_line(usage_text: str, command_chain: list[str], prefix: str = "") -> str:
     """Format usage line with proper command path.
 
@@ -552,6 +532,43 @@ def format_usage_line(usage_text: str, command_chain: list[str], prefix: str = "
         usage_line = f"{prefix} {usage_text}" if prefix else usage_text
 
     return usage_line.strip()
+
+
+def render_usage(
+    app: "App",
+    command_chain: list[str],
+    usage_name: str | None,
+    root_name: str | None = None,
+    prefix: str = "",
+) -> str:
+    """Render the usage line of an app for generated documentation.
+
+    Parameters
+    ----------
+    app : App
+        The App instance.
+    command_chain : list[str]
+        The logical command chain (root app name first); empty at the root.
+    usage_name : str | None
+        Explicit root override; see :func:`usage_display_chain`.
+    root_name : str | None
+        Documentation name of the root app. Ignored for a custom ``app.usage``,
+        whose first word is not necessarily the app name.
+    prefix : str
+        Optional prefix for the usage line (e.g., "$").
+
+    Returns
+    -------
+    str
+        The usage line; empty if the app suppresses it.
+    """
+    if app.usage is not None:
+        return format_usage_line(app.usage, usage_display_chain(command_chain, usage_name), prefix)
+
+    display_name = " ".join(usage_display_chain(command_chain, usage_name, root_name))
+    # The docs formatters always render row metavars, so the usage line must too.
+    usage = format_usage(app, [], show_metavar=True, app_name=display_name or None)
+    return f"{prefix} {usage.plain}".strip()
 
 
 def iterate_commands(app: "App", include_hidden: bool = False, resolve_lazy: bool = True):

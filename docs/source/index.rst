@@ -1,3 +1,6 @@
+.. meta::
+   :description: Overview, installation, and a quick start for Cyclopts.
+
 ========
 Cyclopts
 ========

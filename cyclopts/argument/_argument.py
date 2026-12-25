@@ -18,6 +18,7 @@ from cyclopts._convert import (
     _abstract_to_concrete_type_mapping,
     _bool,
     _convert_entry,
+    _flatten_json_list,
     _timedelta,
     _validate_json_extra_keys,
     create_empty_instance,
@@ -35,6 +36,7 @@ from cyclopts.annotations import (
     is_attrs,
     is_bool_flag,
     is_dataclass,
+    is_enum,
     is_enum_flag,
     is_generic_class_alias,
     is_namedtuple,
@@ -111,6 +113,14 @@ def _accepts_type(hint: Any, target: type | tuple[type, ...]) -> bool:
     return is_class_and_subclass(hint, target) or any(_accepts_type(x, target) for x in get_args(hint))
 
 
+def _accepts_any_str(hint: Any) -> bool:
+    """Whether every string is a valid ``hint``; an enum with ``str`` members only accepts its own."""
+    hint = resolve(hint)
+    if is_union(hint):
+        return any(_accepts_any_str(x) for x in get_args(hint))
+    return is_class_and_subclass(hint, str) and not is_enum(hint)
+
+
 def _is_json_list(value: str) -> bool:
     import json
 
@@ -118,59 +128,6 @@ def _is_json_list(value: str) -> bool:
         return isinstance(json.loads(value), list)
     except json.JSONDecodeError:
         return False
-
-
-def _contains_dict(value: Any) -> bool:
-    return isinstance(value, dict) or (isinstance(value, list) and any(_contains_dict(x) for x in value))
-
-
-def _json_tuple_values(hint: Any, value: list, count: int) -> list:
-    """Flatten the nested multi-token members of a JSON list into the ``count`` values that ``hint`` takes.
-
-    E.g. ``[[1, 2], 3]`` for ``tuple[tuple[int, int], int]``, or for a class with such fields.
-    """
-    if len(value) == count:
-        return value
-    hint = resolve(hint)
-    if get_origin(hint) is tuple:
-        members = get_args(hint)
-    else:
-        # The fields that ``token_count`` counts.
-        members = [field_info.hint for field_info in get_field_infos(hint).values() if field_info.required]
-    if ... in members or len(members) != len(value):
-        return value
-    out = []
-    for member, x in zip(members, value, strict=True):
-        tokens_per_element, consume_all = token_count(member)
-        values = [x]
-        if isinstance(x, list) and tokens_per_element > 1 and not consume_all:
-            values = _json_tuple_values(member, x, tokens_per_element)
-        # A list of the wrong length is left alone, so its values don't move into the next member.
-        out.extend(values if len(values) == tokens_per_element else [x])
-    return out
-
-
-def _flatten_json_list(hint: Any, value: list, count: int, token: Token, *, is_element: bool = False) -> list:
-    """The value of each token that a JSON list for ``hint`` expands into, e.g. 4 for ``[[1, 2], [3, 4]]`` as 2 pairs.
-
-    An element of ``hint`` takes ``count`` tokens. With ``is_element``, ``value`` is one element instead of the whole
-    list. ``token`` is the source of ``value``, for errors.
-    """
-    if count <= 1:
-        return value
-    element_hint = next(iter(get_args(resolve(hint))), Any)
-    is_nested = not is_element and all(isinstance(x, list) for x in value) and not _contains_dict(value)
-    out = []
-    for element in value if is_nested else [value]:
-        values = _json_tuple_values(element_hint, element, count)
-        # A lone ``[]`` from a config may also be the string ``"[]"``.
-        if not values and (is_nested or token.keys):
-            raise CoercionError(
-                msg=f"Incorrect number of arguments: expected multiple of {count} but got an empty list.",
-                token=token,
-            )
-        out.extend(values)
-    return out
 
 
 @define(kw_only=True)
@@ -547,7 +504,7 @@ class Argument:
         if self._accepts_keywords:
             if self.parameter.json_dict is not None:
                 return self.parameter.json_dict
-            if contains_hint(self.field_info.annotation, str):
+            if _accepts_any_str(self.field_info.annotation):
                 return False
             return True
 
@@ -582,7 +539,7 @@ class Argument:
             return self.parameter.json_list
         hint = resolve(_hint_at_keys(self.hint, keys))
         for arg in get_args(hint) or (str,):
-            if contains_hint(arg, str):
+            if _accepts_any_str(arg):
                 return False
         if _accepts_type(hint, _TEXT_TYPES):
             # e.g. a file named ``[id].tsx``, or the regular expression ``[a-z]+``.
@@ -1041,6 +998,7 @@ class Argument:
                 name_transform=self.parameter.name_transform,
                 name=self.names[0] if self.names else None,
                 json_dict=self.parameter.json_dict is not False,
+                single_value=True,
             )
 
         assert converter is not None  # Ensure converter is set at this point
@@ -1501,6 +1459,10 @@ class Argument:
         """
         if self._should_attempt_json_dict([value]) or self._should_attempt_json_list([value], keys):
             return [value]
+        if keys:
+            # E.g. split by ``list[str]`` for a key of a ``dict[str, list[str]]``, not by the dict type.
+            hint = _hint_at_keys(self._type_hint_for_key(keys[0]), keys[1:])
+            return self.parameter.env_var_split(hint, value)
         return self.env_var_split(value)
 
     @property

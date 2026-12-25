@@ -6,13 +6,11 @@ from cyclopts._markup import escape_html, extract_text
 from cyclopts.docs.base import (
     build_command_chain,
     extract_description,
-    extract_usage,
     filter_help_entries,
-    format_usage_line,
     iterate_commands,
+    render_usage,
     resolve_doc_root_name,
     unique_anchor,
-    usage_display_chain,
 )
 
 if TYPE_CHECKING:
@@ -490,20 +488,12 @@ def _generate_html_docs(
         lines.append("</div>")
 
     # Add usage section if not suppressed
-    usage = extract_usage(app)
+    usage = render_usage(app, command_chain, usage_name, app_name, prefix="$")
     if usage:
         usage_level = min(heading_level + 1, max_heading_level)
         lines.append(f"<h{usage_level}>Usage</h{usage_level}>")
         lines.append('<div class="usage-block">')
-        if isinstance(usage, str):
-            usage_text = usage
-        else:
-            usage_text = extract_text(usage, None)
-        # Root Usage-line name substitution; None leaves a custom app.usage intact. See #910.
-        root_name = app_name if app.usage is None else None
-        display_chain = usage_display_chain(command_chain, usage_name, root_name)
-        usage_text = format_usage_line(usage_text, display_chain, prefix="$")
-        lines.append(f'<pre class="usage">{escape_html(usage_text)}</pre>')
+        lines.append(f'<pre class="usage">{escape_html(usage)}</pre>')
         lines.append("</div>")
 
     # Get help panels for the current app
@@ -563,7 +553,7 @@ def _generate_html_docs(
                         lines.append(f'<div class="command-description">{escape_html(sub_desc_text)}</div>')
 
                 # Generate usage for subcommand
-                sub_usage = extract_usage(subapp)
+                sub_usage = render_usage(subapp, sub_command_chain, usage_name, prefix="$")
                 if sub_usage:
                     if flatten_commands:
                         usage_heading_level = heading_level + 1
@@ -572,13 +562,7 @@ def _generate_html_docs(
                     usage_heading_level = min(usage_heading_level, max_heading_level)
                     lines.append(f"<h{usage_heading_level}>Usage</h{usage_heading_level}>")
                     lines.append('<div class="usage-block">')
-                    if isinstance(sub_usage, str):
-                        sub_usage_text = sub_usage
-                    else:
-                        sub_usage_text = extract_text(sub_usage, None)
-                    sub_display_chain = usage_display_chain(sub_command_chain, usage_name)
-                    sub_usage_text = format_usage_line(sub_usage_text, sub_display_chain, prefix="$")
-                    lines.append(f'<pre class="usage">{escape_html(sub_usage_text)}</pre>')
+                    lines.append(f'<pre class="usage">{escape_html(sub_usage)}</pre>')
                     lines.append("</div>")
 
                 # Only show subcommand panels if we're in recursive mode

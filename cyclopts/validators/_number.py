@@ -124,8 +124,14 @@ def _is_finite(value: Any) -> bool:
 
 def _remainder(value: Any, divisor: "int | float | Decimal | Fraction") -> Any:
     # Decimal refuses % with float and Fraction, and Decimal % Decimal raises InvalidOperation
-    # once the quotient exceeds the context precision; Fraction is exact in every case.
-    if _is_decimal(value) or _is_decimal(divisor):
+    # once the quotient exceeds the context precision. int % float converts the int to float,
+    # losing precision above 2**53 and raising OverflowError past float range. Fraction is exact
+    # in every case.
+    if (
+        _is_decimal(value)
+        or _is_decimal(divisor)
+        or (isinstance(value, int) and isinstance(divisor, float) and math.isfinite(divisor))
+    ):
         from fractions import Fraction
 
         return Fraction(value) % Fraction(divisor)
