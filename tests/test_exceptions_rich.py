@@ -608,8 +608,22 @@ def test_validation_error_str_from_convert(type_, tokens, expected):
     assert ("-1", "bold red") in _spans(e.__rich__())
 
 
-def test_validation_error_str_without_context():
-    assert str(ValidationError(exception_message="Must be > 0.", verbose=False)) == "Must be > 0."
+def test_validation_error_str_from_root_app_validator(app):
+    """The root default command has no command name to report."""
+
+    def validator(**kwargs):
+        raise ValueError("Must be > 0.")
+
+    app.validator = validator
+
+    @app.default
+    def default(value: int):
+        pass
+
+    with pytest.raises(ValidationError) as ei:
+        app("1", exit_on_error=False, print_error=False)
+
+    assert str(ei.value) == "Must be > 0."
 
 
 def test_validation_error_rich_styles_value_name_source_and_appended_message():
