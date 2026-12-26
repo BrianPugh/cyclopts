@@ -92,6 +92,17 @@ _abstract_to_concrete_type_mapping: dict[Any, type] = {
     os.PathLike: Path,
 }
 
+
+def _container_origin(origin: Any) -> Any:
+    """Map a subclass of a builtin container (e.g. a ``list`` subclass) to that container."""
+    if origin is None or not isinstance(origin, type):
+        return origin
+    for base in (list, set, frozenset, deque):
+        if origin is not base and issubclass(origin, base):
+            return base
+    return origin
+
+
 NestedCliArgs = dict[str, Union[Sequence[str], "NestedCliArgs"]]
 
 
@@ -899,7 +910,7 @@ def _convert(
     convert = partial(_convert, converter=converter, name_transform=name_transform, name=name)
     convert_tuple = partial(_convert_tuple, converter=converter, name_transform=name_transform, name=name)
 
-    origin_type = get_origin(type_)
+    origin_type = _container_origin(get_origin(type_))
     # Normalize abstract origin types to concrete types early
     # (e.g., collections.abc.Set -> set) so we only check ITERABLE_TYPES later
     if origin_type in _abstract_to_concrete_type_mapping:
@@ -1020,7 +1031,12 @@ def _convert(
                 if consume_all:
                     break
 
-            out = origin_type(result)
+            container_type = get_origin(type_) or type_
+            out = (
+                container_type(result)
+                if isinstance(container_type, type) and _container_origin(container_type) is not container_type
+                else origin_type(result)
+            )
         else:
             # Static parsing for non-union element types
             count, _ = token_count(inner_type)
@@ -1041,7 +1057,12 @@ def _convert(
             else:
                 gen = token
             try:
-                out = origin_type(convert(inner_type, e) for e in gen)
+                container_type = get_origin(type_) or type_
+                out = (
+                    container_type(convert(inner_type, e) for e in gen)
+                    if isinstance(container_type, type) and _container_origin(container_type) is not container_type
+                    else origin_type(convert(inner_type, e) for e in gen)
+                )
             except TypeError as e:
                 # Python 3.14 rewords this to "cannot use 'X' as a set element (unhashable type: 'X')".
                 if origin_type in (set, frozenset) and "unhashable type" in str(e):
@@ -1406,7 +1427,7 @@ def _convert_entry(
         concrete_type = _abstract_to_concrete_type_mapping[type_]
         type_ = _implicit_iterable_type_mapping.get(concrete_type, concrete_type)
 
-    origin_type = get_origin(type_)
+    origin_type = _container_origin(get_origin(type_))
     # Normalize abstract origin types to concrete types early
     if origin_type in _abstract_to_concrete_type_mapping:
         origin_type = _abstract_to_concrete_type_mapping[origin_type]
@@ -1797,7 +1818,7 @@ def token_count(
                 return param.n_tokens, consume_all_from_type
 
     type_ = resolved_type
-    origin_type = get_origin(type_)
+    origin_type = _container_origin(get_origin(type_))
     # Normalize abstract origin types to concrete types early
     if origin_type in _abstract_to_concrete_type_mapping:
         origin_type = _abstract_to_concrete_type_mapping[origin_type]
@@ -1806,7 +1827,7 @@ def token_count(
     if type_ in _abstract_to_concrete_type_mapping:
         concrete_type = _abstract_to_concrete_type_mapping[type_]
         type_ = _implicit_iterable_type_mapping.get(concrete_type, concrete_type)
-        origin_type = get_origin(type_)
+        origin_type = _container_origin(get_origin(type_))
 
     if (origin_type or type_) is tuple:
         args = get_args(type_)

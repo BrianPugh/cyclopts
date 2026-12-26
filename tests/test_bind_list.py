@@ -658,3 +658,41 @@ def test_object_type(app, assert_parse_args, hint, cmd, expected):
         pass
 
     assert_parse_args(foo, cmd, expected)
+
+
+class MyList(list):
+    pass
+
+
+class MySet(set):
+    pass
+
+
+class MyFrozenSet(frozenset):
+    pass
+
+
+class MyDeque(collections.deque):
+    pass
+
+
+@pytest.mark.parametrize(
+    "hint, expected",
+    [
+        (MyList[int], MyList([1, 2])),  # pyright: ignore[reportInvalidTypeArguments]
+        (MySet[int], MySet({1, 2})),  # pyright: ignore[reportInvalidTypeArguments]
+        (MyFrozenSet[int], MyFrozenSet({1, 2})),  # pyright: ignore[reportInvalidTypeArguments]
+        (MyDeque[int], MyDeque([1, 2])),  # pyright: ignore[reportInvalidTypeArguments]
+    ],
+)
+@pytest.mark.parametrize("tokens", [["1", "2"], ["--x", "1", "--x", "2"], ["--x", "[1, 2]"]])
+def test_bind_container_subclass(app, hint, expected, tokens):
+    """A subclass of list, set, frozenset or deque converts its elements like the builtin."""
+
+    @app.default
+    def main(x: hint | None = None):  # pyright: ignore[reportInvalidTypeForm]
+        return x
+
+    result = app(tokens, result_action="return_value")
+    assert result == expected
+    assert type(result) is type(expected)
