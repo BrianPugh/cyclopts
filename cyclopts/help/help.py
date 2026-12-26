@@ -1,5 +1,6 @@
 import inspect
 from collections.abc import Iterable, Sequence
+from datetime import timedelta
 from enum import Enum
 from functools import lru_cache, partial
 from typing import (
@@ -31,7 +32,7 @@ from cyclopts.group import Group
 from cyclopts.help.inline_text import InlineText
 from cyclopts.help.silent import SILENT, SilentRich
 from cyclopts.parameter import get_parameters
-from cyclopts.utils import SortHelper, frozen, resolve_callables, slice_to_str
+from cyclopts.utils import SortHelper, frozen, resolve_callables, slice_to_str, timedelta_to_str
 
 if TYPE_CHECKING:
     from rich.console import RenderableType
@@ -758,6 +759,8 @@ def _make_help_entry(argument: "Argument", format: str) -> HelpEntry:
                     formatted_items.append(argument.parameter.name_transform(item.name))
                 elif isinstance(item, str):
                     formatted_items.append(f"'{item}'")
+                elif isinstance(item, timedelta):
+                    formatted_items.append(timedelta_to_str(item))
                 else:
                     formatted_items.append(str(item))
             if isinstance(default_val, tuple):
@@ -771,6 +774,8 @@ def _make_help_entry(argument: "Argument", format: str) -> HelpEntry:
                 default = "{" + ", ".join(formatted_items) + "}"
         elif isinstance(default_val, slice):
             default = slice_to_str(default_val)
+        elif isinstance(default_val, timedelta):
+            default = timedelta_to_str(default_val)
         elif default_val == "":
             default = '""'
         else:
