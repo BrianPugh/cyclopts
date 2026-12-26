@@ -5,11 +5,12 @@ import inspect
 import itertools
 from collections.abc import Callable, Iterable, Sequence
 from functools import partial
-from typing import TYPE_CHECKING, Any, SupportsIndex, TypeVar, get_args, overload
+from typing import TYPE_CHECKING, Any, SupportsIndex, TypeVar, get_args, get_origin, overload
 
 if TYPE_CHECKING:
     from cyclopts.core import App
 
+from cyclopts._convert import _abstract_to_concrete_type_mapping
 from cyclopts.annotations import get_hint_name, is_typeddict, is_union, is_unpack, resolve, resolve_unpack
 from cyclopts.exceptions import (
     CoercionError,
@@ -25,6 +26,14 @@ from cyclopts.token import Token
 from cyclopts.utils import UNSET, is_builtin, is_iterable
 
 from ._argument import Argument
+
+
+def _is_abstract_mapping(argument: Argument) -> bool:
+    hint = argument.resolved_hint
+    members = get_args(hint) if is_union(hint) else (hint,)
+    return any(_abstract_to_concrete_type_mapping.get(get_origin(m) or m) is dict for m in members)
+
+
 from .utils import (
     KIND_PARENT_CHILD_REASSIGNMENT,
     PARAMETER_SUBKEY_BLOCKER,
@@ -428,7 +437,7 @@ class ArgumentCollection(list[Argument]):
                 pending_short_aliases.append(argument)
 
         if positional_index is not None:
-            if not argument._accepts_keywords or argument._enum_flag_type:
+            if not argument._accepts_keywords or argument._enum_flag_type or _is_abstract_mapping(argument):
                 argument.index = positional_index
                 positional_index += 1
 

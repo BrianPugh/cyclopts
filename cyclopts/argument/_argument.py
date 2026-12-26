@@ -294,7 +294,9 @@ class Argument:
             hint_origin = {hint, origin}
 
             field_infos = get_field_infos(hint)
-            if dict in hint_origin:
+            if dict in hint_origin or any(
+                _abstract_to_concrete_type_mapping.get(h) is dict for h in hint_origin if h is not None
+            ):
                 mapping_members.append(hint)
                 self._accepts_keywords = True
                 key_type, val_type = str, str
@@ -424,7 +426,10 @@ class Argument:
     @property
     def _accepts_arbitrary_keywords(self) -> bool:
         args = get_args(self.resolved_hint) if is_union(self.resolved_hint) else (self.resolved_hint,)
-        return any(dict in (arg, get_origin(arg)) for arg in args)
+        return any(
+            dict in (arg, get_origin(arg)) or _abstract_to_concrete_type_mapping.get(get_origin(arg) or arg) is dict
+            for arg in args
+        )
 
     @property
     def show_default(self) -> bool | str | Callable[[Any], str]:
@@ -626,7 +631,10 @@ class Argument:
         out: list[str] = []
         for i, segment in enumerate(trailing):
             resolved_hint = resolve_optional(resolve(hint))
-            if get_origin(resolved_hint) is dict:
+            if (
+                get_origin(resolved_hint) is dict
+                or _abstract_to_concrete_type_mapping.get(get_origin(resolved_hint) or resolved_hint) is dict
+            ):
                 out.append(segment)
                 args = get_args(resolved_hint)
                 hint = args[1] if len(args) > 1 else str
