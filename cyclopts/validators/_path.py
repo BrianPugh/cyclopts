@@ -29,6 +29,19 @@ def _exists(path: pathlib.Path) -> bool:
         raise
 
 
+def _lexists(path: pathlib.Path) -> bool:
+    # Like _exists, but a broken symlink still counts: the name is taken.
+    try:
+        path.lstat()
+    except (FileNotFoundError, NotADirectoryError):
+        return False
+    except OSError as e:
+        if e.errno == errno.ENAMETOOLONG:
+            return False
+        raise
+    return True
+
+
 @frozen(kw_only=True)
 class Path:
     """Assertions on properties of :class:`pathlib.Path`.
@@ -133,7 +146,12 @@ class Path:
             if not isinstance(path, pathlib.Path):
                 return
 
-            if _exists(path):
+            if not self.file_okay and not self.dir_okay and _lexists(path):
+                # The path must not exist at all. _exists() alone misses a
+                # broken symlink (its target is missing) and the is_file() /
+                # is_dir() checks below miss fifos, sockets and devices.
+                raise ValueError(f'"{path}" already exists.')
+            elif _exists(path):
                 if not self.file_okay and path.is_file():
                     if self.dir_okay:
                         raise ValueError(f'Only directory is allowed, but "{path}" is a file.')
