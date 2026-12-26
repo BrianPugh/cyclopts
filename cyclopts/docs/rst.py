@@ -10,6 +10,7 @@ from cyclopts.docs.base import (
     get_app_info,
     is_all_builtin_flags,
     iterate_commands,
+    match_single_filter,
     normalize_command_filters,
     render_usage,
     should_include_command,
@@ -477,20 +478,9 @@ def generate_rst_docs(
             # Determine if this subcommand should skip its preamble
             # Skip preamble when: we're at root, skip_preamble is True, and this is the single target command
             # OR this is an intermediate command on the path to a nested target
-            is_single_target = (
-                not command_chain
-                and skip_preamble
-                and commands_filter is not None
-                and len(commands_filter) == 1
-                and name == commands_filter[0]
-            )
-            is_intermediate_path = (
-                not command_chain
-                and skip_preamble
-                and commands_filter is not None
-                and len(commands_filter) == 1
-                and commands_filter[0].startswith(name + ".")
-            )
+            is_single_target, is_intermediate_path = match_single_filter(name, commands_filter)
+            is_single_target = skip_preamble and is_single_target
+            is_intermediate_path = skip_preamble and is_intermediate_path
 
             # Push subapp onto app_stack - context will stack with recursive call's app_stack([app])
             with subapp.app_stack([app, subapp]):

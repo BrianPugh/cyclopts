@@ -2,7 +2,11 @@
 
 from typing import Literal
 
+import pytest
+
 from cyclopts import App
+from cyclopts.docs.markdown import generate_markdown_docs
+from cyclopts.docs.rst import generate_rst_docs
 
 
 def test_generate_rst_docs_simple_app():
@@ -587,6 +591,28 @@ def test_generate_rst_docs_no_root_title_meta_default_renders_params():
     assert "myapp [ARGS]" not in docs
     assert "myapp COMMAND" not in docs
     assert "myapp build" in docs
+
+
+@pytest.mark.parametrize("generate", [generate_markdown_docs, generate_rst_docs])
+@pytest.mark.parametrize("command", ["db.run-migrations", "db.run_migrations", "run-tasks", "run_tasks"])
+def test_skip_preamble_hyphenated_and_nested_commands(generate, command):
+    app = App(name="myapp")
+    db = App(name="db")
+    app.command(db)
+
+    @db.command
+    def run_migrations():
+        """Target description."""
+
+    @app.command
+    def run_tasks():
+        """Target description."""
+
+    docs = generate(app, commands_filter=[command], skip_preamble=True, generate_toc=False)
+    name = command.replace("_", "-").replace(".", " ")
+    assert f"    myapp {name}" not in docs
+    assert f"```console\nmyapp {name}" not in docs
+    assert "\n\nTarget description." not in docs
 
 
 def test_generate_rst_docs_no_root_title_skip_preamble_hides_root_params():
