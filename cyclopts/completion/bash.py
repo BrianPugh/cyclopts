@@ -746,11 +746,6 @@ def _generate_positional_completion(
         # Rest-owner at index 0 — no case statement needed; the iterable
         # answers every position.
         lines.extend(_emit_one(rest_owner, indent))
-    elif len(head) == 1 and rest_owner is None and head[0].parameter.completer is None and not commands:
-        # Single non-iterable positional — simple case. Completer-backed args
-        # take the case statement below so an already-filled slot doesn't spawn
-        # a useless ``__complete`` subprocess on every TAB.
-        lines.extend(_emit_one(head[0], indent))
     else:
         lines.append(f"{indent}case ${{positional_count}} in")
         for idx, argument in enumerate(head):

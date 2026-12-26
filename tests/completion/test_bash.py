@@ -433,6 +433,39 @@ def test_positional_literal_completion(bash_tester):
     assert tester.validate_script_syntax()
 
 
+@pytest.mark.parametrize("with_option", [False, True])
+def test_single_positional_choices_stop_once_filled(bash_tester, with_option):
+    """A command's only positional offers its choices for one slot, not every word after it."""
+    app = App(name="prog")
+
+    if with_option:
+
+        @app.command(name="cmd")
+        def cmd_with_option(env: Literal["dev", "prod"], *, region: Literal["us", "eu"] = "us"):
+            pass
+
+    else:
+
+        @app.command
+        def cmd(env: Literal["dev", "prod"]):
+            pass
+
+    tester = bash_tester(app, "prog")
+    assert sorted(tester.get_completions("prog cmd ")) == ["dev", "prod"]
+    assert tester.get_completions("prog cmd dev ") == []
+    if with_option:
+        assert sorted(tester.get_completions("prog cmd --region ")) == ["eu", "us"]
+        assert sorted(tester.get_completions("prog cmd --region us ")) == ["dev", "prod"]
+        assert tester.get_completions("prog cmd dev --region us ") == []
+
+
+def test_single_positional_path_stops_once_filled(bash_tester, tmp_path):
+    (tmp_path / "ab.txt").write_text("x")
+    tester = bash_tester(app_positional_path, "pathpos")
+    assert tester.get_completions("pathpos process a") == ["ab.txt"]
+    assert tester.get_completions("pathpos process ab.txt a") == []
+
+
 def test_multiple_positional_literal_position_aware(bash_tester):
     """Test that multiple positional Literals complete position-aware choices.
 
