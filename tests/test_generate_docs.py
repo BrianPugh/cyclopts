@@ -8,6 +8,7 @@ from typing import Annotated
 import pytest
 
 from cyclopts import App, Group, Parameter
+from cyclopts.docs import generate_markdown_docs
 
 
 def test_generate_docs_simple_app():
@@ -179,6 +180,24 @@ def test_generate_docs_non_recursive():
     )
 
     assert actual == expected
+
+
+@pytest.mark.parametrize(
+    "kwargs, expected",
+    [
+        ({"heading_level": 3}, ["### myapp", "#### Table of Contents", "#### myapp db"]),
+        ({"heading_level": 3, "no_root_title": True}, ["### Table of Contents", "### myapp db"]),
+        ({"heading_level": 3, "max_heading_level": 3}, ["### myapp", "### Table of Contents", "### myapp db"]),
+    ],
+)
+def test_generate_docs_toc_heading_follows_heading_level(kwargs, expected):
+    """The Table of Contents heading sits at the level of the top-level command sections."""
+    app = App(name="myapp", help="Main app")
+    app.command(App(name="db", help="Database commands"))
+
+    docs = generate_markdown_docs(app, **kwargs)
+
+    assert [line for line in docs.splitlines() if line.startswith("#")] == expected
 
 
 def test_generate_docs_with_hidden_commands(mocker):
