@@ -1579,7 +1579,10 @@ class Argument:
                     out.append(token.evolve(value=json.dumps(element)))
                 else:
                     out.append(token.evolve(value=str(element)))
-        return out
+        # An empty list adds nothing beside other values for the same key; alone, one of them is the value.
+        filled = {t.keys for t in out if t.implicit_value != []}
+        empties = {t.keys: t for t in out if t.implicit_value == [] and t.keys not in filled}
+        return [t for t in out if t.implicit_value != [] or empties.get(t.keys) is t]
 
     def _validate_choices(self, tokens: Sequence[Token]) -> list[Token]:
         """Reject tokens outside ``Parameter.choices``; rewrite matches to the listed spelling.
