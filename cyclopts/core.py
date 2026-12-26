@@ -2506,16 +2506,20 @@ class App:
             # Prepare panels with their associated groups
             help_panels_with_groups = self._assemble_help_panels(tokens, help_format)
 
+            default_formatter = executing_app.app_stack.resolve("help_formatter", fallback=DefaultFormatter())
+
             # Render prologue
             if help_prologue := executing_app.app_stack.resolve("help_prologue"):
                 from cyclopts.help import InlineText
 
                 prologue = InlineText.from_format(help_prologue, format=help_format)
-                console.print(prologue)
-                console.print()  # Add blank line after prologue
+                if render_prologue := getattr(default_formatter, "render_prologue", None):
+                    render_prologue(console, console.options, prologue)
+                else:
+                    console.print(prologue)
+                    console.print()  # Add blank line after prologue
 
             # Render usage
-            default_formatter = executing_app.app_stack.resolve("help_formatter", fallback=DefaultFormatter())
             if hasattr(default_formatter, "render_usage"):
                 default_formatter.render_usage(console, console.options, usage)
             elif usage:
@@ -2539,9 +2543,12 @@ class App:
             if help_epilogue := executing_app.app_stack.resolve("help_epilogue"):
                 from cyclopts.help import InlineText
 
-                console.print()  # Add blank line before epilogue
                 epilogue = InlineText.from_format(help_epilogue, format=help_format)
-                console.print(epilogue)
+                if render_epilogue := getattr(default_formatter, "render_epilogue", None):
+                    render_epilogue(console, console.options, epilogue)
+                else:
+                    console.print()  # Add blank line before epilogue
+                    console.print(epilogue)
 
     def _assemble_help_panels(
         self,

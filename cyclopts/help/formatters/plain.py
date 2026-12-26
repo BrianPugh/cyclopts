@@ -129,6 +129,26 @@ class PlainFormatter:
         # Add trailing newline for visual separation between panels
         console.print()
 
+    def render_prologue(
+        self,
+        console: "Console",
+        options: "ConsoleOptions",
+        prologue: Any,
+    ) -> None:
+        """Render the prologue.
+
+        Parameters
+        ----------
+        console : ~rich.console.Console
+            Console to render to.
+        options : ~rich.console.ConsoleOptions
+            Console rendering options.
+        prologue : Any
+            The prologue (can be various Rich renderables).
+        """
+        self._print_plain(console, _to_plain_text(prologue, console))
+        console.print()
+
     def render_usage(
         self,
         console: "Console",
@@ -178,6 +198,26 @@ class PlainFormatter:
             if desc_text:
                 self._print_plain(console, desc_text)
                 console.print()
+
+    def render_epilogue(
+        self,
+        console: "Console",
+        options: "ConsoleOptions",
+        epilogue: Any,
+    ) -> None:
+        """Render the epilogue.
+
+        Parameters
+        ----------
+        console : ~rich.console.Console
+            Console to render to.
+        options : ~rich.console.ConsoleOptions
+            Console rendering options.
+        epilogue : Any
+            The epilogue (can be various Rich renderables).
+        """
+        console.print()
+        self._print_plain(console, _to_plain_text(epilogue, console))
 
     def _format_parameter_entry(
         self,

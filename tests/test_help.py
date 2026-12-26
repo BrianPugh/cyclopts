@@ -2593,6 +2593,37 @@ def test_plain_formatter_blocks_fit_console_width(console):
     assert actual == ["  --output STR: Before.", "", "  " + "-" * 68, "", "  After."]
 
 
+def test_plain_formatter_prologue_and_epilogue_have_no_styles(rich_console):
+    app = App(
+        name="test_app",
+        help="Description.",
+        help_prologue="**Note**",
+        help_epilogue="See **the docs** and `test_app run`.",
+        help_formatter="plain",
+        help_format="markdown",
+        version_flags=[],
+    )
+
+    with rich_console.capture() as capture:
+        app(["--help"], console=rich_console, result_action="return_value")
+
+    assert capture.get() == dedent(
+        """\
+        Note
+
+        Usage: test_app
+
+        Description.
+
+        Commands:
+          --help, -h: Display this message and exit.
+
+
+        See the docs and test_app run.
+        """
+    )
+
+
 def test_help_format_group_parameters_sphinx_only_directives(capture_format_group_parameters):
     """Test parameters with only directives and no other text."""
 
