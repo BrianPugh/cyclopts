@@ -650,11 +650,14 @@ API
       Set to :obj:`False` to let :class:`KeyboardInterrupt` propagate normally.
 
    .. attribute:: backend
-      :type: Optional[Literal["asyncio", "trio"]]
+      :type: Optional[Literal["asyncio", "trio"] | Callable[[Coroutine[Any, Any, Any]], Any]]
       :value: None
 
       The async backend to use when executing async commands.
       If not set, attempts to inherit from parenting :class:`.App`, eventually defaulting to ``"asyncio"``.
+      In addition to the built-in ``"asyncio"`` and ``"trio"`` backends, a callable may be supplied.
+      It receives the coroutine created for the async command and must return the command's result,
+      letting you use alternative event loops or configure the built-in one.
 
       Example:
 
@@ -675,6 +678,42 @@ API
       .. code-block:: python
 
          app(backend="trio")  # Override the app's backend for this call
+
+      For example, use :func:`functools.partial` to enable asyncio debug mode, or use the
+      bound :meth:`asyncio.Runner.run` method while you control the runner's lifetime:
+
+      .. code-block:: python
+
+         import asyncio
+         from functools import partial
+
+         from cyclopts import App
+
+         app = App(backend=partial(asyncio.run, debug=True))
+
+         with asyncio.Runner() as runner:
+             app([], backend=runner.run)
+
+      A callable backend is only called for async commands; synchronous commands are executed
+      directly. Callable backends are not used by :meth:`.App.run_async`, which always awaits the
+      command in the caller's existing event loop.
+
+      ``trio.run`` and ``anyio.run`` cannot be passed directly because they take an async function
+      rather than a coroutine. Use ``backend="trio"`` to run commands with trio, and a small wrapper
+      for anyio:
+
+      .. code-block:: python
+
+         import anyio
+
+         from cyclopts import App
+
+         async def await_coroutine(coro):
+             return await coro
+
+         app = App(backend=lambda coro: anyio.run(await_coroutine, coro))
+
+      Use ``cyclopts.AsyncBackend`` to annotate your own variables and parameters that hold a backend.
 
    .. attribute:: result_action
       :type: Literal["return_value", "call_if_callable", "print_non_int_return_int_as_exit_code", "print_str_return_int_as_exit_code", "print_str_return_zero", "print_non_none_return_int_as_exit_code", "print_non_none_return_zero", "return_int_as_exit_code_else_zero", "print_non_int_sys_exit", "sys_exit", "sys_exit_if_non_zero_else_return", "return_none", "return_zero", "print_return_zero", "sys_exit_zero", "print_sys_exit_zero"] | Callable[[Any], Any] | Iterable[Literal[...] | Callable[[Any], Any]] | None

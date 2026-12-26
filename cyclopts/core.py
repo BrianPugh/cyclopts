@@ -75,7 +75,7 @@ if TYPE_CHECKING:
     from cyclopts.help.protocols import HelpFormatter
 
 from cyclopts._result_action import ResultAction, ResultActionSingle, validate_result_action
-from cyclopts._run import _run_maybe_async_command
+from cyclopts._run import AsyncBackend, _run_maybe_async_command
 
 T = TypeVar("T", bound=Callable[..., Any])
 V = TypeVar("V")
@@ -568,7 +568,7 @@ class App:
 
     suppress_keyboard_interrupt: bool = field(default=True, kw_only=True)
 
-    backend: Literal["asyncio", "trio"] | None = field(default=None, kw_only=True)
+    backend: AsyncBackend | None = field(default=None, kw_only=True)
 
     help_formatter: Union[None, Literal["default", "plain"], "HelpFormatter"] = field(
         default=None, converter=help_formatter_converter, kw_only=True
@@ -2237,7 +2237,7 @@ class App:
         help_on_error: bool | None = None,
         verbose: bool | None = None,
         end_of_options_delimiter: str | None = None,
-        backend: Literal["asyncio", "trio"] | None = None,
+        backend: AsyncBackend | None = None,
         result_action: ResultAction | None = None,
         error_formatter: Callable[["CycloptsError"], Any] | None = None,
     ) -> Any:
@@ -2271,10 +2271,12 @@ class App:
             All tokens after this delimiter will be force-interpreted as positional arguments.
             If :obj:`None`, inherits from :attr:`App.end_of_options_delimiter`, eventually defaulting to POSIX-standard ``"--"``.
             Set to an empty string to disable.
-        backend: Literal["asyncio", "trio"] | None
+        backend: AsyncBackend | None
             Override the async backend to use (if an async command is invoked).
             If :obj:`None`, inherits from :attr:`App.backend`, eventually defaulting to "asyncio".
             If passing backend="trio", ensure trio is installed via the extra: `cyclopts[trio]`.
+            A callable backend receives the coroutine created by the async command and
+            returns its result, for example ``asyncio.run``, ``uvloop.run``, or ``runner.run``.
         result_action: ResultAction | None
             Controls how command return values are handled. Can be a predefined literal string
             or a custom callable that takes the result and returns a processed value.
@@ -2319,7 +2321,7 @@ class App:
                 end_of_options_delimiter=end_of_options_delimiter,
             )
 
-            resolved_backend = cast(Literal["asyncio", "trio"], self.app_stack.resolve("backend", fallback="asyncio"))
+            resolved_backend = cast(AsyncBackend, self.app_stack.resolve("backend", fallback="asyncio"))
             try:
                 result = _run_maybe_async_command(command, bound, resolved_backend)
                 return self._handle_result_action(result)
@@ -2340,7 +2342,7 @@ class App:
         help_on_error: bool | None = None,
         verbose: bool | None = None,
         end_of_options_delimiter: str | None = None,
-        backend: Literal["asyncio", "trio"] | None = None,
+        backend: AsyncBackend | None = None,
         result_action: ResultAction | None = None,
         error_formatter: Callable[["CycloptsError"], Any] | None = None,
     ) -> Any:
@@ -2378,10 +2380,9 @@ class App:
             All tokens after this delimiter will be force-interpreted as positional arguments.
             If :obj:`None`, inherits from :attr:`App.end_of_options_delimiter`, eventually defaulting to POSIX-standard ``"--"``.
             Set to an empty string to disable.
-        backend: Literal["asyncio", "trio"] | None
-            Override the async backend to use (if an async command is invoked).
-            If :obj:`None`, inherits from :attr:`App.backend`, eventually defaulting to "asyncio".
-            If passing backend="trio", ensure trio is installed via the extra: `cyclopts[trio]`.
+        backend: AsyncBackend | None
+            Not used for the command itself, which is awaited in the running event loop.
+            Only overrides :attr:`App.backend` for synchronous calls to this app made by the command.
         result_action: ResultAction | None
             Controls how command return values are handled. Can be a predefined literal string
             or a custom callable that takes the result and returns a processed value.
@@ -3221,7 +3222,7 @@ class App:
             quit = [quit]
 
         def default_dispatcher(command, bound, _):
-            resolved_backend = cast(Literal["asyncio", "trio"], self.app_stack.resolve("backend", fallback="asyncio"))
+            resolved_backend = cast(AsyncBackend, self.app_stack.resolve("backend", fallback="asyncio"))
             return _run_maybe_async_command(command, bound, resolved_backend)
 
         if dispatcher is None:

@@ -1,7 +1,7 @@
 import inspect
 from collections.abc import Callable, Coroutine
 from functools import partial
-from typing import TYPE_CHECKING, Any, Literal, TypeVar, assert_never, overload
+from typing import TYPE_CHECKING, Any, Literal, TypeVar, assert_never, get_args, overload
 
 from cyclopts._result_action import ResultAction
 from cyclopts.utils import caller_module_name
@@ -11,6 +11,10 @@ if TYPE_CHECKING:
 
 V = TypeVar("V")
 
+_BackendName = Literal["asyncio", "trio"]
+# A callable backend receives the coroutine created for an async command and returns its result.
+AsyncBackend = _BackendName | Callable[[Coroutine[Any, Any, Any]], Any]
+
 # App will be lazily imported to avoid circular imports
 App = None  # type: ignore[assignment]
 
@@ -18,7 +22,7 @@ App = None  # type: ignore[assignment]
 def _run_maybe_async_command(
     command: Callable,
     bound: inspect.BoundArguments | None = None,
-    backend: Literal["asyncio", "trio"] = "asyncio",
+    backend: AsyncBackend = "asyncio",
 ):
     """Run a command, handling both sync and async cases.
 
@@ -30,8 +34,9 @@ def _run_maybe_async_command(
         The command to execute.
     bound : inspect.BoundArguments | None
         Bound arguments for the command. If None, command is called with no arguments.
-    backend : Literal["asyncio", "trio"]
-        The async backend to use if the command is async.
+    backend : AsyncBackend
+        The async backend to use if the command is async. Either a built-in backend
+        name or a callable accepting the command's coroutine and returning its result.
 
     Returns
     -------
@@ -43,6 +48,12 @@ def _run_maybe_async_command(
             return command()
         else:
             return command(*bound.args, **bound.kwargs)
+
+    if not callable(backend) and backend not in get_args(_BackendName):
+        names = ", ".join(repr(name) for name in get_args(_BackendName))
+        raise TypeError(
+            f"backend must be one of {names}, or a callable that runs a coroutine (e.g. asyncio.run); got {backend!r}."
+        )
 
     if backend == "asyncio":
         import asyncio
@@ -58,6 +69,11 @@ def _run_maybe_async_command(
             return trio.run(command)
         else:
             return trio.run(partial(command, *bound.args, **bound.kwargs))
+    elif callable(backend):
+        if bound is None:
+            return backend(command())
+        else:
+            return backend(command(*bound.args, **bound.kwargs))
     else:  # pragma: no cover
         assert_never(backend)
 
