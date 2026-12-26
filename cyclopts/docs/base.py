@@ -248,6 +248,28 @@ def adjust_filters_for_subcommand(
     return sub_commands_filter, sub_exclude_commands
 
 
+def match_single_filter(name: str, commands_filter: list[str] | None) -> tuple[bool, bool]:
+    """Compare a command with a ``commands_filter`` that selects a single command.
+
+    Parameters
+    ----------
+    name : str
+        The command name.
+    commands_filter : list[str] | None
+        List of commands to include.
+
+    Returns
+    -------
+    tuple[bool, bool]
+        Whether the command is the selected one, and whether it is a parent of it.
+    """
+    if commands_filter is None or len(commands_filter) != 1:
+        return False, False
+    target = commands_filter[0].replace("_", "-")
+    name = name.replace("_", "-")
+    return name == target, target.startswith(name + ".")
+
+
 def resolve_doc_root_name(app: "App") -> str:
     """Resolve the root command name to use in generated documentation.
 
