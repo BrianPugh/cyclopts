@@ -556,6 +556,10 @@ Command with Google-style docstring.
 
 This command demonstrates Google docstring format.
 
+Examples:
+
+    >>> google_style("test", count=5)
+
 **Parameters**:
 
 * `NAME, --name`: The name parameter. **[required]**

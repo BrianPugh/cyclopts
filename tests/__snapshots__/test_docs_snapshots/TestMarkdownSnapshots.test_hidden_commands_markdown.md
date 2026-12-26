@@ -105,6 +105,10 @@ Command with Google-style docstring.
 
 This command demonstrates Google docstring format.
 
+Examples:
+
+    >>> google_style("test", count=5)
+
 ### complex-cli sphinx-style
 
 ```console
