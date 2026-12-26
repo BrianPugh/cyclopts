@@ -191,3 +191,28 @@ def test_path_exists_pure_path_skipped(tmp_path):
     """A pure path has no filesystem, so ``exists``/``file_okay``/``dir_okay`` don't apply."""
     validators.Path(exists=True)(PurePath, PurePath(tmp_path / "does-not-exist"))
     validators.Path(dir_okay=False)(PurePath, PurePath(tmp_path))
+
+
+def test_path_must_not_exist_broken_symlink(tmp_path):
+    """file_okay=False + dir_okay=False means the name must be free, even for a broken symlink."""
+    link = tmp_path / "link"
+    try:
+        link.symlink_to(tmp_path / "missing-target")
+    except (OSError, NotImplementedError):
+        pytest.skip("Creating symlinks is not supported on this platform")
+
+    with pytest.raises(ValueError, match="already exists"):
+        validators.Path(file_okay=False, dir_okay=False)(Path, link)
+
+
+def test_path_must_not_exist_fifo(tmp_path):
+    """A fifo is neither a file nor a directory, but it still occupies the path."""
+    import os
+
+    if not hasattr(os, "mkfifo"):
+        pytest.skip("mkfifo is not supported on this platform")
+    fifo = tmp_path / "fifo"
+    os.mkfifo(fifo)
+
+    with pytest.raises(ValueError, match="already exists"):
+        validators.Path(file_okay=False, dir_okay=False)(Path, fifo)
