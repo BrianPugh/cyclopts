@@ -1395,7 +1395,8 @@ def _convert_entry(
         if lone and lone.implicit_value is None:
             # ``Any`` admits a config ``null``; anything else converts like ``str``.
             return convert_priv(Annotated[(Any, *annotations_)] if annotations_ else Any, lone)
-        type_ = str
+        # Keyed tokens, e.g. a nested config table, can only be a ``dict``.
+        type_ = dict[str, Any] if isinstance(tokens, dict) else str
 
     untyped = not get_args(type_)  # A bare ``dict`` takes any value, though it converts like ``dict[str, str]``.
     type_ = _implicit_iterable_type_mapping.get(type_, type_)
@@ -1478,10 +1479,11 @@ def _convert_entry(
         try:
             value_type = get_args(dispatch_type)[1]
         except IndexError:
+            untyped = True
             value_type = str
         dict_converted = {
             k: _convert_entry(
-                value_type,
+                Any if untyped and isinstance(v, dict) else value_type,
                 v,
                 converter,
                 name_transform,

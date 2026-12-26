@@ -1669,6 +1669,31 @@ def test_config_dict_null_nullable(hint, value, expected):
     assert app([]) == expected
 
 
+@pytest.mark.parametrize("hint", [dict, dict | None, dict[str, Any], dict[str, Any] | None])
+def test_config_dict_nested_table_untyped_values(hint):
+    """A nested config table binds as a ``dict`` when the values are untyped."""
+    config = {"x": {"a": 1, "b": {"c": 2, "d": {"e": ["f", "g"], "h": {}}}}}
+    app = App(config=Dict(config), result_action="return_value")
+
+    @app.default
+    def main(*, x: hint):  # pyright: ignore[reportInvalidTypeForm]
+        return x
+
+    assert app([]) == {"a": "1", "b": {"c": "2", "d": {"e": ["f", "g"], "h": {}}}}
+
+
+def test_config_dict_nested_table_str_values():
+    """A nested config table does not bind to a ``str`` value."""
+    app = App(config=Dict({"x": {"a": {"b": "c"}}}), result_action="return_value")
+
+    @app.default
+    def main(*, x: dict[str, str]):
+        return x
+
+    with pytest.raises(CoercionError):
+        app([], exit_on_error=False)
+
+
 def test_config_dict_null_annotated_any_validator():
     """A config ``null`` for an ``Annotated[Any, ...]`` dict value still runs its validator."""
     from typing import Annotated
