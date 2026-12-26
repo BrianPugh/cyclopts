@@ -593,26 +593,52 @@ def test_generate_rst_docs_no_root_title_meta_default_renders_params():
     assert "myapp build" in docs
 
 
-@pytest.mark.parametrize("generate", [generate_markdown_docs, generate_rst_docs])
-@pytest.mark.parametrize("command", ["db.run-migrations", "db.run_migrations", "run-tasks", "run_tasks"])
-def test_skip_preamble_hyphenated_and_nested_commands(generate, command):
+@pytest.fixture
+def preamble_app():
+    """An app in which every command and command group has the same description."""
     app = App(name="myapp")
-    db = App(name="db")
-    app.command(db)
+    app.command(db := App(name="db", help="Preamble."))
+    db.command(old_db := App(name="old-db", help="Preamble."))
+    old_db.command(v_one := App(name="v-one", help="Preamble."))
 
     @db.command
-    def run_migrations():
-        """Target description."""
+    def migrate():
+        """Preamble."""
 
     @app.command
-    def run_tasks():
-        """Target description."""
+    @db.command
+    @v_one.command
+    def run_it():
+        """Preamble."""
 
-    docs = generate(app, commands_filter=[command], skip_preamble=True, generate_toc=False)
-    name = command.replace("_", "-").replace(".", " ")
-    assert f"    myapp {name}" not in docs
-    assert f"```console\nmyapp {name}" not in docs
-    assert "\n\nTarget description." not in docs
+    return app
+
+
+@pytest.mark.parametrize("generate", [generate_markdown_docs, generate_rst_docs])
+@pytest.mark.parametrize(
+    "command", ["run-it", "run_it", "db.migrate", "db.run-it", "db.run_it", "db.old-db.v-one.run-it"]
+)
+def test_skip_preamble_skips_single_command_and_its_parents(preamble_app, generate, command):
+    docs = generate(preamble_app, commands_filter=[command], skip_preamble=True, generate_toc=False)
+
+    assert "\n\nPreamble." not in docs
+    # No usage block.
+    assert "```console" not in docs
+    assert "::" not in docs
+
+
+@pytest.mark.parametrize("generate", [generate_markdown_docs, generate_rst_docs])
+@pytest.mark.parametrize("command", ["db.migrate", "db.run-it"])
+def test_skip_preamble_keeps_preambles_of_several_commands(preamble_app, generate, command):
+    docs = generate(preamble_app, commands_filter=[command, "run-it"], skip_preamble=True, generate_toc=False)
+
+    # ``db``, the nested command and ``run-it``.
+    assert docs.count("\n\nPreamble.") == 3
+
+
+@pytest.mark.parametrize("generate", [generate_markdown_docs, generate_rst_docs])
+def test_commands_filter_notation_does_not_change_docs(preamble_app, generate):
+    assert generate(preamble_app, commands_filter=["run_it"]) == generate(preamble_app, commands_filter=["run-it"])
 
 
 def test_generate_rst_docs_no_root_title_skip_preamble_hides_root_params():

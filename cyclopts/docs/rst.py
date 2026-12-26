@@ -476,11 +476,11 @@ def generate_rst_docs(
             )
 
             # Determine if this subcommand should skip its preamble
-            # Skip preamble when: we're at root, skip_preamble is True, and this is the single target command
+            # Skip preamble when: skip_preamble is True and this is the single target command
             # OR this is an intermediate command on the path to a nested target
-            is_single_target, is_intermediate_path = match_single_filter(name, commands_filter)
-            is_single_target = skip_preamble and is_single_target
-            is_intermediate_path = skip_preamble and is_intermediate_path
+            is_single_target, is_intermediate_path = (
+                match_single_filter(name, commands_filter) if skip_preamble else (False, False)
+            )
 
             # Push subapp onto app_stack - context will stack with recursive call's app_stack([app])
             with subapp.app_stack([app, subapp]):
