@@ -7,6 +7,7 @@ import re
 import sys
 from collections.abc import Callable, Iterable, Iterator, Sequence
 from contextlib import suppress
+from datetime import timedelta
 from operator import itemgetter
 from typing import TYPE_CHECKING, Any, Literal, TypeVar
 
@@ -315,6 +316,18 @@ def slice_to_str(value: slice, /) -> str:
     if value.step is not None:
         parts.append(str(value.step))
     return ":".join(parts)
+
+
+def timedelta_to_str(value: timedelta, /) -> str:
+    """Format a timedelta in the duration notation the CLI accepts (e.g. ``1h30m``)."""
+    total = abs(value)
+    minutes, seconds = divmod(total.seconds, 60)
+    hours, minutes = divmod(minutes, 60)
+    fraction = f".{total.microseconds:06d}".rstrip("0") if total.microseconds else ""
+    parts = [f"{amount}{unit}" for amount, unit in ((total.days, "d"), (hours, "h"), (minutes, "m")) if amount]
+    if seconds or fraction or not parts:
+        parts.append(f"{seconds}{fraction}s")
+    return ("-" if value < timedelta() else "") + "".join(parts)
 
 
 def is_builtin(obj: Any) -> bool:
