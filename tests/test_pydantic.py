@@ -1906,6 +1906,75 @@ def test_pydantic_cli_multiple_values_in_dict_field(app, hint, tokens, expected)
     assert app(tokens, exit_on_error=False).d == expected
 
 
+@pytest.mark.parametrize("source", ["cli", "env"])
+@pytest.mark.parametrize(
+    "hint, value, expected",
+    [
+        (list[int], "[1, 2]", [1, 2]),
+        (set[int] | None, "[1, 2]", {1, 2}),
+        (list[_FlagModel], '[{"a": 1}, {"a": 2}]', [_FlagModel(a=1), _FlagModel(a=2)]),
+        (list[list[int]], "[[1, 2], [3]]", [[1, 2], [3]]),
+        (list[list[int]], "[1, 2]", [[1, 2]]),
+        (list[list[int] | int], "[1, 2]", [[1, 2]]),
+        (list[tuple[int, int]], "[[1, 2], [3, 4]]", [(1, 2), (3, 4)]),
+    ],
+)
+def test_pydantic_json_array_for_list_field(app, monkeypatch, source, hint, value, expected):
+    """A JSON array holds the elements of a list field, like it does for a dataclass."""
+
+    class Config(BaseModel):
+        items: Annotated[hint, Parameter(env_var="ITEMS")]  # pyright: ignore[reportInvalidTypeForm]
+
+    @app.default
+    def main(*, config: Config):  # pyright: ignore[reportInvalidTypeForm]
+        return config
+
+    tokens = ["--config.items", value]
+    if source == "env":
+        monkeypatch.setenv("ITEMS", value)
+        tokens = []
+    assert app(tokens, exit_on_error=False).items == expected
+
+
+@pytest.mark.parametrize(
+    "hint, tokens, expected",
+    [
+        (list[int], ["[1, 2]", "[3]"], [1, 2, 3]),
+        (dict[str, list[int]], ["[1, 2]", "[3]"], {"k": [1, 2, 3]}),
+    ],
+)
+def test_pydantic_repeated_json_arrays(app, hint, tokens, expected):
+    Config = pydantic.create_model("Config", items=(hint, ...))
+
+    @app.default
+    def main(*, config: Config):  # pyright: ignore[reportInvalidTypeForm]
+        return config
+
+    name = "--config.items.k" if isinstance(expected, dict) else "--config.items"
+    assert app([x for token in tokens for x in (name, token)], exit_on_error=False).items == expected
+
+
+@pytest.mark.parametrize(
+    "hint, tokens, expected",
+    [
+        (list[tuple[int, str]], "--config.items 1 a --config.items 2 b", [(1, "a"), (2, "b")]),
+        (set[tuple[int, int]] | None, "--config.items 1 2", {(1, 2)}),
+        (tuple[tuple[int, int], ...], "--config.items 1 2 --config.items 3 4", ((1, 2), (3, 4))),
+        (tuple[tuple[int, int], str], "--config.items 1 2 a", ((1, 2), "a")),
+        (dict[str, list[tuple[int, int]]], "--config.items.k 1 2 --config.items.k 3 4", {"k": [(1, 2), (3, 4)]}),
+    ],
+)
+def test_pydantic_cli_tuples_in_collection_field(app, hint, tokens, expected):
+    """The values of each tuple in a collection field stay together."""
+    Config = pydantic.create_model("Config", items=(hint, ...))
+
+    @app.default
+    def main(*, config: Config):  # pyright: ignore[reportInvalidTypeForm]
+        return config
+
+    assert app(tokens, exit_on_error=False).items == expected
+
+
 def test_pydantic_cli_invalid_json_element_in_dict_field(app):
     """Text which only looks like JSON reaches pydantic as it is."""
     Config = pydantic.create_model("Config", d=(dict[str, list[int]], ...))

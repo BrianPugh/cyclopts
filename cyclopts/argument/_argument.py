@@ -1773,11 +1773,30 @@ class Argument:
                                 value = json.loads(value)
                             except json.JSONDecodeError:
                                 pass
-                        elements.append(value)
+                        if child._is_whole_json_list(token, value):
+                            elements.extend(value)
+                        else:
+                            elements.append(value)
+                elements[:] = _nest_tuple_values(child.resolved_hint, elements)
             else:
                 token = child.tokens[0]
                 out[keys[0]] = token.value if token.implicit_value is UNSET else token.implicit_value
         return out
+
+    def _is_whole_json_list(self, token: Token, value: Any) -> bool:
+        """Whether ``value``, decoded from ``token``, is all of a list's elements, e.g. ``--x=[1,2]`` for ``list[int]``."""
+        # Only config tokens have an ``_option_name``; a config array already has one token per element.
+        if token._option_name is not None or not isinstance(value, list):
+            return False
+        if not self._should_attempt_json_list(token, token.keys):
+            return False
+        element_hint = resolve(next(iter(get_args(resolve(_hint_at_keys(self.hint, token.keys)))), Any))
+        for member in get_args(element_hint) if is_union(element_hint) else (element_hint,):
+            origin = get_origin(resolve(member)) or resolve(member)
+            if _abstract_to_concrete_type_mapping.get(origin, origin) in ITERABLE_TYPES:
+                # ``[1, 2]`` is a single element of ``list[tuple[int, int]]``.
+                return all(isinstance(x, list) for x in value)
+        return True
 
     def _json_value_at_keys(self, keys: tuple[str, ...], tokens: list[Token]) -> Any:
         """The json-like value under ``keys`` (e.g. for ``dict[str, list[int]]``), given by all of ``tokens``."""
@@ -1795,11 +1814,17 @@ class Argument:
             import json
 
             # Arrays and tables inside a config's array arrive as JSON; see ``update_argument_collection``.
-            for i, value in enumerate(values):
+            elements = []
+            for token, value in zip(tokens, values, strict=True):
                 if isinstance(value, str) and value.startswith(("[", "{")):
                     with suppress(json.JSONDecodeError):
-                        values[i] = json.loads(value)
-        return values
+                        value = json.loads(value)
+                if self._is_whole_json_list(token, value):
+                    elements.extend(value)
+                else:
+                    elements.append(value)
+            values = elements
+        return _nest_tuple_values(hint, values)
 
     def _decode_json_object(self, token: Token) -> dict:
         if isinstance(token.implicit_value, dict):
@@ -2012,6 +2037,34 @@ def _hint_at_keys(hint: Any, keys: tuple[str, ...]) -> Any:
         else:
             return Any
     return hint
+
+
+def _nest_tuple_values(hint: Any, values: list) -> list:
+    """Nest one value per token like ``hint`` does, e.g. ``[1, 2, 3, 4]`` for ``list[tuple[int, int]]`` as 2 pairs."""
+    hint = resolve(hint)
+    args = get_args(hint)
+    if not args or is_union(hint) or any(isinstance(x, list | dict) for x in values):
+        return values  # Values decoded from JSON are already nested.
+
+    def is_fixed_tuple(hint: Any) -> bool:
+        hint = resolve(hint)
+        return get_origin(hint) is tuple and ... not in get_args(hint)
+
+    if not is_fixed_tuple(hint):
+        if not is_fixed_tuple(args[0]):
+            return values
+        count, _ = token_count(args[0])
+        return [_nest_tuple_values(args[0], values[i : i + count]) for i in range(0, len(values), count)]
+
+    out, start = [], 0
+    for arg in args:
+        count, consume_all = token_count(arg)
+        if consume_all:
+            return values
+        element = values[start : start + count]
+        out.extend([_nest_tuple_values(arg, element)] if is_fixed_tuple(arg) else element)
+        start += count
+    return out + values[start:]
 
 
 def _is_class_field(hint: Any, keys: tuple[str, ...]) -> bool:
