@@ -3,6 +3,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from enum import Enum
 from functools import partial
+from pathlib import Path
 from textwrap import dedent
 from typing import Annotated, Literal, Optional, TypedDict
 
@@ -837,6 +838,24 @@ def test_slice_to_str(value, expected):
     from cyclopts.utils import slice_to_str
 
     assert slice_to_str(value) == expected
+
+
+def test_help_format_group_parameters_dict_default(capture_format_group_parameters):
+    class Level(Enum):
+        VERY_LOW = 1
+
+    def cmd(
+        *,
+        foo: dict[str, Level] = {"a": Level.VERY_LOW},  # noqa: B006
+        bar: dict[str, Path] = {"b": Path("x")},  # noqa: B006
+        baz: dict[str, int] = {"c": 1},  # noqa: B006
+    ):
+        pass
+
+    actual = capture_format_group_parameters(cmd)
+    assert "[default: {'a': very-low}]" in actual
+    assert "[default: {'b': x}]" in actual
+    assert "[default: {'c': 1}]" in actual
 
 
 def test_help_format_group_parameters_slice_default(capture_format_group_parameters):
