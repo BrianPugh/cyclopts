@@ -53,6 +53,20 @@ class Box:
     note: str = ""
 
 
+@dataclass
+class Span:
+    start: int
+    stop: int
+    step: int = 1
+
+
+@dataclass
+class Server:
+    host: str
+    port: int = 80
+    tls: bool = False
+
+
 def _json_lines(type_, tokens):
     points = [Point(*json.loads(token.value)) for token in tokens]
     return [Line(*points)]
@@ -547,6 +561,67 @@ def test_json_list_of_tuples(app, assert_parse_args, monkeypatch, annotation, va
     assert_parse_args(main, [], values=expected)
 
 
+@pytest.mark.parametrize(
+    "annotation, value, expected",
+    [
+        (list[Span], "[[0, 10, 2], [5, 20, 3]]", [Span(0, 10, 2), Span(5, 20, 3)]),
+        (list[Span], "[[0, 10], [5, 20, 3]]", [Span(0, 10), Span(5, 20, 3)]),
+        (list[Span] | None, "[[0, 10, 2], [5, 20, 3]]", [Span(0, 10, 2), Span(5, 20, 3)]),
+        (list[Span | None], "[[0, 10, 2], [5, 20]]", [Span(0, 10, 2), Span(5, 20)]),
+        (tuple[Span, ...], "[[0, 10, 2], [5, 20]]", (Span(0, 10, 2), Span(5, 20))),
+        (dict[str, list[Span]], '{"a": [[0, 10, 2], [5, 20]]}', {"a": [Span(0, 10, 2), Span(5, 20)]}),
+        (
+            list[Server],
+            '[["web", 8080], ["db", 5432, true], ["cache"]]',
+            [Server("web", 8080), Server("db", 5432, True), Server("cache")],
+        ),
+        (list[Box], '[[[1, 2], "a", "b"], [[3, 4], "c"]]', [Box((1, 2), "a", "b"), Box((3, 4), "c")]),
+        (list[tuple[int, ...]], "[[1, 2], [3]]", [(1, 2), (3,)]),
+        (list[list[int]], "[[1, 2], [3]]", [[1, 2], [3]]),
+    ],
+)
+def test_json_list_of_elements_with_different_lengths(app, assert_parse_args, monkeypatch, annotation, value, expected):
+    """Each nested list is one element, including the values of its optional fields."""
+
+    @app.default
+    def main(*, values: Annotated[annotation, Parameter(env_var="VALUES")]):  # pyright: ignore
+        pass
+
+    assert_parse_args(main, ["--values", value], values=expected)
+    monkeypatch.setenv("VALUES", value)
+    assert_parse_args(main, [], values=expected)
+    monkeypatch.delenv("VALUES")
+    app.config = Dict({"values": json.loads(value)})
+    assert_parse_args(main, [], values=expected)
+
+
+def test_json_list_of_elements_with_different_lengths_var_positional(app, assert_parse_args, monkeypatch):
+    @app.default
+    def main(*values: Annotated[Span, Parameter(env_var="VALUES")]):
+        pass
+
+    monkeypatch.setenv("VALUES", "[[0, 10, 2], [5, 20]]")
+    assert_parse_args(main, [], Span(0, 10, 2), Span(5, 20))
+
+
+def test_json_list_mixed_objects_and_lists(app, assert_parse_args):
+    @app.default
+    def main(*, values: list[Span]):
+        pass
+
+    app.config = Dict({"values": [[0, 10, 2], {"start": 5, "stop": 20}]})
+    assert_parse_args(main, [], values=[Span(0, 10, 2), Span(5, 20)])
+
+
+def test_json_variable_length_tuple_of_objects(app, assert_parse_args):
+    @app.default
+    def main(*, values: tuple[Span, ...]):
+        pass
+
+    value = '[{"start": 0, "stop": 10, "step": 2}, {"start": 5, "stop": 20}]'
+    assert_parse_args(main, ["--values", value], values=(Span(0, 10, 2), Span(5, 20)))
+
+
 def test_json_list_n_tokens_converter_receives_unflattened_fields(app, assert_parse_args):
     """An element that already has ``n_tokens`` values is passed to the converter as is."""
 
@@ -567,7 +642,9 @@ def test_json_list_flat_tuple_with_list_member(app, assert_parse_args):
 
 
 @pytest.mark.parametrize("annotation", [list[tuple[int, int]], list[tuple[str, str]]])
-@pytest.mark.parametrize("value", ["[[1, 2], [3]]", "[[1, 2], []]", "[[]]", "[[1, 2], [], []]"])
+@pytest.mark.parametrize(
+    "value", ["[[1, 2], [3]]", "[[1, 2], []]", "[[]]", "[[1, 2], [], []]", "[[1], [2]]", "[[1, 2, 3], [4]]"]
+)
 def test_json_list_of_incomplete_tuples_raises(app, annotation, value):
     @app.default
     def main(*, values: annotation):  # pyright: ignore
@@ -583,7 +660,7 @@ def test_json_list_of_incomplete_tuples_var_positional_raises(app, monkeypatch):
         pass
 
     monkeypatch.setenv("VALUES", "[[1, 2], [3]]")
-    with pytest.raises(CoercionError, match="expected multiple of 2 but got 3"):
+    with pytest.raises(CoercionError, match="expected multiple of 2 but got 1"):
         app([], exit_on_error=False, print_error=False)
 
 

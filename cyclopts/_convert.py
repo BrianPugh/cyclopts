@@ -1,5 +1,6 @@
 import collections.abc
 import inspect
+import itertools
 import math
 import operator
 import os
@@ -427,20 +428,28 @@ def _get_converter(type_: Any) -> Callable[[Any, str], Any]:
     return _construct
 
 
+def _member_hints(hint: Any) -> list[Any]:
+    """The hints of a tuple's items, or of the class fields that ``token_count`` counts."""
+    hint = resolve(hint)
+    if get_origin(hint) is tuple:
+        return list(get_args(hint))
+    return [field_info.hint for field_info in get_field_infos(hint).values() if field_info.required]
+
+
 def _json_tuple_values(hint: Any, value: list, count: int) -> list:
     """Flatten the nested multi-token members of a JSON list into the ``count`` values that ``hint`` takes.
 
     E.g. ``[[1, 2], 3]`` for ``tuple[tuple[int, int], int]``, or for a class with such fields.
+    A list for a class may also have values for its optional fields, so it can flatten into more than ``count``.
     A list of the wrong length is left alone, so its values don't move into the next member.
     """
-    if len(value) == count:
-        return value
     hint = resolve(hint)
-    if get_origin(hint) is tuple:
-        members = get_args(hint)
-    else:
-        # The fields that ``token_count`` counts.
-        members = [field_info.hint for field_info in get_field_infos(hint).values() if field_info.required]
+    if len(value) == count and count != token_count(hint)[0]:
+        # Already has the ``n_tokens`` values that a converter asks for.
+        return value
+    members = _member_hints(hint)
+    if len(value) > len(members):
+        members = [field_info.hint for field_info in get_field_infos(hint).values()][: len(value)]
     if ... in members or len(members) != len(value):
         return value
     out = []
@@ -457,14 +466,30 @@ def _contains_dict(value: Any) -> bool:
     return isinstance(value, dict) or (isinstance(value, list) and any(_contains_dict(x) for x in value))
 
 
-def _flatten_json_list(hint: Any, value: list, count: int, token: "Token", *, is_element: bool = False) -> list:
+def takes_rows(hint: Any) -> bool:
+    """Whether the elements of the list ``hint`` can be arrays themselves, e.g. for a list of tuples or dataclasses."""
+
+    def takes_row(element: Any) -> bool:
+        element = resolve(element)
+        if is_union(element):
+            return any(takes_row(member) for member in get_args(element))
+        return is_structured_type(element) or (get_origin(element) or element) in ITERABLE_TYPES
+
+    return any(takes_row(element) for element in get_args(resolve(hint)))
+
+
+def _flatten_json_list(
+    hint: Any, value: list, count: int, token: "Token", *, is_element: bool = False
+) -> list[tuple[Any, object]]:
     """The value of each token that a JSON list for ``hint`` expands into, e.g. 4 for ``[[1, 2], [3, 4]]`` as 2 pairs.
 
     An element of ``hint`` takes ``count`` tokens. With ``is_element``, ``value`` is one element instead of the whole
     list. ``token`` is the source of ``value``, for errors.
+
+    Each value is paired with the ``_row`` of its token, which keeps the values of one nested list together.
     """
-    if count <= 1:
-        return value
+    if count <= 1 and not takes_rows(hint):
+        return [(x, None) for x in value]
     element_hint = next(iter(get_args(resolve(hint))), Any)
     is_nested = not is_element and all(isinstance(x, list) for x in value) and not _contains_dict(value)
     out = []
@@ -476,7 +501,46 @@ def _flatten_json_list(hint: Any, value: list, count: int, token: "Token", *, is
                 msg=f"Incorrect number of arguments: expected multiple of {count} but got an empty list.",
                 token=token,
             )
-        out.extend(values)
+        # ``[[1, 2], [3, 4]]`` may also be the two members of a lone ``tuple[tuple[int, int], tuple[int, int]]``.
+        is_member = len(values) < count and any(token_count(member)[0] > 1 for member in _member_hints(element_hint))
+        row = object() if (is_nested or is_element) and not is_member else None
+        out.extend((x, row) for x in values)
+    return out
+
+
+def _has_fixed_token_count(hint: Any) -> bool:
+    """Whether a ``hint`` always takes ``token_count(hint)`` tokens, unlike e.g. a class with optional fields."""
+    from cyclopts.parameter import get_parameters
+
+    if token_count(hint)[1]:
+        return False
+    if any(parameter.n_tokens is not None for parameter in get_parameters(hint)[1]):
+        return True
+    return not is_union(hint) and all(field_info.required for field_info in get_field_infos(resolve(hint)).values())
+
+
+def group_elements(hint: Any, tokens: "Sequence[Token]", count: int) -> "list[Token | tuple[Token, ...]]":
+    """Split the tokens of a list into the token(s) of each ``hint`` element, which takes ``count`` tokens.
+
+    The values of a nested list, e.g. from a config file, never move into the next element: ``[[1, 2, 3], [4]]``
+    isn't 2 pairs. For a class, they may also set the optional fields, which ``count`` leaves out.
+    """
+    is_fixed = _has_fixed_token_count(hint)
+    out = []
+    for row, group in itertools.groupby(tokens, key=lambda token: token._row):
+        # Only the outermost list is split here.
+        group = tuple(group if row is None else (token.evolve(_row=None) for token in group))
+        if row is not None and not is_fixed:
+            out.append(group)
+        elif count <= 1 or (is_structured_type(hint) and any(t.value.strip().startswith("{") for t in group)):
+            # With a JSON object, each token is a complete element.
+            out.extend(group)
+        elif len(group) % count:
+            raise CoercionError(
+                msg=f"Incorrect number of arguments: expected multiple of {count} but got {len(group)}."
+            )
+        else:
+            out.extend(grouper(group, count))
     return out
 
 
@@ -524,11 +588,6 @@ def _convert_tuple(
     inner_token_count = max(inner_token_count, 1)
     if consume_all:
         # variable-length tuple (list-like)
-        remainder = len(tokens) % inner_token_count
-        if remainder:
-            raise CoercionError(
-                msg=f"Incorrect number of arguments: expected multiple of {inner_token_count} but got {len(tokens)}."
-            )
         if len(inner_types) == 1:
             inner_type = inner_types[0]
         elif len(inner_types) == 0:
@@ -536,10 +595,7 @@ def _convert_tuple(
         else:
             raise ValueError("A tuple must have 0 or 1 inner-types.")
 
-        return tuple(
-            convert(inner_type, chunk[0] if inner_token_count == 1 else chunk)
-            for chunk in grouper(tokens, inner_token_count)
-        )
+        return tuple(convert(inner_type, e) for e in group_elements(inner_type, tokens, inner_token_count))
     else:
         # Fixed-length tuple
         if inner_token_count != len(tokens):
@@ -990,7 +1046,7 @@ def _convert(
         if not isinstance(token, Sequence):
             raise ValueError
 
-        if is_union(inner_type):
+        if is_union(inner_type) and all(t._row is None for t in token):
             # Dynamic per-element parsing for unions with potentially different token counts.
             # This enables list[tuple[int, int] | str] where elements can consume different
             # numbers of tokens based on successful conversion.
@@ -1023,23 +1079,7 @@ def _convert(
             out = origin_type(result)
         else:
             # Static parsing for non-union element types
-            count, _ = token_count(inner_type)
-            # Check if tokens are JSON strings - each token is a complete JSON object
-            if (
-                count > 1
-                and any(isinstance(t, Token) and t.value.strip().startswith("{") for t in token)
-                and inner_type is not str
-            ):
-                # Each token is a complete JSON representation of the element type
-                gen = token
-            elif count > 1:
-                if len(token) % count:
-                    raise CoercionError(
-                        msg=f"Incorrect number of arguments: expected multiple of {count} but got {len(token)}."
-                    )
-                gen = grouper(token, count)
-            else:
-                gen = token
+            gen = group_elements(inner_type, token, 1 if is_union(inner_type) else token_count(inner_type)[0])
             try:
                 out = origin_type(convert(inner_type, e) for e in gen)
             except TypeError as e:
@@ -1259,13 +1299,13 @@ def _lone_token(tokens: Sequence[str] | Sequence["Token"] | NestedCliArgs) -> "T
     return None
 
 
-def _expand_json_object_list(value_type: Any, value: list, token: "Token") -> list:
+def _expand_json_object_list(value_type: Any, value: list, token: "Token") -> list[tuple[Any, object]]:
     """Flatten the multi-token elements of a JSON list, e.g. ``[[1, 2], [3, 4]]`` for ``list[tuple[int, int]]``."""
     hint = resolve(value_type)
     origin = get_origin(hint)
     count, consume_all = token_count(value_type)
     if not consume_all or _abstract_to_concrete_type_mapping.get(origin, origin) not in ITERABLE_TYPES:
-        return value
+        return [(x, None) for x in value]
     return _flatten_json_list(hint, value, count, token)
 
 
@@ -1280,8 +1320,8 @@ def _json_object_tokens(token: "Token", type_: Any, value_type: Any) -> dict[str
     if not isinstance(data, dict):
         raise CoercionError(token=token, target_type=type_)
 
-    def to_token(key: str, index: int, value: Any) -> "Token":
-        child = token.evolve(keys=(*token.keys, key), index=index)
+    def to_token(key: str, index: int, value: Any, row: object = None) -> "Token":
+        child = token.evolve(keys=(*token.keys, key), index=index, _row=row)
         if token.keyword and token.keyword.startswith("-"):
             child = child.evolve(keyword=f"{token.keyword}.{key}")
         if value is None or (isinstance(value, dict | list) and not value):
@@ -1297,8 +1337,8 @@ def _json_object_tokens(token: "Token", type_: Any, value_type: Any) -> dict[str
 
     return {
         key: [
-            to_token(key, i, v)
-            for i, v in enumerate(_expand_json_object_list(value_type, value, to_token(key, 0, value)))
+            to_token(key, i, v, row)
+            for i, (v, row) in enumerate(_expand_json_object_list(value_type, value, to_token(key, 0, value)))
         ]
         if isinstance(value, list) and value
         else [to_token(key, 0, value)]

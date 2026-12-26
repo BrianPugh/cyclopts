@@ -22,7 +22,9 @@ from cyclopts._convert import (
     _timedelta,
     _validate_json_extra_keys,
     create_empty_instance,
+    group_elements,
     instantiate_from_dict,
+    takes_rows,
     takes_scalar,
     token_count,
 )
@@ -71,7 +73,6 @@ from cyclopts.parameter import Parameter, get_parameters
 from cyclopts.token import Token
 from cyclopts.utils import (
     UNSET,
-    grouper,
     is_builtin,
     is_class_and_subclass,
     is_iterable,
@@ -1075,13 +1076,10 @@ class Argument:
                     hint = get_args(self.hint)[0]
                     # A bool consumes no token after its keyword, but a positional bool is one token.
                     tokens_per_element = max(self.token_count()[0], 1)
-                    if len(positional) % tokens_per_element:
-                        raise CoercionError(
-                            msg=f"Incorrect number of arguments: expected multiple of {tokens_per_element} "
-                            f"but got {len(positional)}.",
-                            argument=self,
-                        )
-                    out = tuple(safe_converter(hint, values) for values in grouper(positional, tokens_per_element))
+                    out = tuple(
+                        safe_converter(hint, element if isinstance(element, tuple) else (element,))
+                        for element in group_elements(hint, positional, tokens_per_element)
+                    )
                 else:
                     out = safe_converter(self.hint, tuple(positional))
             elif keyword:
@@ -1556,9 +1554,10 @@ class Argument:
                 out.append(token)
                 continue
             count, _ = self.token_count(token.keys)
+            hint = _hint_at_keys(self.hint, token.keys)
             # Only config tokens have an ``_option_name``; a config array already has one token per element.
             is_element = token._option_name is not None
-            if is_element and token.keys and count <= 1:
+            if is_element and token.keys and count <= 1 and not takes_rows(hint):
                 out.append(token)
                 continue
             import json
@@ -1571,14 +1570,13 @@ class Argument:
                 raise CoercionError(token=token, target_type=self.hint)
             if not parsed_json:
                 out.append(token.evolve(value="", implicit_value=[]))
-            hint = _hint_at_keys(self.hint, token.keys)
-            for element in _flatten_json_list(hint, parsed_json, count, token, is_element=is_element):
+            for element, row in _flatten_json_list(hint, parsed_json, count, token, is_element=is_element):
                 if element is None:
-                    out.append(token.evolve(value="", implicit_value=element))
+                    out.append(token.evolve(value="", implicit_value=element, _row=row))
                 elif isinstance(element, dict):
-                    out.append(token.evolve(value=json.dumps(element)))
+                    out.append(token.evolve(value=json.dumps(element), _row=row))
                 else:
-                    out.append(token.evolve(value=str(element)))
+                    out.append(token.evolve(value=str(element), _row=row))
         return out
 
     def _validate_choices(self, tokens: Sequence[Token]) -> list[Token]:
