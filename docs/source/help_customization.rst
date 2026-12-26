@@ -161,6 +161,16 @@ Output:
    NAME, --name: Person to greet.
    COUNT, --count: Number of times to greet.
 
+Text wraps at the terminal's width. Without a terminal, such as when help is piped, lines usually wrap at 80 columns.
+Use ``max_width`` to change that. A large value keeps each paragraph on one line for scripts and tools such as ``grep``:
+
+.. code-block:: python
+
+   from cyclopts import App
+   from cyclopts.help import PlainFormatter
+
+   app = App(help_formatter=PlainFormatter(max_width=10_000))
+
 ---------------------
 Basic Customization
 ---------------------
