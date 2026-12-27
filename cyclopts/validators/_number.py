@@ -68,7 +68,7 @@ class Number:
     """Input value must be a multiple of this value."""
 
     def __attrs_post_init__(self):
-        if self.modulo is not None and not _is_nan(self.modulo) and self.modulo == 0:
+        if self.modulo == 0:
             raise ValueError("modulo cannot be zero.")
 
     def __call__(self, type_: Any, value: Any):
