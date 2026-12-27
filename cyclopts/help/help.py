@@ -749,12 +749,13 @@ def _make_help_entry(argument: "Argument", format: str) -> HelpEntry:
         default = argument.show_default
     elif argument.show_default:
         default_val = argument.field_info.default
-        if isinstance(default_val, Enum):
+        # Unnamed Flag values such as FlagType(0) have no name to transform.
+        if isinstance(default_val, Enum) and default_val.name is not None:
             default = argument.parameter.name_transform(default_val.name)
         elif isinstance(default_val, (list, tuple, set, frozenset)):
             formatted_items = []
             for item in default_val:
-                if isinstance(item, Enum):
+                if isinstance(item, Enum) and item.name is not None:
                     formatted_items.append(argument.parameter.name_transform(item.name))
                 elif isinstance(item, str):
                     formatted_items.append(f"'{item}'")

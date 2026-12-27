@@ -425,10 +425,13 @@ def resolve_slot(app: "App", words: list[str]) -> Slot | None:
             debug(f"assembling arguments failed: {_exc(e)}")
             return None
         active = None
+        end_of_options_delimiter = app.app_stack.resolve("end_of_options_delimiter", fallback="--")
+        if end_of_options_delimiter and end_of_options_delimiter in prior:
+            # Every word after the delimiter is a positional value, whatever it looks like.
+            incomplete, prefix, parse_token, option_name = words[-1], "", _ACTIVE_SENTINEL, False
         if option_name:
             debug("completing an option name; no value slot to resolve")
         else:
-            end_of_options_delimiter = app.app_stack.resolve("end_of_options_delimiter", fallback="--")
             active = _resolve_active_argument(arguments, [*unused, parse_token], end_of_options_delimiter)
             if active is None:
                 debug("no argument occupies this slot")

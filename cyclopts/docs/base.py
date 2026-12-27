@@ -105,6 +105,11 @@ def is_all_builtin_flags(app: "App", names: Sequence[str]) -> bool:
     return all(_is_builtin_flag(app, name) for name in names)
 
 
+def _normalize_command_name(name: str) -> str:
+    """Make ``name`` comparable with the output of :func:`normalize_command_filters`."""
+    return name.replace("_", "-")
+
+
 def normalize_command_filters(
     commands_filter: list[str] | None = None,
     exclude_commands: list[str] | None = None,
@@ -125,11 +130,11 @@ def normalize_command_filters(
     """
     normalized_include = None
     if commands_filter is not None:
-        normalized_include = {cmd.replace("_", "-") for cmd in commands_filter}
+        normalized_include = {_normalize_command_name(cmd) for cmd in commands_filter}
 
     normalized_exclude = None
     if exclude_commands:
-        normalized_exclude = {cmd.replace("_", "-") for cmd in exclude_commands}
+        normalized_exclude = {_normalize_command_name(cmd) for cmd in exclude_commands}
 
     return normalized_include, normalized_exclude
 
@@ -161,6 +166,9 @@ def should_include_command(
     bool
         True if the command should be included, False otherwise.
     """
+    # The filters are normalized, so an explicit name like ``name="run_all"`` must be too.
+    name = _normalize_command_name(name)
+    parent_path = [_normalize_command_name(segment) for segment in parent_path]
     full_path = ".".join(parent_path + [name]) if parent_path else name
 
     if normalized_exclude_commands:
@@ -211,6 +219,8 @@ def adjust_filters_for_subcommand(
     tuple[list[str] | None, list[str] | None]
         Adjusted commands_filter and exclude_commands lists (denormalized).
     """
+    name = _normalize_command_name(name)
+
     sub_commands_filter = None
     if normalized_commands_filter is not None:
         sub_commands_filter = []
@@ -236,6 +246,28 @@ def adjust_filters_for_subcommand(
                 sub_exclude_commands.append(exclude_cmd.replace("-", "_"))
 
     return sub_commands_filter, sub_exclude_commands
+
+
+def match_single_filter(name: str, commands_filter: list[str] | None) -> tuple[bool, bool]:
+    """Compare a command with a ``commands_filter`` that selects a single command.
+
+    Parameters
+    ----------
+    name : str
+        The command name.
+    commands_filter : list[str] | None
+        List of commands to include.
+
+    Returns
+    -------
+    tuple[bool, bool]
+        Whether the command is the selected one, and whether it is a parent of it.
+    """
+    if commands_filter is None or len(commands_filter) != 1:
+        return False, False
+    target = commands_filter[0].replace("_", "-")
+    name = name.replace("_", "-")
+    return name == target, target.startswith(name + ".")
 
 
 def resolve_doc_root_name(app: "App") -> str:
