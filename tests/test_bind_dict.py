@@ -663,3 +663,32 @@ def test_bind_dict_of_dataclass_from_keys_errors(app, cmd_str, match):
 
     with pytest.raises(CoercionError, match=match):
         app(cmd_str, exit_on_error=False)
+
+
+@pytest.mark.parametrize(
+    "hint",
+    [
+        Mapping[str, int],
+        Mapping[str, int] | None,
+        MutableMapping[str, int],
+        Mapping,
+    ],
+)
+@pytest.mark.parametrize(
+    "tokens, expected",
+    [
+        (["--d.a", "1", "--d.b", "2"], {"a": 1, "b": 2}),
+        (["--d", '{"a": 1}'], {"a": 1}),
+        (['{"a": 1}'], {"a": 1}),
+    ],
+)
+def test_bind_abstract_mapping_from_keys(app, hint, tokens, expected):
+    """``--d.key`` binds to an abstract mapping, like it does to ``dict[str, int]``."""
+    if hint is Mapping:
+        expected = {k: str(v) for k, v in expected.items()}
+
+    @app.default
+    def main(d: hint = None):  # pyright: ignore[reportInvalidTypeForm]
+        return d
+
+    assert app(tokens, result_action="return_value") == expected
