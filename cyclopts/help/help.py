@@ -710,7 +710,7 @@ def _resolve_positional_label(argument: "Argument") -> str | None:
 
 def _format_default_item(item: Any, argument: "Argument") -> str:
     """Format one element of a container default."""
-    if isinstance(item, Enum):
+    if isinstance(item, Enum) and item.name is not None:
         return argument.parameter.name_transform(item.name)
     elif isinstance(item, str):
         return f"'{item}'"
@@ -758,7 +758,8 @@ def _make_help_entry(argument: "Argument", format: str) -> HelpEntry:
         default = argument.show_default
     elif argument.show_default:
         default_val = argument.field_info.default
-        if isinstance(default_val, Enum):
+        # Unnamed Flag values such as FlagType(0) have no name to transform.
+        if isinstance(default_val, Enum) and default_val.name is not None:
             default = argument.parameter.name_transform(default_val.name)
         elif isinstance(default_val, dict):
             items = [

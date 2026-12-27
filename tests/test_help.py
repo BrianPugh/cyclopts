@@ -1,7 +1,7 @@
 import collections.abc
 from collections.abc import Sequence
 from dataclasses import dataclass
-from enum import Enum
+from enum import Enum, Flag
 from functools import partial
 from pathlib import Path
 from textwrap import dedent
@@ -844,11 +844,15 @@ def test_help_format_group_parameters_dict_default(capture_format_group_paramete
     class Level(Enum):
         VERY_LOW = 1
 
+    class Access(Flag):
+        READ = 1
+
     def cmd(
         *,
         foo: dict[str, Level] = {"a": Level.VERY_LOW},  # noqa: B006
         bar: dict[str, Path] = {"b": Path("x")},  # noqa: B006
         baz: dict[str, int] = {"c": 1},  # noqa: B006
+        qux: dict = {"d": Access(0)},  # noqa: B006, B008
     ):
         pass
 
@@ -856,6 +860,8 @@ def test_help_format_group_parameters_dict_default(capture_format_group_paramete
     assert "[default: {'a': very-low}]" in actual
     assert "[default: {'b': x}]" in actual
     assert "[default: {'c': 1}]" in actual
+    # An unnamed Flag has no name to transform.
+    assert f"[default: {{'d': {Access(0)}}}]" in actual
 
 
 def test_help_format_group_parameters_slice_default(capture_format_group_parameters):
@@ -2610,6 +2616,37 @@ def test_plain_formatter_blocks_fit_console_width(console):
 
     actual = [line.rstrip() for line in capture.get().split("Parameters:\n")[1].rstrip().splitlines()]
     assert actual == ["  --output STR: Before.", "", "  " + "-" * 68, "", "  After."]
+
+
+def test_plain_formatter_prologue_and_epilogue_have_no_styles(rich_console):
+    app = App(
+        name="test_app",
+        help="Description.",
+        help_prologue="**Note**",
+        help_epilogue="See **the docs** and `test_app run`.",
+        help_formatter="plain",
+        help_format="markdown",
+        version_flags=[],
+    )
+
+    with rich_console.capture() as capture:
+        app(["--help"], console=rich_console, result_action="return_value")
+
+    assert capture.get() == dedent(
+        """\
+        Note
+
+        Usage: test_app
+
+        Description.
+
+        Commands:
+          --help, -h: Display this message and exit.
+
+
+        See the docs and test_app run.
+        """
+    )
 
 
 def test_help_format_group_parameters_sphinx_only_directives(capture_format_group_parameters):

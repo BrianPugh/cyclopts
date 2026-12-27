@@ -46,9 +46,13 @@ class HelpFormatter(Protocol):
 
     It's the Formatter's job to transform a :class:`.HelpPanel` into rendered text on the display.
 
-    Implementations may optionally provide the following methods for custom rendering of "usage" and "description". If these methods are not provided, default rendering will be used.
+    Implementations may optionally provide the following methods for custom rendering of the "prologue", "usage", "description" and "epilogue". If these methods are not provided, default rendering will be used.
 
     .. code-block:: python
+
+        def render_prologue(self, console: Console, options: ConsoleOptions, prologue: Any) -> None:
+            \"\"\"Render the prologue.\"\"\"
+            ...
 
         def render_usage(self, console: Console, options: ConsoleOptions, usage: Any) -> None:
             \"\"\"Render the usage line.\"\"\"
@@ -56,6 +60,10 @@ class HelpFormatter(Protocol):
 
         def render_description(self, console: Console, options: ConsoleOptions, description: Any) -> None:
             \"\"\"Render the description.\"\"\"
+            ...
+
+        def render_epilogue(self, console: Console, options: ConsoleOptions, epilogue: Any) -> None:
+            \"\"\"Render the epilogue.\"\"\"
             ...
     """
 
