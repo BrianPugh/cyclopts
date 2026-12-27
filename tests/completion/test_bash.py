@@ -466,6 +466,114 @@ def test_single_positional_path_stops_once_filled(bash_tester, tmp_path):
     assert tester.get_completions("pathpos process ab.txt a") == []
 
 
+def test_positional_counted_after_single_dash_long_flag(bash_tester):
+    """``-force`` is one flag, not ``-e`` with a value."""
+    app = App(name="prog")
+
+    @app.command
+    def cmd(
+        env: Literal["dev", "prod"],
+        *,
+        force: Annotated[bool, Parameter(name="-force")] = False,
+        verbose: Annotated[bool, Parameter(alias="-v")] = False,
+        extra: Annotated[str, Parameter(alias="-e")] = "",
+    ):
+        pass
+
+    tester = bash_tester(app, "prog")
+    assert sorted(tester.get_completions("prog cmd -force ")) == ["dev", "prod"]
+    assert tester.get_completions("prog cmd -force dev ") == []
+
+
+def test_single_positional_offered_after_combined_short_options(bash_tester):
+    """The value of a combined short option (``-vn VALUE``) is not a positional."""
+    app = App(name="prog")
+
+    @app.command
+    def cmd(
+        env: Literal["dev", "prod"],
+        *,
+        verbose: Annotated[bool, Parameter(alias="-v")] = False,
+        num: Annotated[int, Parameter(alias=("-n", "-level"))] = 0,
+    ):
+        pass
+
+    tester = bash_tester(app, "prog")
+    for options in ("-vn 3", "-vn3", "-n3", "-vn=3", "-level 3"):
+        assert sorted(tester.get_completions(f"prog cmd {options} ")) == ["dev", "prod"]
+        assert tester.get_completions(f"prog cmd {options} dev ") == []
+
+
+@pytest.mark.parametrize(
+    "option",
+    ["--url http://localhost:80", "--url=http://localhost:80", "--url :80", "--url a@b", "--env K=V"],
+)
+def test_single_positional_offered_after_split_option_value(bash_tester, option):
+    """A value that bash 4+ splits at ``=``, ``:`` or ``@`` is still one value."""
+    app = App(name="prog")
+
+    @app.command
+    def cmd(target: Literal["dev", "prod"], *, url: str = "", env: dict[str, str] | None = None):
+        pass
+
+    tester = bash_tester(app, "prog")
+    assert sorted(tester.get_completions(f"prog cmd {option} ")) == ["dev", "prod"]
+    assert tester.get_completions(f"prog cmd {option} dev ") == []
+
+
+@pytest.mark.parametrize("option", ["--env.key V", "--num_workers 3", "--other x"])
+def test_single_positional_offered_after_unlisted_option(bash_tester, option):
+    """A long option the script can't list (dict key, underscore spelling, ``**kwargs``) takes a value."""
+    app = App(name="prog")
+
+    @app.command
+    def cmd(
+        target: Literal["dev", "prod"],
+        *,
+        env: dict[str, str] | None = None,
+        num_workers: int = 1,
+        verbose: bool = False,
+        **kwargs: str,
+    ):
+        pass
+
+    tester = bash_tester(app, "prog")
+    assert sorted(tester.get_completions(f"prog cmd {option} ")) == ["dev", "prod"]
+    assert tester.get_completions(f"prog cmd {option} dev ") == []
+    for flag in ("--verbose", "--no-verbose"):
+        assert tester.get_completions(f"prog cmd {flag} dev ") == []
+
+
+@pytest.mark.parametrize("flag", ["--dry-run", "--dry_run", "--no_dry_run"])
+def test_positional_counted_after_underscore_flag(bash_tester, flag):
+    """A flag takes no value in its underscore spelling either."""
+    app = App(name="prog")
+
+    @app.command
+    def cmd(src: Literal["dev", "prod"], dst: Literal["east", "west"], *, dry_run: bool = False):
+        pass
+
+    tester = bash_tester(app, "prog")
+    assert sorted(tester.get_completions(f"prog cmd {flag} dev ")) == ["east", "west"]
+
+
+def test_single_positional_offered_after_launcher_positional(bash_tester):
+    """A meta app's positional precedes the command name, so it doesn't fill the command's slot."""
+    app = App(name="prog")
+
+    @app.command
+    def cmd(env: Literal["dev", "prod"]):
+        pass
+
+    @app.meta.default
+    def launcher(user: str, /, *tokens: Annotated[str, Parameter(show=False, allow_leading_hyphen=True)]):
+        pass
+
+    tester = bash_tester(app.meta, "prog")
+    assert sorted(tester.get_completions("prog bob cmd ")) == ["dev", "prod"]
+    assert tester.get_completions("prog bob cmd dev ") == []
+
+
 def test_multiple_positional_literal_position_aware(bash_tester):
     """Test that multiple positional Literals complete position-aware choices.
 

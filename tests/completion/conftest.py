@@ -90,7 +90,7 @@ class BashCompletionTester(CompletionTesterBase):
 
             # Tokenize the line the way real interactive bash does: split on
             # whitespace AND on every char in ``COMP_WORDBREAKS`` (default:
-            # space tab newline " ' < > = ; | & ( :). Each break char outside quotes becomes
+            # space tab newline " ' < > = ; | & ( : @). Each break char outside quotes becomes
             # its own word. Without this the driver can't probe ``--opt=value``
             # or ``host:port`` style completions.
             driver = (
@@ -120,7 +120,7 @@ class BashCompletionTester(CompletionTesterBase):
                 '        [[ "$_ch" == "$_qc" ]] && break\n'
                 "      done\n"
                 "      ;;\n"
-                "    '<'|'>'|'='|';'|'|'|'&'|'('|':')\n"
+                "    '<'|'>'|'='|';'|'|'|'&'|'('|':'|'@')\n"
                 '      [[ -n "$_word" ]] && { COMP_WORDS+=("$_word"); _word=""; }\n'
                 '      COMP_WORDS+=("$_ch")\n'
                 "      ;;\n"
