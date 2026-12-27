@@ -1,4 +1,5 @@
 import collections.abc
+import io
 from collections.abc import Sequence
 from dataclasses import dataclass
 from enum import Enum
@@ -9,6 +10,7 @@ from typing import Annotated, Literal, Optional, TypedDict
 import attrs
 import pytest
 from pydantic import BaseModel, Field
+from rich.console import Console
 
 from cyclopts import App, Group, Parameter
 from cyclopts.argument import ArgumentCollection
@@ -2622,6 +2624,61 @@ def test_plain_formatter_prologue_and_epilogue_have_no_styles(rich_console):
         See the docs and test_app run.
         """
     )
+
+
+def _plain_help_lines(console, max_width):
+    app = App(
+        name="test_app",
+        help="Write a report about the project. " * 4,
+        help_prologue="This tool is still in development. " * 4,
+        help_epilogue="Every command exits with 0 on success. " * 4,
+        help_formatter=PlainFormatter(max_width=max_width),
+        help_format="plaintext",
+        help_flags=[],
+        version_flags=[],
+    )
+
+    @app.default
+    def main(*, output: Annotated[str, Parameter(help="Directory that receives the report. " * 4)] = "out"):
+        pass
+
+    with console.capture() as capture:
+        app.help_print([], console=console)
+    return [line.rstrip() for line in capture.get().splitlines()]
+
+
+@pytest.fixture
+def piped_console(monkeypatch):
+    for name in ("COLUMNS", "FORCE_COLOR", "TTY_COMPATIBLE"):
+        monkeypatch.delenv(name, raising=False)
+    return Console(file=io.StringIO())
+
+
+def test_plain_formatter_max_width_without_terminal(piped_console):
+    """Without a terminal, ``max_width`` replaces the 80 columns that Rich falls back to."""
+    assert 90 < max(map(len, _plain_help_lines(piped_console, 100))) <= 100
+    assert _plain_help_lines(piped_console, 10_000) == [
+        ("This tool is still in development. " * 4).rstrip(),
+        "",
+        "Usage: test_app [OPTIONS]",
+        "",
+        ("Write a report about the project. " * 4).rstrip(),
+        "",
+        "Parameters:",
+        "  --output STR: " + "Directory that receives the report. " * 4 + "[default: out]",
+        "",
+        "",
+        ("Every command exits with 0 on success. " * 4).rstrip(),
+    ]
+
+
+@pytest.mark.parametrize("force_terminal", [True, False])
+def test_plain_formatter_max_width_keeps_narrower_console(force_terminal):
+    """A terminal's width, or one given to the console, still limits the lines."""
+    console = Console(file=io.StringIO(), width=70, force_terminal=force_terminal)
+
+    assert max(map(len, _plain_help_lines(console, 50))) <= 50
+    assert _plain_help_lines(console, 10_000) == _plain_help_lines(console, None)
 
 
 def test_help_format_group_parameters_sphinx_only_directives(capture_format_group_parameters):
