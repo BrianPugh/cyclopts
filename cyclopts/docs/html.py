@@ -22,6 +22,8 @@ def _build_anchor_map(
 ) -> dict[tuple[str, ...], str]:
     """Map the path of each command section that will be rendered to a unique anchor id, in document order.
 
+    Every name of a command maps to the same anchor.
+
     Colliding anchors (e.g. ``files-cp`` vs ``files cp``) get ``_N`` suffixes.
     """
     anchors: dict[tuple[str, ...], str] = {}
@@ -30,7 +32,8 @@ def _build_anchor_map(
     def walk(app: "App", chain: tuple[str, ...]) -> None:
         for name, subapp in iterate_commands(app, include_hidden):
             sub_chain = (*chain, name)
-            anchors[sub_chain] = unique_anchor(" ".join(sub_chain), used)
+            anchor = unique_anchor(" ".join(sub_chain), used)
+            anchors.update({(*chain, alias): anchor for alias in app if app[alias] is subapp})
             if recursive:
                 walk(subapp, sub_chain)
 
