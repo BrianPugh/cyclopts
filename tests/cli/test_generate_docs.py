@@ -69,6 +69,19 @@ def test_generate_docs_to_file(tmp_path, capsys):
     assert "Test app" in content
 
 
+@pytest.mark.parametrize("extension", ["md", "html", "rst"])
+def test_generate_docs_to_file_is_utf8(tmp_path, extension):
+    """The locale's encoding (cp1252 on most Windows machines) can't represent every character."""
+    script = tmp_path / "app.py"
+    script.write_text('from cyclopts import App\napp = App(name="myapp", help="Café → 日本語")\n', encoding="utf-8")
+    output_file = tmp_path / f"docs.{extension}"
+
+    with patch("sys.exit"):
+        cyclopts_cli(["generate-docs", str(script), "-o", str(output_file)])
+
+    assert "Café → 日本語" in output_file.read_bytes().decode("utf-8")
+
+
 def test_generate_docs_format_inference_md(tmp_path):
     """Test format inference from .md extension."""
     script = tmp_path / "app.py"
