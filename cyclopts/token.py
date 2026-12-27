@@ -29,5 +29,5 @@ class Token:
         """Hashable subkey destination address for this token."""
         return (self.keys, self.index)
 
-    def evolve(self, **kwargs) -> Self: 
+    def evolve(self, **kwargs) -> Self:
         return evolve(self, **kwargs)

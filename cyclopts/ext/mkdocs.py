@@ -1,7 +1,7 @@
 """MkDocs plugin for automatic Cyclopts CLI documentation."""
 
 import re
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Self
 
 import yaml
 from attrs import define, field, validators
@@ -48,7 +48,7 @@ class DirectiveOptions:
         *,
         default_heading_level: int | None = None,
         default_max_heading_level: int | None = None,
-    ) -> "DirectiveOptions":
+    ) -> Self:
         """Parse options from a ::: cyclopts directive block.
 
         Expected format:
