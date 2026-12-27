@@ -216,3 +216,9 @@ def test_app_optional_omitted(app, assert_parse_args):
         pass
 
     assert_parse_args(main, "")
+
+
+@mark.parametrize("modulo", [0, 0.0, Decimal(0), Fraction(0, 1)])
+def test_modulo_zero_is_invalid_configuration(modulo):
+    with raises(ValueError, match="modulo cannot be zero"):
+        Number(modulo=modulo)

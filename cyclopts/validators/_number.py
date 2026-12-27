@@ -67,6 +67,10 @@ class Number:
     modulo: "int | float | Decimal | Fraction | None" = None
     """Input value must be a multiple of this value."""
 
+    def __attrs_post_init__(self):
+        if self.modulo is not None and not _is_nan(self.modulo) and self.modulo == 0:
+            raise ValueError("modulo cannot be zero.")
+
     def __call__(self, type_: Any, value: Any):
         elements = iter_container_elements(value)
         if elements is not None:
