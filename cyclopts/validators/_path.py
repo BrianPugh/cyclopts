@@ -36,7 +36,10 @@ def _lexists(path: pathlib.Path) -> bool:
     except (FileNotFoundError, NotADirectoryError):
         return False
     except OSError as e:
-        if e.errno == errno.ENAMETOOLONG:
+        if e.errno in (errno.ENAMETOOLONG, errno.EINVAL):
+            # A name that is too long for the file system cannot exist.
+            # Windows reports it as EINVAL (WinError 123) instead of
+            # ENAMETOOLONG.
             return False
         raise
     return True
