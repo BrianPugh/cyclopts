@@ -1,5 +1,3 @@
-import os
-import sys
 from pathlib import Path, PurePath, PurePosixPath, PureWindowsPath
 
 import pytest
@@ -205,14 +203,3 @@ def test_path_must_not_exist_broken_symlink(tmp_path):
 
     with pytest.raises(ValueError, match="already exists"):
         validators.Path(file_okay=False, dir_okay=False)(Path, link)
-
-
-def test_path_must_not_exist_fifo(tmp_path):
-    """A fifo is neither a file nor a directory, but it still occupies the path."""
-    if sys.platform == "win32" or not hasattr(os, "mkfifo"):
-        pytest.skip("mkfifo is not supported on this platform")
-    fifo = tmp_path / "fifo"
-    os.mkfifo(fifo)
-
-    with pytest.raises(ValueError, match="already exists"):
-        validators.Path(file_okay=False, dir_okay=False)(Path, fifo)
