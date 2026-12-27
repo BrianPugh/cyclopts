@@ -16,6 +16,8 @@ Complex CLI application for comprehensive documentation testing.
 
 .. _cyclopts-complex-cli-admin:
 
+complex-cli admin
+-----------------
 
 Administrative commands for system management.
 
@@ -26,6 +28,8 @@ Administrative commands for system management.
 
 .. _cyclopts-complex-cli-admin-users:
 
+complex-cli admin users
+-----------------------
 
 User management commands.
 
@@ -45,6 +49,8 @@ User management commands.
 
 .. _cyclopts-complex-cli-admin-users-list-users:
 
+complex-cli admin users list-users
+----------------------------------
 
 ::
 
@@ -68,6 +74,8 @@ List all users.
 
 .. _cyclopts-complex-cli-admin-users-create:
 
+complex-cli admin users create
+------------------------------
 
 ::
 
@@ -108,6 +116,8 @@ Create a new user.
 
 .. _cyclopts-complex-cli-admin-users-delete:
 
+complex-cli admin users delete
+------------------------------
 
 ::
 
@@ -130,6 +140,8 @@ Delete a user.
 
 .. _cyclopts-complex-cli-admin-users-permissions:
 
+complex-cli admin users permissions
+-----------------------------------
 
 Permission management for users.
 
@@ -149,6 +161,8 @@ Permission management for users.
 
 .. _cyclopts-complex-cli-admin-users-permissions-grant:
 
+complex-cli admin users permissions grant
+-----------------------------------------
 
 ::
 
@@ -174,6 +188,8 @@ Grant permissions to a user.
 
 .. _cyclopts-complex-cli-admin-users-permissions-revoke:
 
+complex-cli admin users permissions revoke
+------------------------------------------
 
 ::
 
@@ -191,6 +207,8 @@ Revoke permissions from a user.
 
 .. _cyclopts-complex-cli-admin-users-permissions-audit:
 
+complex-cli admin users permissions audit
+-----------------------------------------
 
 ::
 
@@ -211,6 +229,8 @@ Audit permission changes.
 
 .. _cyclopts-complex-cli-admin-users-permissions-roles:
 
+complex-cli admin users permissions roles
+-----------------------------------------
 
 Role template management.
 
@@ -224,6 +244,8 @@ Role template management.
 
 .. _cyclopts-complex-cli-admin-users-permissions-roles-list-roles:
 
+complex-cli admin users permissions roles list-roles
+----------------------------------------------------
 
 ::
 
@@ -238,6 +260,8 @@ List all role templates.
 
 .. _cyclopts-complex-cli-admin-users-permissions-roles-create-role:
 
+complex-cli admin users permissions roles create-role
+-----------------------------------------------------
 
 ::
 

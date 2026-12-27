@@ -64,6 +64,10 @@ Permission management for users.
 grant
 ~~~~~
 
+::
+
+    complex-cli admin users permissions grant [OPTIONS] USERNAME PERMISSION
+
 Grant permissions to a user.
 
 **Arguments:**
@@ -87,6 +91,10 @@ Grant permissions to a user.
 revoke
 ~~~~~~
 
+::
+
+    complex-cli admin users permissions revoke USERNAME PERMISSION
+
 Revoke permissions from a user.
 
 **Arguments:**
@@ -101,6 +109,10 @@ Revoke permissions from a user.
 
 audit
 ~~~~~
+
+::
+
+    complex-cli admin users permissions audit [ARGS]
 
 Audit permission changes.
 
@@ -135,6 +147,10 @@ Role template management.
 list-roles
 ~~~~~~~~~~
 
+::
+
+    complex-cli admin users permissions roles list-roles [ARGS]
+
 List all role templates.
 
 **Parameters:**
@@ -146,6 +162,10 @@ List all role templates.
 
 create-role
 ~~~~~~~~~~~
+
+::
+
+    complex-cli admin users permissions roles create-role [OPTIONS] NAME
 
 Create a new role template.
 

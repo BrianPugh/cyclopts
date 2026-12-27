@@ -184,143 +184,6 @@ def _filter_commands(
     return filtered
 
 
-def _process_rst_content(content: str, skip_title: bool = False) -> list[str]:
-    """Process RST content to remove problematic elements."""
-    lines = content.splitlines()
-    processed = []
-    i = 0
-
-    while i < len(lines):
-        line = lines[i]
-
-        # Skip title and underline if requested
-        if skip_title and i == 0 and line.strip() and i + 1 < len(lines):
-            next_line = lines[i + 1].strip()
-            if next_line and set(next_line) <= {"-", "=", "^", "~", '"'}:
-                i += 2
-                continue
-
-        # Skip .. contents:: directive
-        if line.strip().startswith(".. contents::"):
-            i += 1
-            while i < len(lines) and lines[i].strip() and lines[i][0] in " \t":
-                i += 1
-            if i < len(lines) and not lines[i].strip():
-                i += 1
-            continue
-
-        processed.append(line)
-        i += 1
-
-    return processed
-
-
-def _create_section_nodes(lines: list[str], state: Any) -> list["nodes.Node"]:
-    """Create section nodes from RST lines."""
-    from docutils.statemachine import StringList
-
-    result = []
-    i = 0
-
-    while i < len(lines):
-        line = lines[i]
-
-        # Check for section header
-        if i + 1 < len(lines):
-            next_line = lines[i + 1].strip()
-            if next_line and all(c == "-" for c in next_line):
-                # Create section
-                section = nodes.section()
-                title_text = line.strip()
-                section["ids"] = [title_text.lower().replace(" ", "-").replace("cyclopts-", "cli-cyclopts-")]
-
-                section += nodes.title(text=title_text)
-
-                # Collect section content
-                content_lines = []
-                i += 2  # Skip title and underline
-
-                while i < len(lines):
-                    next_line_stripped = lines[i + 1].strip() if i + 1 < len(lines) else ""
-                    if next_line_stripped and all(c == "-" for c in next_line_stripped):
-                        break
-                    content_lines.append(lines[i])
-                    i += 1
-
-                if content_lines:
-                    state.nested_parse(StringList(content_lines), 0, section)
-
-                result.append(section)
-                continue
-
-        # Check for literal block (::)
-        if line.strip() == "::":
-            # Skip the :: line
-            i += 1
-
-            # Skip blank line after ::
-            if i < len(lines) and not lines[i].strip():
-                i += 1
-
-            # Collect indented content for the literal block
-            literal_content = []
-            while i < len(lines) and lines[i].startswith("    "):
-                # Remove the 4-space indentation
-                literal_content.append(lines[i][4:])
-                i += 1
-
-            # Create a literal block node directly
-            if literal_content:
-                literal_block = nodes.literal_block()
-                literal_block.rawsource = "\n".join(literal_content)
-                literal_block.append(nodes.Text("\n".join(literal_content)))
-                result.append(literal_block)
-
-            # Skip any trailing blank line
-            if i < len(lines) and not lines[i].strip():
-                i += 1
-
-            continue
-
-        # Regular content - accumulate consecutive lines
-        if line.strip():
-            content_lines = [line]
-            i += 1
-
-            # Collect consecutive non-empty lines that aren't section headers or literal blocks
-            while i < len(lines):
-                # Check if this is a section header
-                next_line = lines[i + 1].strip() if i + 1 < len(lines) else ""
-                if next_line and all(c == "-" for c in next_line):
-                    break
-
-                # Check if this is a literal block
-                if lines[i].strip() == "::":
-                    break
-
-                if not lines[i].strip():
-                    # Include the blank line and continue to see if there's more content
-                    content_lines.append(lines[i])
-                    i += 1
-                    # If the next line is also blank or we're at the end, stop
-                    if i >= len(lines) or not lines[i].strip():
-                        break
-                else:
-                    # Add non-empty line
-                    content_lines.append(lines[i])
-                    i += 1
-
-            # Parse all accumulated lines together
-            para = nodes.paragraph()
-            state.nested_parse(StringList(content_lines), 0, para)
-            if para.children:
-                result.extend(para.children)
-        else:
-            i += 1
-
-    return result
-
-
 class CycloptsDirective(SphinxDirective):  # type: ignore[misc,valid-type]
     """Sphinx directive for documenting Cyclopts CLI applications."""
 
@@ -337,7 +200,7 @@ class CycloptsDirective(SphinxDirective):  # type: ignore[misc,valid-type]
 
         try:
             rst_content = self._generate_documentation(module_path, opts)
-            return self._create_nodes(rst_content, opts)
+            return self.parse_text_to_nodes(rst_content, allow_section_headings=True)
         except Exception as e:
             return self._error_node(f"Error generating Cyclopts documentation: {e}")
 
@@ -354,6 +217,7 @@ class CycloptsDirective(SphinxDirective):  # type: ignore[misc,valid-type]
             include_hidden=opts.include_hidden,
             heading_level=opts.heading_level,
             max_heading_level=opts.max_heading_level,
+            generate_toc=False,
             flatten_commands=opts.flatten_commands,
             commands_filter=opts.commands,
             exclude_commands=opts.exclude_commands,
@@ -364,13 +228,6 @@ class CycloptsDirective(SphinxDirective):  # type: ignore[misc,valid-type]
             anchor_prefix=opts.anchor_prefix,
             anchor_suffix=opts.anchor_suffix,
         )
-
-    def _create_nodes(self, rst_content: str, opts: DirectiveOptions) -> list["nodes.Node"]:
-        """Create docutils nodes from RST content."""
-        lines = _process_rst_content(rst_content, skip_title=False)  # Title already skipped in generate_docs
-
-        # Always use section nodes for better Sphinx integration
-        return _create_section_nodes(lines, self.state)
 
     def _error_node(self, message: str) -> list["nodes.Node"]:
         """Create an error node with the given message."""

@@ -16,6 +16,8 @@ Complex CLI application for comprehensive documentation testing.
 
 .. _cyclopts-complex-cli-version:
 
+version
+-------
 
 ::
 
@@ -27,6 +29,8 @@ Displays the application version and system information.
 
 .. _cyclopts-complex-cli-info:
 
+info
+----
 
 ::
 
@@ -44,6 +48,8 @@ Show application information.
 
 .. _cyclopts-complex-cli-admin:
 
+admin
+-----
 
 Administrative commands for system management.
 
@@ -381,6 +387,8 @@ Create a new role template.
 
 .. _cyclopts-complex-cli-data:
 
+data
+----
 
 Data processing commands.
 
@@ -521,6 +529,8 @@ Validate data files against schema.
 
 .. _cyclopts-complex-cli-server:
 
+server
+------
 
 Server management commands.
 
@@ -620,6 +630,8 @@ Restart the server.
 
 .. _cyclopts-complex-cli-cache:
 
+cache
+-----
 
 Cache management commands.
 
@@ -701,6 +713,8 @@ Show cache statistics.
 
 .. _cyclopts-complex-cli-complex-types:
 
+complex-types
+-------------
 
 ::
 
@@ -733,6 +747,8 @@ documentation system needs to handle correctly.
 
 .. _cyclopts-complex-cli-numpy-style:
 
+numpy-style
+-----------
 
 ::
 
@@ -753,6 +769,8 @@ default for cyclopts.
 
 .. _cyclopts-complex-cli-google-style:
 
+google-style
+------------
 
 ::
 
@@ -772,6 +790,8 @@ This command demonstrates Google docstring format.
 
 .. _cyclopts-complex-cli-sphinx-style:
 
+sphinx-style
+------------
 
 ::
 
@@ -791,6 +811,8 @@ This command demonstrates Sphinx/reST docstring format.
 
 .. _cyclopts-complex-cli-secret-feature:
 
+secret-feature
+--------------
 
 ::
 
