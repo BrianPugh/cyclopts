@@ -217,6 +217,20 @@ def test_install_completion_fish(temp_home):
     assert install_path.parent == temp_home / ".config" / "fish" / "completions"
 
 
+@pytest.mark.parametrize("shell", ["zsh", "fish"])
+def test_install_completion_script_is_utf8(temp_home, shell):
+    """The locale's encoding (cp1252 on most Windows machines) can't represent every character."""
+    app = App(name="testapp")
+
+    @app.command
+    def deploy():
+        """Café → 日本語."""
+
+    install_path = app.install_completion(shell=shell, add_to_startup=False)
+
+    assert "Café → 日本語" in install_path.read_bytes().decode("utf-8")
+
+
 def test_install_completion_command_shell_detection_error(temp_home, monkeypatch, capsys):
     """Test that install-completion command handles shell detection errors."""
     from cyclopts.completion.detect import ShellDetectionError

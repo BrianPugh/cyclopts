@@ -3068,7 +3068,7 @@ class App:
         output = output.absolute()
 
         output.parent.mkdir(parents=True, exist_ok=True)
-        output.write_text(script_content)
+        output.write_text(script_content, encoding="utf-8")
 
         # Fish does not need any startup script changes.
         if add_to_startup and shell in ("bash", "zsh", "powershell"):
