@@ -1132,7 +1132,17 @@ def test_config_dict_of_pydantic_models_list_of_tuples():
 )
 def test_empty_json_list_beside_other_values(app, hint, cmd, expected):
     @app.default
-    def main(x: hint):
+    def main(x: hint):  # pyright: ignore[reportInvalidTypeForm]
         return x
 
     assert app(cmd, exit_on_error=False) == expected
+
+
+def test_empty_json_list_var_positional(app):
+    """Each token of ``*args: list[int]`` is its own list."""
+
+    @app.default
+    def main(*args: list[int]):
+        return args
+
+    assert app("[] 1 []", exit_on_error=False) == ([], [1], [])

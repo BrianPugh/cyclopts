@@ -1551,6 +1551,7 @@ class Argument:
     def _expand_json_list_tokens(self, tokens: Sequence[Token]) -> list[Token]:
         """Split JSON-list tokens into one token per element."""
         out = []
+        empty_lists = []
         for token in tokens:
             if _is_class_field(self.hint, token.keys) or not self._should_attempt_json_list(token, token.keys):
                 out.append(token)
@@ -1571,6 +1572,8 @@ class Argument:
                 raise CoercionError(token=token, target_type=self.hint)
             if not parsed_json:
                 out.append(token.evolve(value="", implicit_value=[]))
+                if not is_element and self.field_info.kind is not self.field_info.VAR_POSITIONAL:
+                    empty_lists.append(out[-1])
             hint = _hint_at_keys(self.hint, token.keys)
             for element in _flatten_json_list(hint, parsed_json, count, token, is_element=is_element):
                 if element is None:
@@ -1579,10 +1582,11 @@ class Argument:
                     out.append(token.evolve(value=json.dumps(element)))
                 else:
                     out.append(token.evolve(value=str(element)))
-        # An empty list adds nothing beside other values for the same key; alone, one of them is the value.
-        filled = {t.keys for t in out if t.implicit_value != []}
-        empties = {t.keys: t for t in out if t.implicit_value == [] and t.keys not in filled}
-        return [t for t in out if t.implicit_value != [] or empties.get(t.keys) is t]
+        for token in empty_lists:
+            # ``[]`` adds nothing to other values for the same key.
+            if sum(x.keys == token.keys for x in out) > 1:
+                out.remove(token)
+        return out
 
     def _validate_choices(self, tokens: Sequence[Token]) -> list[Token]:
         """Reject tokens outside ``Parameter.choices``; rewrite matches to the listed spelling.
