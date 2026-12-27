@@ -231,7 +231,7 @@ pre code {
     margin: 24px 0;
 }
 
-.table-of-contents h2 {
+.table-of-contents > :first-child {
     margin-top: 0;
     border-bottom: none;
     padding-bottom: 0;

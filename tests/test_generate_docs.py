@@ -200,6 +200,20 @@ def test_generate_docs_toc_heading_follows_heading_level(kwargs, expected):
     assert [line for line in docs.splitlines() if line.startswith("#")] == expected
 
 
+def test_generate_docs_toc_heading_level_with_single_command_filter():
+    """Without ``no_root_title``, sections stay one level down even though the root section is skipped."""
+    app = App(name="myapp")
+    app.command(db := App(name="db"))
+    db.command(App(name="migrate"))
+
+    docs = generate_markdown_docs(app, commands_filter=["db"])
+
+    assert [line for line in docs.splitlines() if line.startswith("#")] == [
+        "## Table of Contents",
+        "## myapp db migrate",
+    ]
+
+
 def test_generate_docs_with_hidden_commands(mocker):
     """Test documentation with hidden commands."""
     # Mock sys.argv[0] for consistent output
