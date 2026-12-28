@@ -1306,6 +1306,6 @@ def test_generate_docs_markdown_lists_command_aliases():
         """Migrate the schema."""
 
     docs = app.generate_docs(output_format="markdown")
-    assert "* [`database`](#myapp-database) (db): Database commands." in docs
-    assert "* [`remove`](#myapp-remove) (rm, del): Remove a file." in docs
-    assert "* [`migrate`](#myapp-database-migrate) (mv): Migrate the schema." in docs
+    assert "* [`database`](#myapp-database) (`db`): Database commands." in docs
+    assert "* [`remove`](#myapp-remove) (`rm`, `del`): Remove a file." in docs
+    assert "* [`migrate`](#myapp-database-migrate) (`mv`): Migrate the schema." in docs

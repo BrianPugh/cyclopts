@@ -24,10 +24,10 @@ Complex CLI application for comprehensive documentation testing.
 * [`cache`](#complex-cli-cache): Cache management commands.
 * [`complex-types`](#complex-cli-complex-types): Demonstrate complex type annotations.
 * [`google-style`](#complex-cli-google-style): Command with Google-style docstring.
-* [`info`](#complex-cli-info) (i): Show application information.
+* [`info`](#complex-cli-info) (`i`): Show application information.
 * [`numpy-style`](#complex-cli-numpy-style): Command with NumPy-style docstring.
 * [`sphinx-style`](#complex-cli-sphinx-style): Command with Sphinx-style docstring.
-* [`version`](#complex-cli-version) (ver, v): Show version information.
+* [`version`](#complex-cli-version) (`ver`, `v`): Show version information.
 
 ### complex-cli version
 

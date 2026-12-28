@@ -752,3 +752,18 @@ def test_rst_lists_command_aliases():
     assert "``database (db)``\n    Database commands." in docs
     assert "``remove (rm, del)``\n    Remove a file." in docs
     assert "``migrate (mv)``\n    Migrate the schema." in docs
+
+
+def test_rst_command_list_description_keeps_markup():
+    app = App(name="myapp", help_format="rst")
+
+    @app.command
+    def first():
+        pass
+
+    @app.command
+    def second():
+        """Use ``value`` here."""
+
+    docs = app.generate_docs(output_format="rst")
+    assert "``first``\n\n``second``\n    Use ``value`` here.\n" in docs
