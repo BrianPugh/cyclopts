@@ -209,10 +209,11 @@ def test_path_must_not_exist_fifo(tmp_path):
     """file_okay=False + dir_okay=False means the name must be free, even for a fifo."""
     import os
 
-    if not hasattr(os, "mkfifo"):
+    mkfifo = getattr(os, "mkfifo", None)
+    if mkfifo is None:
         pytest.skip("Fifos are not supported on this platform")
     fifo = tmp_path / "pipe"
-    os.mkfifo(fifo)
+    mkfifo(fifo)
 
     with pytest.raises(ValueError, match="already exists"):
         validators.Path(file_okay=False, dir_okay=False)(Path, fifo)
