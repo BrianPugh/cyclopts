@@ -359,6 +359,22 @@ def build_command_chain(command_chain: list[str] | None, command_name: str, app_
         return [app_name, command_name]
 
 
+def format_command_aliases(names: Sequence[str]) -> str:
+    """Format the aliases of a command for display after its primary name.
+
+    Parameters
+    ----------
+    names : Sequence[str]
+        All names of the command; the first one is the primary name.
+
+    Returns
+    -------
+    str
+        E.g. ``" (rm, del)"``, or an empty string if there are no aliases.
+    """
+    return f" ({', '.join(names[1:])})" if len(names) > 1 else ""
+
+
 def usage_display_chain(command_chain: list[str], usage_name: str | None, root_name: str | None = None) -> list[str]:
     """Return the display command chain for a ``Usage:`` line.
 

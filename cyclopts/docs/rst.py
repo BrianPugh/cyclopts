@@ -6,6 +6,7 @@ from cyclopts._markup import extract_text
 from cyclopts.docs.base import (
     adjust_filters_for_subcommand,
     extract_description,
+    format_command_aliases,
     generate_anchor,
     get_app_info,
     is_all_builtin_flags,
@@ -415,7 +416,7 @@ def generate_rst_docs(
             for entry in filtered_entries:
                 primary_name = entry.names[0] if entry.names else ""
                 desc = extract_text(entry.description, None)
-                lines.append(f"``{primary_name}``")
+                lines.append(f"``{primary_name}{format_command_aliases(entry.all_options)}``")
                 if desc:
                     lines.append(f"    {desc}")
                 lines.append("")

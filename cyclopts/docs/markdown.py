@@ -8,6 +8,7 @@ from cyclopts.docs.base import (
     adjust_filters_for_subcommand,
     build_command_chain,
     extract_description,
+    format_command_aliases,
     generate_anchor,
     get_app_info,
     is_all_builtin_flags,
@@ -493,13 +494,14 @@ def generate_markdown_docs(
                             # Use full_command (not app_name) to include the complete path for nested apps
                             full_cmd_path = f"{full_command} {cmd_name}"
                             anchor = generate_anchor(full_cmd_path)
+                            aliases = format_command_aliases(entry.all_options)
                             desc_text = (
                                 extract_text(entry.description, None, preserve_markup=True) if entry.description else ""
                             )
                             if desc_text:
-                                lines.append(f"* [`{cmd_name}`](#{anchor}): {desc_text}")
+                                lines.append(f"* [`{cmd_name}`](#{anchor}){aliases}: {desc_text}")
                             else:
-                                lines.append(f"* [`{cmd_name}`](#{anchor})")
+                                lines.append(f"* [`{cmd_name}`](#{anchor}){aliases}")
                     lines.append("")
             elif panel.format == "parameter":
                 # Handle parameter panels - split into arguments and options if needed
@@ -643,10 +645,11 @@ def generate_markdown_docs(
                                         # Generate anchor for the full command path
                                         full_cmd_path = " ".join(sub_command_chain + [cmd_name])
                                         anchor = generate_anchor(full_cmd_path)
+                                        aliases = format_command_aliases(entry.all_options)
                                         if desc_text:
-                                            command_entries.append(f"* [`{cmd_name}`](#{anchor}): {desc_text}")
+                                            command_entries.append(f"* [`{cmd_name}`](#{anchor}){aliases}: {desc_text}")
                                         else:
-                                            command_entries.append(f"* [`{cmd_name}`](#{anchor})")
+                                            command_entries.append(f"* [`{cmd_name}`](#{anchor}){aliases}")
 
                                 if command_entries:
                                     if panel.title:
