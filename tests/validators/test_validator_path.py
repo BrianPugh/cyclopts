@@ -203,3 +203,18 @@ def test_path_must_not_exist_broken_symlink(tmp_path):
 
     with pytest.raises(ValueError, match="already exists"):
         validators.Path(file_okay=False, dir_okay=False)(Path, link)
+
+
+def test_path_must_not_exist_fifo(tmp_path):
+    """file_okay=False + dir_okay=False means the name must be free, even for a fifo."""
+    import os
+
+    if not hasattr(os, "mkfifo"):
+        pytest.skip("Fifos are not supported on this platform")
+    fifo = tmp_path / "pipe"
+    os.mkfifo(fifo)
+
+    with pytest.raises(ValueError, match="already exists"):
+        validators.Path(file_okay=False, dir_okay=False)(Path, fifo)
+    # A fifo is still an existing path for the other configurations.
+    validators.Path(exists=True)(Path, fifo)

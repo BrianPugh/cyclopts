@@ -134,6 +134,10 @@ class Path:
                 return
 
             if _check(path.exists):
+                if not self.file_okay and not self.dir_okay:
+                    # Neither a file nor a directory may exist here, so any
+                    # existing path (fifo, socket, device, ...) is taken.
+                    raise ValueError(f'"{path}" already exists.')
                 if not self.file_okay and path.is_file():
                     if self.dir_okay:
                         raise ValueError(f'Only directory is allowed, but "{path}" is a file.')
