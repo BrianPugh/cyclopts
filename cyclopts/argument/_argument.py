@@ -5,7 +5,7 @@ import operator
 import os
 import re
 import sys
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from contextlib import suppress
 from datetime import timedelta, timezone
 from functools import partial, reduce
@@ -868,9 +868,18 @@ class Argument:
         for child in self.children_recursive:
             child._marked = True
 
-    def _keyless_and_keyed_error(self) -> CoercionError:
+    def _reject_value_with_subkeys(self, keyed_tokens: Iterable[tuple[tuple[str, ...], Token]]) -> None:
+        """A key's value (e.g. ``--x.a`` on ``dict[str, int]``) is its whole value; no ``--x.a.<field>`` may join it."""
+        tokens = dict(keyed_tokens)
+        for keys in tokens:
+            for i in range(1, len(keys)):
+                if (token := tokens.get(keys[:i])) is not None:
+                    raise self._keyless_and_keyed_error(token._option_name or token.keyword)
+
+    def _keyless_and_keyed_error(self, name: str | None = None) -> CoercionError:
+        name = name or self.name
         return CoercionError(
-            msg=f"Cannot combine a value for {self.name} with its {self.name}.<field> options.",
+            msg=f"Cannot combine a value for {name} with its {name}.<field> options.",
             argument=self,
             target_type=self.hint,
         )
@@ -1053,6 +1062,7 @@ class Argument:
             expanded_tokens = self._expand_json_list_tokens(self.tokens)
             if self.parameter.choices:
                 expanded_tokens = self._validate_choices(expanded_tokens)
+            self._reject_value_with_subkeys((token.keys, token) for token in expanded_tokens)
             for token in expanded_tokens:
                 if self._is_whole_implicit_value(token):
                     assert len(expanded_tokens) == 1
@@ -1680,6 +1690,7 @@ class Argument:
                         keys = self.match(name)[0]
                 keyed_tokens.append((keys, token))
 
+        self._reject_value_with_subkeys(keyed_tokens)
         out: dict[str, Any] = {}
         for keys, token in sorted(keyed_tokens, key=lambda item: item[1]._order):
             node = out
@@ -1733,6 +1744,7 @@ class Argument:
                     out.update(self._decode_json_object(token))
                     continue
                 keyed_tokens.setdefault(token.keys, []).append(token)
+            self._reject_value_with_subkeys((keys, tokens[0]) for keys, tokens in keyed_tokens.items())
             for keys, tokens in keyed_tokens.items():
                 node = out
                 for key in keys[:-1]:
