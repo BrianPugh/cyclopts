@@ -1079,6 +1079,7 @@ class Argument:
                         raise CoercionError(
                             msg=f"Incorrect number of arguments: expected multiple of {tokens_per_element} "
                             f"but got {len(positional)}.",
+                            token=positional[-1],
                             argument=self,
                         )
                     out = tuple(safe_converter(hint, values) for values in grouper(positional, tokens_per_element))

@@ -527,7 +527,8 @@ def _convert_tuple(
         remainder = len(tokens) % inner_token_count
         if remainder:
             raise CoercionError(
-                msg=f"Incorrect number of arguments: expected multiple of {inner_token_count} but got {len(tokens)}."
+                msg=f"Incorrect number of arguments: expected multiple of {inner_token_count} but got {len(tokens)}.",
+                token=tokens[-1],
             )
         if len(inner_types) == 1:
             inner_type = inner_types[0]
@@ -546,7 +547,8 @@ def _convert_tuple(
             tokens = tuple(_split_config_arrays(type_, tokens))
         if inner_token_count != len(tokens):
             raise CoercionError(
-                msg=f"Incorrect number of arguments: expected {inner_token_count} but got {len(tokens)}."
+                msg=f"Incorrect number of arguments: expected {inner_token_count} but got {len(tokens)}.",
+                token=tokens[-1] if tokens else None,
             )
         args_per_convert = [_element_token_count(x) for x in inner_types]
         it = iter(tokens)
@@ -1035,7 +1037,8 @@ def _convert(
             elif count > 1:
                 if len(token) % count:
                     raise CoercionError(
-                        msg=f"Incorrect number of arguments: expected multiple of {count} but got {len(token)}."
+                        msg=f"Incorrect number of arguments: expected multiple of {count} but got {len(token)}.",
+                        token=token[-1],
                     )
                 gen = grouper(token, count)
             else:

@@ -583,7 +583,7 @@ def test_json_list_of_incomplete_tuples_var_positional_raises(app, monkeypatch):
         pass
 
     monkeypatch.setenv("VALUES", "[[1, 2], [3]]")
-    with pytest.raises(CoercionError, match="expected multiple of 2 but got 3"):
+    with pytest.raises(CoercionError, match="VALUES: .* expected multiple of 2 but got 3"):
         app([], exit_on_error=False, print_error=False)
 
 
