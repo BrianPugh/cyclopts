@@ -74,7 +74,7 @@ def is_union(type_: type | None) -> bool:
 
     # The ``get_origin`` call is relatively expensive, so we'll check common types
     # that are passed in here to see if we can avoid calling ``get_origin``.
-    if type_ is str or type_ is int or type_ is float or type_ is bool or is_annotated(type_):
+    if type(type_) is type or is_annotated(type_):  # Plain classes have no origin.
         return False
     origin = get_origin(type_)
     return origin is Union or origin is UnionType
@@ -239,6 +239,9 @@ def resolve(
     """
     if type_ is inspect.Parameter.empty:
         return str
+    if type(type_) is type and not hasattr(type_, "__supertype__"):
+        # A plain class (not a ``NewType``) is already fully resolved.
+        return type_
 
     type_prev = None
     while type_ != type_prev:
@@ -268,6 +271,8 @@ def resolve_type_var(type_: Any) -> Any:
 
 def resolve_optional(type_: Any) -> Any:
     """Only resolves Union's of None + one other type (i.e. Optional)."""
+    if type(type_) is type:  # A plain class is not a union.
+        return type_
     type_ = resolve_type_alias(type_)
     # Python will automatically flatten out nested unions when possible.
     # So we don't need to loop over resolution.
@@ -290,6 +295,8 @@ def resolve_optional(type_: Any) -> Any:
 
 
 def resolve_annotated(type_: Any) -> type:
+    if type(type_) is type:  # A plain class is neither Annotated nor a union.
+        return type_
     type_ = resolve_type_alias(type_)
     if is_annotated(type_):
         type_ = get_args(type_)[0]
@@ -340,6 +347,8 @@ def resolve_qualifier(type_: Any) -> Any:
     """
     if type_ is Final:
         return Any
+    if type(type_) is type:  # A plain class has no qualifier origin.
+        return type_
     if is_type_qualifier(get_origin(type_)):
         type_ = get_args(type_)[0]
     return type_
@@ -377,7 +386,7 @@ def resolve_type_alias(type_: Any) -> Any:
     A subscripted generic alias (``type Alias[T] = ...`` used as ``Alias[int]``) resolves
     to its value with the type arguments substituted.
     """
-    if TypeAliasType is None:
+    if TypeAliasType is None or type(type_) is type:  # A plain class is never a type alias.
         return type_
     if isinstance(type_, TypeAliasType):
         return type_.__value__

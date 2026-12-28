@@ -563,11 +563,23 @@ class Parameter:
         elif not filtered:
             return EMPTY_PARAMETER
 
-        for parameter in filtered:
+        # Parameters with no provided arguments contribute nothing to the combination.
+        # If only one parameter remains, the combination would be an equal copy of it.
+        provided = [x for x in filtered if x._provided_args]
+        if len(provided) == 1:
+            return provided[0]
+
+        for parameter in provided:
             for alias in parameter._provided_args:
                 kwargs[alias] = getattr(parameter, _parameter_alias_to_name[alias])
 
         return cls(**kwargs)
+
+    def _combine_with(self, **kwargs) -> "Parameter":
+        """Same as ``Parameter.combine(self, Parameter(**kwargs))``, without creating the intermediate Parameter."""
+        combined = {alias: getattr(self, _parameter_alias_to_name[alias]) for alias in self._provided_args}
+        combined.update(kwargs)
+        return Parameter(**combined)
 
     @classmethod
     def default(cls) -> Self:

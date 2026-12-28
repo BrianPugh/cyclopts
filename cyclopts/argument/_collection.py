@@ -17,6 +17,7 @@ from cyclopts.exceptions import (
     UnknownOptionError,
 )
 from cyclopts.field_info import (
+    FieldInfo,
     signature_parameters,
 )
 from cyclopts.group import Group
@@ -288,6 +289,7 @@ class ArgumentCollection(list[Argument]):
         pending_short_aliases: list["Argument"] | None = None,
         _resolve_groups: bool = True,
         _ancestor_hints: tuple[Any, ...] = (),
+        _group_parameters: dict[int, Parameter] | None = None,
     ):
         from cyclopts.parameter import get_parameters
 
@@ -352,14 +354,17 @@ class ArgumentCollection(list[Argument]):
         else:
             cyclopts_parameters = cyclopts_parameters_no_group
 
-        upstream_parameter = Parameter.combine(
-            (
-                Parameter(group=group_arguments)
-                if field_info.kind in (field_info.POSITIONAL_ONLY, field_info.VAR_POSITIONAL)
-                else Parameter(group=group_parameters)
-            ),
-            *default_parameters,
+        upstream_group = (
+            group_arguments
+            if field_info.kind in (field_info.POSITIONAL_ONLY, field_info.VAR_POSITIONAL)
+            else group_parameters
         )
+        # Parameters are immutable, so one ``Parameter(group=...)`` per group can be shared by every field.
+        if _group_parameters is None:
+            group_parameter = Parameter(group=upstream_group)
+        elif (group_parameter := _group_parameters.get(id(upstream_group))) is None:
+            group_parameter = _group_parameters[id(upstream_group)] = Parameter(group=upstream_group)
+        upstream_parameter = Parameter.combine(group_parameter, *default_parameters)
         immediate_parameter = Parameter.combine(*cyclopts_parameters)
 
         if keys:
@@ -368,14 +373,11 @@ class ArgumentCollection(list[Argument]):
                 PARAMETER_SUBKEY_BLOCKER,
                 immediate_parameter,
             )
-            cparam = Parameter.combine(
-                cparam,
-                Parameter(
-                    name=resolve_parameter_name(
-                        upstream_parameter.name,  # pyright: ignore
-                        resolve_field_names(cparam, field_info),
-                    )
-                ),
+            cparam = cparam._combine_with(
+                name=resolve_parameter_name(
+                    upstream_parameter.name,  # pyright: ignore
+                    resolve_field_names(cparam, field_info),
+                )
             )
         else:
             cparam = Parameter.combine(
@@ -386,27 +388,22 @@ class ArgumentCollection(list[Argument]):
             if cparam.name:
                 if field_info.is_keyword:
                     assert isinstance(cparam.name, tuple)
-                    cparam = Parameter.combine(
-                        cparam, Parameter(name=resolve_parameter_name(cparam.name + cparam.alias))
-                    )
+                    cparam = cparam._combine_with(name=resolve_parameter_name(cparam.name + cparam.alias))
             else:
                 if field_info.kind in (field_info.POSITIONAL_ONLY, field_info.VAR_POSITIONAL):
-                    cparam = Parameter.combine(cparam, Parameter(name=(name.upper() for name in field_info.names)))
+                    cparam = cparam._combine_with(name=(name.upper() for name in field_info.names))
                 elif field_info.kind is field_info.VAR_KEYWORD:
                     if is_unpack(field_info.hint):
                         # PEP 692: TypedDict fields are promoted to top-level options,
                         # so the kwargs argument itself must not contribute a name prefix.
-                        cparam = Parameter.combine(cparam, Parameter(name=()))
+                        cparam = cparam._combine_with(name=())
                     else:
-                        cparam = Parameter.combine(cparam, Parameter(name=("--[KEYWORD]",)))
+                        cparam = cparam._combine_with(name=("--[KEYWORD]",))
                 else:
                     assert cparam.name_transform is not None
-                    cparam = Parameter.combine(
-                        cparam,
-                        Parameter(
-                            name=tuple("--" + cparam.name_transform(name) for name in field_info.names)
-                            + resolve_parameter_name(cparam.alias)
-                        ),
+                    cparam = cparam._combine_with(
+                        name=tuple("--" + cparam.name_transform(name) for name in field_info.names)
+                        + resolve_parameter_name(cparam.alias)
                     )
 
         if field_info.is_keyword_only:
@@ -486,6 +483,7 @@ class ArgumentCollection(list[Argument]):
                     pending_short_aliases=pending_short_aliases,
                     _resolve_groups=_resolve_groups,
                     _ancestor_hints=(*_ancestor_hints, argument.resolved_hint),
+                    _group_parameters=_group_parameters,
                 )
                 if subkey_argument_collection:
                     argument.children.append(subkey_argument_collection[0])
@@ -509,6 +507,7 @@ class ArgumentCollection(list[Argument]):
         parse_docstring: bool = True,
         _resolve_groups: bool = True,
         reserved: Iterable[str] | None = None,
+        _field_infos: dict[str, FieldInfo] | None = None,
     ):
         out = cls()
 
@@ -516,6 +515,9 @@ class ArgumentCollection(list[Argument]):
             group_arguments = Group.create_default_arguments()
         if group_parameters is None:
             group_parameters = Group.create_default_parameters()
+
+        if _field_infos is None:
+            _field_infos = signature_parameters(func)
 
         if _resolve_groups:
             group_lookup = {
@@ -525,6 +527,7 @@ class ArgumentCollection(list[Argument]):
                     *default_parameters,
                     group_arguments=group_arguments,
                     group_parameters=group_parameters,
+                    _field_infos=_field_infos,
                 )
             }
         else:
@@ -534,7 +537,8 @@ class ArgumentCollection(list[Argument]):
         positional_index = 0
         used_short_aliases: set[str] = set(reserved or ())
         pending_short_aliases: list[Argument] = []
-        for field_info in signature_parameters(func).values():
+        group_parameters_cache: dict[int, Parameter] = {}
+        for field_info in _field_infos.values():
             if parse_docstring:
                 subkey_docstring_lookup = {
                     k[1:]: v for k, v in docstring_lookup.items() if k[0] == field_info.name and len(k) > 1
@@ -555,6 +559,7 @@ class ArgumentCollection(list[Argument]):
                 parse_docstring=parse_docstring,
                 docstring_lookup=subkey_docstring_lookup,
                 _resolve_groups=_resolve_groups,
+                _group_parameters=group_parameters_cache,
             )
             if positional_index is not None:
                 positional_index = iparam_argument_collection._max_index
@@ -569,9 +574,7 @@ class ArgumentCollection(list[Argument]):
             shorts = generate_short_alias(argument, used_short_aliases)
             if shorts:
                 assert isinstance(argument.parameter.name, tuple)
-                argument.parameter = Parameter.combine(
-                    argument.parameter, Parameter(name=argument.parameter.name + shorts)
-                )
+                argument.parameter = argument.parameter._combine_with(name=argument.parameter.name + shorts)
 
         return out
 
@@ -709,6 +712,7 @@ def _resolve_groups_from_callable(
     *default_parameters: Parameter | None,
     group_arguments: Group | None = None,
     group_parameters: Group | None = None,
+    _field_infos: dict[str, FieldInfo] | None = None,
 ) -> list[Group]:
     argument_collection = ArgumentCollection._from_callable(
         func,
@@ -717,6 +721,7 @@ def _resolve_groups_from_callable(
         group_parameters=group_parameters,
         parse_docstring=False,
         _resolve_groups=False,
+        _field_infos=_field_infos,
     )
 
     resolved_groups = []

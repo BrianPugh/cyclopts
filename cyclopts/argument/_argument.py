@@ -524,16 +524,17 @@ class Argument:
             tokens = self.tokens
         if not tokens:
             return False
-        _, consume_all = self.token_count(keys)
-        if not consume_all:
-            return False
         if isinstance(tokens, Token):
             value = tokens.value
         elif isinstance(tokens, str):
             value = tokens
         else:
             value = tokens[0].value if isinstance(tokens[0], Token) else tokens[0]
+        # Cheap check first: ``token_count`` is comparatively expensive.
         if not value.strip().startswith("["):
+            return False
+        _, consume_all = self.token_count(keys)
+        if not consume_all:
             return False
         if self.parameter.json_list is not None:
             return self.parameter.json_list
