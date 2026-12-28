@@ -855,6 +855,7 @@ def test_help_format_group_parameters_dict_default(capture_format_group_paramete
         bar: dict[str, Path] = {"b": Path("x")},  # noqa: B006
         baz: dict[str, int] = {"c": 1},  # noqa: B006
         qux: dict = {"d": Access(0)},  # noqa: B006, B008
+        sep: dict[str, str] = {"d": "\t"},  # noqa: B006
     ):
         pass
 
@@ -864,6 +865,23 @@ def test_help_format_group_parameters_dict_default(capture_format_group_paramete
     assert "[default: {'c': 1}]" in actual
     # An unnamed Flag has no name to transform.
     assert f"[default: {{'d': {Access(0)}}}]" in actual
+    assert r"[default: {'d': '\t'}]" in actual
+
+
+def test_help_format_group_parameters_nested_container_default(capture_format_group_parameters):
+    class Level(Enum):
+        VERY_LOW = 1
+
+    def cmd(
+        *,
+        foo: list[tuple[str, Path]] = [("a", Path("x"))],  # noqa: B006
+        bar: dict[str, list[Level]] = {"b": [Level.VERY_LOW]},  # noqa: B006
+    ):
+        pass
+
+    actual = capture_format_group_parameters(cmd)
+    assert "[default: [('a', x)]]" in actual
+    assert "[default: {'b': [very-low]}]" in actual
 
 
 def test_help_format_group_parameters_slice_default(capture_format_group_parameters):

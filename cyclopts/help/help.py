@@ -1,6 +1,5 @@
 import inspect
 from collections.abc import Iterable, Sequence
-from enum import Enum
 from functools import lru_cache, partial
 from typing import (
     TYPE_CHECKING,
@@ -31,7 +30,7 @@ from cyclopts.group import Group
 from cyclopts.help.inline_text import InlineText
 from cyclopts.help.silent import SILENT, SilentRich
 from cyclopts.parameter import get_parameters
-from cyclopts.utils import SortHelper, frozen, resolve_callables, slice_to_str
+from cyclopts.utils import SortHelper, frozen, resolve_callables, value_to_str
 
 if TYPE_CHECKING:
     from rich.console import RenderableType
@@ -708,15 +707,6 @@ def _resolve_positional_label(argument: "Argument") -> str | None:
     return label_source.lstrip("-").upper() or None
 
 
-def _format_default_item(item: Any, argument: "Argument") -> str:
-    """Format one element of a container default."""
-    if isinstance(item, Enum) and item.name is not None:
-        return argument.parameter.name_transform(item.name)
-    elif isinstance(item, str):
-        return f"'{item}'"
-    return str(item)
-
-
 def _make_help_entry(argument: "Argument", format: str) -> HelpEntry:
     """Build a single ``HelpEntry`` for one ``Argument``.
 
@@ -756,36 +746,10 @@ def _make_help_entry(argument: "Argument", format: str) -> HelpEntry:
     default = None
     if isinstance(argument.show_default, str):
         default = argument.show_default
+    elif callable(argument.show_default):
+        default = argument.show_default(argument.field_info.default)
     elif argument.show_default:
-        default_val = argument.field_info.default
-        # Unnamed Flag values such as FlagType(0) have no name to transform.
-        if isinstance(default_val, Enum) and default_val.name is not None:
-            default = argument.parameter.name_transform(default_val.name)
-        elif isinstance(default_val, dict):
-            items = [
-                f"{_format_default_item(k, argument)}: {_format_default_item(v, argument)}"
-                for k, v in default_val.items()
-            ]
-            default = "{" + ", ".join(items) + "}"
-        elif isinstance(default_val, (list, tuple, set, frozenset)):
-            formatted_items = [_format_default_item(item, argument) for item in default_val]
-            if isinstance(default_val, tuple):
-                if len(formatted_items) == 1:
-                    default = "(" + formatted_items[0] + ",)"
-                else:
-                    default = "(" + ", ".join(formatted_items) + ")"
-            elif isinstance(default_val, list):
-                default = "[" + ", ".join(formatted_items) + "]"
-            else:
-                default = "{" + ", ".join(formatted_items) + "}"
-        elif isinstance(default_val, slice):
-            default = slice_to_str(default_val)
-        elif default_val == "":
-            default = '""'
-        else:
-            default = str(default_val)
-        if callable(argument.show_default):
-            default = argument.show_default(default_val)
+        default = value_to_str(argument.field_info.default, argument.parameter.name_transform) or '""'
 
     return HelpEntry(
         positive_names=tuple(positive_names),
