@@ -5,7 +5,7 @@ import inspect
 import itertools
 from collections.abc import Callable, Iterable, Sequence
 from functools import partial
-from typing import TYPE_CHECKING, Any, SupportsIndex, TypeVar, get_args, overload
+from typing import TYPE_CHECKING, Any, Self, SupportsIndex, TypeVar, get_args, overload
 
 if TYPE_CHECKING:
     from cyclopts.core import App
@@ -47,7 +47,7 @@ class ArgumentCollection(list[Argument]):
     def __init__(self, *args):
         super().__init__(*args)
 
-    def copy(self, *, reset_tokens: bool = False) -> "ArgumentCollection":
+    def copy(self, *, reset_tokens: bool = False) -> Self:
         """Returns a copy of the :class:`ArgumentCollection`.
 
         Parameters
@@ -595,7 +595,7 @@ class ArgumentCollection(list[Argument]):
     def _max_index(self) -> int | None:
         return max((x.index for x in self if x.index is not None), default=None)
 
-    def _missing(self) -> "ArgumentCollection":
+    def _missing(self) -> Self:
         """Leaf arguments still needing a value, given what's been parsed.
 
         Tree-aware counterpart to the static :attr:`Argument.required`. Includes
@@ -652,7 +652,7 @@ class ArgumentCollection(list[Argument]):
         parse: bool | None = None,
         show: bool | None = None,
         value_set: bool | None = None,
-    ) -> "ArgumentCollection":
+    ) -> Self:
         """Filter the :class:`ArgumentCollection`.
 
         All non-None filters will be applied.

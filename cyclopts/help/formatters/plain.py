@@ -72,6 +72,10 @@ class PlainFormatter:
         Number of spaces to indent entries (default: 2).
     max_width : Optional[int]
         Maximum line width for wrapping text.
+        Defaults to the console's width.
+        A narrower terminal, or a narrower width given to the console, still applies.
+        When the output is not a terminal, this replaces the width that Rich guesses (usually 80 columns),
+        so a large value keeps each paragraph on one line for scripts and tools such as ``grep``.
     """
 
     def __init__(
@@ -83,9 +87,25 @@ class PlainFormatter:
         self.max_width = max_width
         self.indent = " " * indent_width
 
+    def _wrap_width(self, console: "Console") -> int:
+        """Width to wrap text at."""
+        if self.max_width is None:
+            return console.width
+        if console.is_terminal or console._width is not None:
+            return min(self.max_width, console.width)
+        return self.max_width
+
     def _print_plain(self, console: "Console", text: str) -> None:
         """Print text without any highlighting or markup."""
-        console.print(text, highlight=False, markup=False)
+        if self.max_width is None:
+            console.print(text, highlight=False, markup=False)
+            return
+
+        from rich.text import Text
+
+        # ``Console.print`` cannot go past the console's width, so wrap here.
+        lines = Text(text).wrap(console, self._wrap_width(console))
+        console.print("\n".join(line.plain for line in lines), highlight=False, markup=False, soft_wrap=True)
 
     def __call__(
         self,
@@ -116,7 +136,7 @@ class PlainFormatter:
             # to the final print. Anything else (e.g. lists, code blocks) is laid out for the space after the indent.
             desc = _to_plain_text(entry.description, console, width=10_000)
             if "\n" in desc:
-                desc = _to_plain_text(entry.description, console, width=console.width - self.indent_width)
+                desc = _to_plain_text(entry.description, console, width=self._wrap_width(console) - self.indent_width)
 
             # Format the entry line
             if entry.display_labels:
@@ -127,6 +147,26 @@ class PlainFormatter:
                     self._format_command_entry(entry.positive_names, entry.positive_shorts, desc, console)
 
         # Add trailing newline for visual separation between panels
+        console.print()
+
+    def render_prologue(
+        self,
+        console: "Console",
+        options: "ConsoleOptions",
+        prologue: Any,
+    ) -> None:
+        """Render the prologue.
+
+        Parameters
+        ----------
+        console : ~rich.console.Console
+            Console to render to.
+        options : ~rich.console.ConsoleOptions
+            Console rendering options.
+        prologue : Any
+            The prologue (can be various Rich renderables).
+        """
+        self._print_plain(console, _to_plain_text(prologue, console, width=self._wrap_width(console)))
         console.print()
 
     def render_usage(
@@ -147,7 +187,7 @@ class PlainFormatter:
             The usage line (Text or str).
         """
         if usage:
-            usage_text = _to_plain_text(usage, console)
+            usage_text = _to_plain_text(usage, console, width=self._wrap_width(console))
             if usage_text:
                 # Add "Usage:" prefix if not already present (for custom usage strings)
                 if not usage_text.strip().startswith("Usage:"):
@@ -174,10 +214,30 @@ class PlainFormatter:
             The description (can be various Rich renderables).
         """
         if description:
-            desc_text = _to_plain_text(description, console)
+            desc_text = _to_plain_text(description, console, width=self._wrap_width(console))
             if desc_text:
                 self._print_plain(console, desc_text)
                 console.print()
+
+    def render_epilogue(
+        self,
+        console: "Console",
+        options: "ConsoleOptions",
+        epilogue: Any,
+    ) -> None:
+        """Render the epilogue.
+
+        Parameters
+        ----------
+        console : ~rich.console.Console
+            Console to render to.
+        options : ~rich.console.ConsoleOptions
+            Console rendering options.
+        epilogue : Any
+            The epilogue (can be various Rich renderables).
+        """
+        console.print()
+        self._print_plain(console, _to_plain_text(epilogue, console, width=self._wrap_width(console)))
 
     def _format_parameter_entry(
         self,

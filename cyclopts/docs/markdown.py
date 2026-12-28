@@ -12,6 +12,7 @@ from cyclopts.docs.base import (
     get_app_info,
     is_all_builtin_flags,
     iterate_commands,
+    match_single_filter,
     normalize_command_filters,
     render_usage,
     resolve_doc_root_name,
@@ -536,17 +537,11 @@ def generate_markdown_docs(
             # Skip title when: root was skipped (single command filter) AND this is the direct target
             # OR this is an intermediate command on the path to a nested target
             # This allows the markdown author's section title to serve as the heading
-            is_single_filter = commands_filter is not None and len(commands_filter) == 1
-            is_exact_target = is_single_filter and commands_filter is not None and name == commands_filter[0]
-            is_intermediate_path = (
-                is_single_filter and commands_filter is not None and commands_filter[0].startswith(name + ".")
-            )
+            is_exact_target, is_intermediate_path = match_single_filter(name, commands_filter)
 
             skip_this_command_title = skip_current_level and is_exact_target
             # Also skip intermediate commands entirely when skip_preamble is set
             skip_intermediate = skip_preamble and skip_current_level and is_intermediate_path
-            # Skip preamble for the exact target when skip_preamble is set (even in recursive calls)
-            skip_target_preamble = skip_preamble and is_exact_target
 
             # Generate subcommand title (skip if this is the single filtered command at root level,
             # or if this is an intermediate command and skip_preamble is set)
@@ -562,7 +557,7 @@ def generate_markdown_docs(
             # Skip preamble (description + usage) if:
             # - skip_preamble is True and this is the exact target (even in recursive calls)
             # - or this is an intermediate command on the path to a nested target
-            skip_this_preamble = skip_target_preamble or skip_intermediate
+            skip_this_preamble = skip_preamble and (is_exact_target or is_intermediate_path)
 
             # Include parent app in the stack so default_parameter is properly inherited
             with subapp.app_stack([app, subapp]):
@@ -740,18 +735,12 @@ def generate_markdown_docs(
 
                         # Check if this nested command is the target for skip_preamble purposes
                         # This handles nested paths like "parent.child" where "child" is the target
-                        nested_is_target = (
-                            skip_preamble
-                            and sub_commands_filter is not None
-                            and len(sub_commands_filter) == 1
-                            and nested_name == sub_commands_filter[0]
-                        )
                         # Also check if this is an intermediate on a deeper path
-                        nested_is_intermediate = (
-                            skip_preamble
-                            and sub_commands_filter is not None
-                            and len(sub_commands_filter) == 1
-                            and sub_commands_filter[0].startswith(nested_name + ".")
+                        # Neither applies when the filter selects several commands
+                        nested_is_target, nested_is_intermediate = (
+                            match_single_filter(nested_name, sub_commands_filter)
+                            if skip_preamble and is_intermediate_path
+                            else (False, False)
                         )
 
                         # Set up context for nested_app, then recurse

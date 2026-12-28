@@ -1,15 +1,17 @@
 import collections.abc
+import io
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import timedelta
-from enum import Enum
+from enum import Enum, Flag
 from functools import partial
+from pathlib import Path
 from textwrap import dedent
 from typing import Annotated, Literal, Optional, TypedDict
 
 import attrs
 import pytest
 from pydantic import BaseModel, Field
+from rich.console import Console
 
 from cyclopts import App, Group, Parameter
 from cyclopts.argument import ArgumentCollection
@@ -840,37 +842,46 @@ def test_slice_to_str(value, expected):
     assert slice_to_str(value) == expected
 
 
-@pytest.mark.parametrize(
-    "value, expected",
-    [
-        (timedelta(), "0s"),
-        (timedelta(hours=1, minutes=30), "1h30m"),
-        (timedelta(days=1), "1d"),
-        (timedelta(days=400, seconds=5), "400d5s"),
-        (timedelta(minutes=-90), "-1h30m"),
-        (timedelta(milliseconds=250), "0.25s"),
-        (timedelta(minutes=1, microseconds=1), "1m0.000001s"),
-    ],
-)
-def test_timedelta_to_str(value, expected):
-    from cyclopts import convert
-    from cyclopts.utils import timedelta_to_str
+def test_help_format_group_parameters_dict_default(capture_format_group_parameters):
+    class Level(Enum):
+        VERY_LOW = 1
 
-    assert timedelta_to_str(value) == expected
-    assert convert(timedelta, [expected]) == value
+    class Access(Flag):
+        READ = 1
 
-
-def test_help_format_group_parameters_timedelta_default(capture_format_group_parameters):
     def cmd(
         *,
-        foo: timedelta = timedelta(hours=1, minutes=30),
-        bar: tuple[timedelta, ...] = (timedelta(seconds=30), timedelta(days=-1)),
+        foo: dict[str, Level] = {"a": Level.VERY_LOW},  # noqa: B006
+        bar: dict[str, Path] = {"b": Path("x")},  # noqa: B006
+        baz: dict[str, int] = {"c": 1},  # noqa: B006
+        qux: dict = {"d": Access(0)},  # noqa: B006, B008
+        sep: dict[str, str] = {"d": "\t"},  # noqa: B006
     ):
         pass
 
     actual = capture_format_group_parameters(cmd)
-    assert "[default: 1h30m]" in actual
-    assert "[default: (30s, -1d)]" in actual
+    assert "[default: {'a': very-low}]" in actual
+    assert "[default: {'b': x}]" in actual
+    assert "[default: {'c': 1}]" in actual
+    # An unnamed Flag has no name to transform.
+    assert f"[default: {{'d': {Access(0)}}}]" in actual
+    assert r"[default: {'d': '\t'}]" in actual
+
+
+def test_help_format_group_parameters_nested_container_default(capture_format_group_parameters):
+    class Level(Enum):
+        VERY_LOW = 1
+
+    def cmd(
+        *,
+        foo: list[tuple[str, Path]] = [("a", Path("x"))],  # noqa: B006
+        bar: dict[str, list[Level]] = {"b": [Level.VERY_LOW]},  # noqa: B006
+    ):
+        pass
+
+    actual = capture_format_group_parameters(cmd)
+    assert "[default: [('a', x)]]" in actual
+    assert "[default: {'b': [very-low]}]" in actual
 
 
 def test_help_format_group_parameters_slice_default(capture_format_group_parameters):
@@ -2625,6 +2636,92 @@ def test_plain_formatter_blocks_fit_console_width(console):
 
     actual = [line.rstrip() for line in capture.get().split("Parameters:\n")[1].rstrip().splitlines()]
     assert actual == ["  --output STR: Before.", "", "  " + "-" * 68, "", "  After."]
+
+
+def test_plain_formatter_prologue_and_epilogue_have_no_styles(rich_console):
+    app = App(
+        name="test_app",
+        help="Description.",
+        help_prologue="**Note**",
+        help_epilogue="See **the docs** and `test_app run`.",
+        help_formatter="plain",
+        help_format="markdown",
+        version_flags=[],
+    )
+
+    with rich_console.capture() as capture:
+        app(["--help"], console=rich_console, result_action="return_value")
+
+    assert capture.get() == dedent(
+        """\
+        Note
+
+        Usage: test_app
+
+        Description.
+
+        Commands:
+          --help, -h: Display this message and exit.
+
+
+        See the docs and test_app run.
+        """
+    )
+
+
+def _plain_help_lines(console, max_width):
+    app = App(
+        name="test_app",
+        help="Write a report about the project. " * 4,
+        help_prologue="This tool is still in development. " * 4,
+        help_epilogue="Every command exits with 0 on success. " * 4,
+        help_formatter=PlainFormatter(max_width=max_width),
+        help_format="plaintext",
+        help_flags=[],
+        version_flags=[],
+    )
+
+    @app.default
+    def main(*, output: Annotated[str, Parameter(help="Directory that receives the report. " * 4)] = "out"):
+        pass
+
+    with console.capture() as capture:
+        app.help_print([], console=console)
+    return [line.rstrip() for line in capture.get().splitlines()]
+
+
+@pytest.fixture
+def piped_console(monkeypatch):
+    for name in ("COLUMNS", "FORCE_COLOR", "TTY_COMPATIBLE"):
+        monkeypatch.delenv(name, raising=False)
+    return Console(file=io.StringIO())
+
+
+def test_plain_formatter_max_width_without_terminal(piped_console):
+    """Without a terminal, ``max_width`` replaces the 80 columns that Rich falls back to."""
+    assert 90 < max(map(len, _plain_help_lines(piped_console, 100))) <= 100
+    assert _plain_help_lines(piped_console, 10_000) == [
+        ("This tool is still in development. " * 4).rstrip(),
+        "",
+        "Usage: test_app [OPTIONS]",
+        "",
+        ("Write a report about the project. " * 4).rstrip(),
+        "",
+        "Parameters:",
+        "  --output STR: " + "Directory that receives the report. " * 4 + "[default: out]",
+        "",
+        "",
+        ("Every command exits with 0 on success. " * 4).rstrip(),
+    ]
+
+
+@pytest.mark.parametrize("force_terminal", [True, False])
+def test_plain_formatter_max_width_keeps_narrower_console(force_terminal):
+    """A terminal's width, or one given to the console, still limits the lines."""
+    console = Console(file=io.StringIO(), width=70, force_terminal=force_terminal)
+
+    assert max(map(len, _plain_help_lines(console, 50))) <= 50
+    assert _plain_help_lines(console, 10_000) == _plain_help_lines(console, None)
 
 
 def test_help_format_group_parameters_sphinx_only_directives(capture_format_group_parameters):

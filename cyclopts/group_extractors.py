@@ -1,4 +1,4 @@
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Self
 
 from attrs import evolve
 
@@ -25,7 +25,7 @@ class RegisteredCommand:
     names: tuple[str, ...]
     app: "App | CommandSpec"
 
-    def evolve(self, **kwargs) -> "RegisteredCommand":
+    def evolve(self, **kwargs) -> Self:
         return evolve(self, **kwargs)
 
 
