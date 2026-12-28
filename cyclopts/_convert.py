@@ -391,7 +391,12 @@ def _any(type_: Any, s: str) -> Any:
 def _construct(type_: Any, s: str) -> Any:
     """Fallback converter for types without a ``_converters`` entry: call the type with the string."""
     # ``object()`` takes no arguments; an ``object`` hint accepts any value, so keep the string like ``Any``.
-    return s if type_ is object else type_(s)
+    if type_ is object:
+        return s
+    # ``type("int")`` returns the type of the string, so a ``type`` hint would silently become ``str``.
+    if (get_origin(type_) or type_) is type:
+        raise ValueError(f"Cannot convert {s!r} into {get_hint_name(type_)}.")
+    return type_(s)
 
 
 # For types that need more logic than just invoking their type.
