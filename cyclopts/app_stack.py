@@ -114,17 +114,13 @@ class AppStack:
         # only by being present in an earlier frame. Narrowing this to ``current_frame`` breaks
         # ``test_nested_meta_app_inheriting_root_default_parameter``. See #933.
         cparams = []
-        # ``command_groups`` only depends on the last two apps of the current frame, which are
-        # often shared by several frames/apps; command groups don't change during this call.
-        command_groups_by_key: dict[tuple[int, ...], list] = {}
+        command_groups = {}  # Outer apps are in several frames; finding their groups scans all sibling commands.
         for child_app in chain.from_iterable(self.stack):
             if child_app._meta_parent:
                 continue
-            key = tuple(map(id, child_app.app_stack.current_frame[-2:]))
-            command_groups = command_groups_by_key.get(key)
-            if command_groups is None:
-                command_groups = command_groups_by_key[key] = child_app.app_stack.command_groups
-            cparams.extend([group.default_parameter for group in command_groups])
+            if id(child_app) not in command_groups:
+                command_groups[id(child_app)] = child_app.app_stack.command_groups
+            cparams.extend([group.default_parameter for group in command_groups[id(child_app)]])
             cparams.append(child_app.default_parameter)
 
         return Parameter.combine(*cparams)

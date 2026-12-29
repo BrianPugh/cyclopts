@@ -555,7 +555,8 @@ class Parameter:
              Ordered from least-to-highest attribute priority.
         """
         kwargs = {}
-        filtered = [x for x in parameters if x is not None]
+        # A parameter with no provided arguments contributes nothing.
+        filtered = [x for x in parameters if x is not None and x._provided_args]
         # In the common case of 0/1 parameters to combine, we can avoid
         # instantiating a new Parameter object.
         if len(filtered) == 1:
@@ -563,13 +564,7 @@ class Parameter:
         elif not filtered:
             return EMPTY_PARAMETER
 
-        # Parameters with no provided arguments contribute nothing to the combination.
-        # If only one parameter remains, the combination would be an equal copy of it.
-        provided = [x for x in filtered if x._provided_args]
-        if len(provided) == 1:
-            return provided[0]
-
-        for parameter in provided:
+        for parameter in filtered:
             for alias in parameter._provided_args:
                 kwargs[alias] = getattr(parameter, _parameter_alias_to_name[alias])
 

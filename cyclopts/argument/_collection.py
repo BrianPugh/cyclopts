@@ -4,7 +4,7 @@ import copy as copy_module
 import inspect
 import itertools
 from collections.abc import Callable, Iterable, Sequence
-from functools import partial
+from functools import cache, partial
 from typing import TYPE_CHECKING, Any, Self, SupportsIndex, TypeVar, get_args, overload
 
 if TYPE_CHECKING:
@@ -17,7 +17,6 @@ from cyclopts.exceptions import (
     UnknownOptionError,
 )
 from cyclopts.field_info import (
-    FieldInfo,
     signature_parameters,
 )
 from cyclopts.group import Group
@@ -279,7 +278,7 @@ class ArgumentCollection(list[Argument]):
         field_info,
         keys: tuple[str, ...],
         *default_parameters: Parameter | None,
-        group_lookup: dict[str, Group],
+        group_lookup: Callable[[], dict[str, Group]] | None = None,
         group_arguments: Group,
         group_parameters: Group,
         parse_docstring: bool = True,
@@ -287,9 +286,7 @@ class ArgumentCollection(list[Argument]):
         positional_index: int | None = None,
         used_short_aliases: set[str] | None = None,
         pending_short_aliases: list["Argument"] | None = None,
-        _resolve_groups: bool = True,
         _ancestor_hints: tuple[Any, ...] = (),
-        _group_parameters: dict[int, Parameter] | None = None,
     ):
         from cyclopts.parameter import get_parameters
 
@@ -324,13 +321,13 @@ class ArgumentCollection(list[Argument]):
             elif field_info.kind is field_info.VAR_POSITIONAL:
                 hint = tuple[hint, ...]
 
-        if _resolve_groups:
+        if group_lookup is not None:
             cyclopts_parameters = []
             for cparam in cyclopts_parameters_no_group:
                 resolved_groups = []
                 for group in cparam.group:  # pyright:ignore
                     if isinstance(group, str):
-                        group = group_lookup[group]
+                        group = group_lookup()[group]
                     resolved_groups.append(group)
                     cyclopts_parameters.append(group.default_parameter)
                 cyclopts_parameters.append(cparam)
@@ -354,17 +351,14 @@ class ArgumentCollection(list[Argument]):
         else:
             cyclopts_parameters = cyclopts_parameters_no_group
 
-        upstream_group = (
-            group_arguments
-            if field_info.kind in (field_info.POSITIONAL_ONLY, field_info.VAR_POSITIONAL)
-            else group_parameters
+        upstream_parameter = Parameter.combine(
+            (
+                Parameter(group=group_arguments)
+                if field_info.kind in (field_info.POSITIONAL_ONLY, field_info.VAR_POSITIONAL)
+                else Parameter(group=group_parameters)
+            ),
+            *default_parameters,
         )
-        # Parameters are immutable, so one ``Parameter(group=...)`` per group can be shared by every field.
-        if _group_parameters is None:
-            group_parameter = Parameter(group=upstream_group)
-        elif (group_parameter := _group_parameters.get(id(upstream_group))) is None:
-            group_parameter = _group_parameters[id(upstream_group)] = Parameter(group=upstream_group)
-        upstream_parameter = Parameter.combine(group_parameter, *default_parameters)
         immediate_parameter = Parameter.combine(*cyclopts_parameters)
 
         if keys:
@@ -481,9 +475,7 @@ class ArgumentCollection(list[Argument]):
                     positional_index=positional_index,
                     used_short_aliases=used_short_aliases,
                     pending_short_aliases=pending_short_aliases,
-                    _resolve_groups=_resolve_groups,
                     _ancestor_hints=(*_ancestor_hints, argument.resolved_hint),
-                    _group_parameters=_group_parameters,
                 )
                 if subkey_argument_collection:
                     argument.children.append(subkey_argument_collection[0])
@@ -501,13 +493,11 @@ class ArgumentCollection(list[Argument]):
         cls,
         func: Callable,
         *default_parameters: Parameter | None,
-        group_lookup: dict[str, Group] | None = None,
         group_arguments: Group | None = None,
         group_parameters: Group | None = None,
         parse_docstring: bool = True,
         _resolve_groups: bool = True,
         reserved: Iterable[str] | None = None,
-        _field_infos: dict[str, FieldInfo] | None = None,
     ):
         out = cls()
 
@@ -516,29 +506,22 @@ class ArgumentCollection(list[Argument]):
         if group_parameters is None:
             group_parameters = Group.create_default_parameters()
 
-        if _field_infos is None:
-            _field_infos = signature_parameters(func)
-
-        if _resolve_groups:
-            group_lookup = {
-                group.name: group
-                for group in _resolve_groups_from_callable(
-                    func,
-                    *default_parameters,
-                    group_arguments=group_arguments,
-                    group_parameters=group_parameters,
-                    _field_infos=_field_infos,
-                )
-            }
-        else:
-            group_lookup = {}
+        @cache
+        def group_lookup() -> dict[str, Group]:
+            # Finding the groups takes an extra pass over ``func``, so only do it for a group given by name.
+            groups = _resolve_groups_from_callable(
+                func,
+                *default_parameters,
+                group_arguments=group_arguments,
+                group_parameters=group_parameters,
+            )
+            return {group.name: group for group in groups}
 
         docstring_lookup = extract_docstring_help(func) if parse_docstring else {}
         positional_index = 0
         used_short_aliases: set[str] = set(reserved or ())
         pending_short_aliases: list[Argument] = []
-        group_parameters_cache: dict[int, Parameter] = {}
-        for field_info in _field_infos.values():
+        for field_info in signature_parameters(func).values():
             if parse_docstring:
                 subkey_docstring_lookup = {
                     k[1:]: v for k, v in docstring_lookup.items() if k[0] == field_info.name and len(k) > 1
@@ -550,7 +533,7 @@ class ArgumentCollection(list[Argument]):
                 (),
                 *default_parameters,
                 Parameter(help=field_info.help) if field_info.help else docstring_lookup.get((field_info.name,)),
-                group_lookup=group_lookup,
+                group_lookup=group_lookup if _resolve_groups else None,
                 group_arguments=group_arguments,
                 group_parameters=group_parameters,
                 positional_index=positional_index,
@@ -558,8 +541,6 @@ class ArgumentCollection(list[Argument]):
                 pending_short_aliases=pending_short_aliases,
                 parse_docstring=parse_docstring,
                 docstring_lookup=subkey_docstring_lookup,
-                _resolve_groups=_resolve_groups,
-                _group_parameters=group_parameters_cache,
             )
             if positional_index is not None:
                 positional_index = iparam_argument_collection._max_index
@@ -575,6 +556,11 @@ class ArgumentCollection(list[Argument]):
             if shorts:
                 assert isinstance(argument.parameter.name, tuple)
                 argument.parameter = argument.parameter._combine_with(name=argument.parameter.name + shorts)
+
+        # Raise if groups conflict. ``group_lookup`` already checked if it ran; its groups can't be compared with
+        # those in ``out``, because each pass evaluates string annotations (and any Group they create) anew.
+        if _resolve_groups and not group_lookup.cache_info().currsize:
+            _collect_groups(out, group_arguments, group_parameters)
 
         return out
 
@@ -712,7 +698,6 @@ def _resolve_groups_from_callable(
     *default_parameters: Parameter | None,
     group_arguments: Group | None = None,
     group_parameters: Group | None = None,
-    _field_infos: dict[str, FieldInfo] | None = None,
 ) -> list[Group]:
     argument_collection = ArgumentCollection._from_callable(
         func,
@@ -721,9 +706,16 @@ def _resolve_groups_from_callable(
         group_parameters=group_parameters,
         parse_docstring=False,
         _resolve_groups=False,
-        _field_infos=_field_infos,
     )
+    return _collect_groups(argument_collection, group_arguments, group_parameters)
 
+
+def _collect_groups(
+    argument_collection: ArgumentCollection,
+    group_arguments: Group | None,
+    group_parameters: Group | None,
+) -> list[Group]:
+    """Collect the distinct groups of ``argument_collection``, creating those only given by name."""
     resolved_groups = []
     if group_arguments is not None:
         resolved_groups.append(group_arguments)

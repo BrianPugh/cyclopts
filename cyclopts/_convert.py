@@ -610,11 +610,9 @@ def _structured_arguments(type_: Any, name: str, name_transform: Callable[[str],
         field_info,
         (),
         Parameter(name=name, name_transform=name_transform),
-        group_lookup={},
         group_arguments=Group.create_default_arguments(),
         group_parameters=Group.create_default_parameters(),
         parse_docstring=False,
-        _resolve_groups=False,
     )
     assert not collection[0].keys
     return collection
