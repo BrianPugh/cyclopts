@@ -1215,6 +1215,7 @@ def test_config_dict_with_list_of_nested_tuple_wrong_length():
         (tuple[int, int], [1, 2, 3], "expected 2 but got 3"),
         (tuple[tuple[int, int], ...], [1, 2, 3], "expected multiple of 2 but got 3"),
         (list[tuple[int, int]], [[1, 2], [3]], "expected multiple of 2 but got 3"),
+        (tuple[int, int], [], "expected 2 but got 0"),
     ],
 )
 def test_config_dict_tuple_wrong_length_names_key(app, hint, value, expected):
@@ -1225,6 +1226,28 @@ def test_config_dict_tuple_wrong_length_names_key(app, hint, value, expected):
         pass
 
     with pytest.raises(CoercionError, match=rf"\[size\]: Incorrect number of arguments: {expected}"):
+        app([], exit_on_error=False)
+
+
+def test_config_dict_of_tuples_wrong_length_names_key(app):
+    app.config = Dict({"boxes": {"a": [1, 2], "b": [3]}})
+
+    @app.default
+    def main(*, boxes: dict[str, tuple[int, int]]):
+        pass
+
+    with pytest.raises(CoercionError, match=r"\[boxes\]\[b\]: Incorrect number of arguments: expected 2 but got 1"):
+        app([], exit_on_error=False)
+
+
+def test_config_dict_var_keyword_tuple_wrong_length_names_key(app):
+    app.config = Dict({"a": [1, 2], "b": [3]})
+
+    @app.default
+    def main(**boxes: tuple[int, int]):
+        pass
+
+    with pytest.raises(CoercionError, match=r"\[b\]: Incorrect number of arguments: expected 2 but got 1"):
         app([], exit_on_error=False)
 
 

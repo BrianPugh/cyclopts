@@ -527,8 +527,7 @@ def _convert_tuple(
         remainder = len(tokens) % inner_token_count
         if remainder:
             raise CoercionError(
-                msg=f"Incorrect number of arguments: expected multiple of {inner_token_count} but got {len(tokens)}.",
-                token=tokens[-1],
+                msg=f"Incorrect number of arguments: expected multiple of {inner_token_count} but got {len(tokens)}."
             )
         if len(inner_types) == 1:
             inner_type = inner_types[0]
@@ -547,8 +546,7 @@ def _convert_tuple(
             tokens = tuple(_split_config_arrays(type_, tokens))
         if inner_token_count != len(tokens):
             raise CoercionError(
-                msg=f"Incorrect number of arguments: expected {inner_token_count} but got {len(tokens)}.",
-                token=tokens[-1] if tokens else None,
+                msg=f"Incorrect number of arguments: expected {inner_token_count} but got {len(tokens)}."
             )
         args_per_convert = [_element_token_count(x) for x in inner_types]
         it = iter(tokens)
@@ -1037,8 +1035,7 @@ def _convert(
             elif count > 1:
                 if len(token) % count:
                     raise CoercionError(
-                        msg=f"Incorrect number of arguments: expected multiple of {count} but got {len(token)}.",
-                        token=token[-1],
+                        msg=f"Incorrect number of arguments: expected multiple of {count} but got {len(token)}."
                     )
                 gen = grouper(token, count)
             else:
@@ -1362,7 +1359,7 @@ def _convert_entry(
     *,
     json_dict: bool = True,
     single_value: bool = False,
-):
+) -> Any:
     """:func:`convert`, plus ``name``: the owning parameter's name for errors inside JSON values.
 
     ``json_dict=False`` (from :attr:`.Parameter.json_dict`) doesn't parse a JSON object for a ``dict``.
@@ -1482,18 +1479,22 @@ def _convert_entry(
             value_type = get_args(dispatch_type)[1]
         except IndexError:
             value_type = str
-        dict_converted = {
-            k: _convert_entry(
-                value_type,
-                v,
-                converter,
-                name_transform,
-                f"{name}.{k}" if name else None,
-                json_dict=json_dict,
-                single_value=single_value,
-            )
-            for k, v in tokens.items()
-        }
+        dict_converted = {}
+        for k, v in tokens.items():
+            try:
+                dict_converted[k] = _convert_entry(
+                    value_type,
+                    v,
+                    converter,
+                    name_transform,
+                    f"{name}.{k}" if name else None,
+                    json_dict=json_dict,
+                    single_value=single_value,
+                )
+            except CoercionError as e:
+                if e.token is None and not isinstance(v, dict) and isinstance(v[0], Token):
+                    e.token = v[0]
+                raise
         out = dict(**dict_converted)
         if annotations_:
             # ``resolve`` above stripped this dict's own ``Parameter`` metadata,

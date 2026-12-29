@@ -1034,6 +1034,11 @@ class Argument:
                     else:
                         # Regular function - pass type and tokens
                         return converter(converter_hint, tokens)  # pyright: ignore[reportCallIssue]
+                except CoercionError as e:
+                    # Without a ``msg``, the generated message would blame this one token's value.
+                    if e.token is None and e.msg is not None:
+                        e.token = tokens[0]
+                    raise
                 except (AssertionError, ValueError, TypeError) as e:
                     token = tokens[0] if len(tokens) == 1 else None
                     raise CoercionError(
@@ -1089,7 +1094,7 @@ class Argument:
                         raise CoercionError(
                             msg=f"Incorrect number of arguments: expected multiple of {tokens_per_element} "
                             f"but got {len(positional)}.",
-                            token=positional[-1],
+                            token=positional[0],
                             argument=self,
                         )
                     out = tuple(safe_converter(hint, values) for values in grouper(positional, tokens_per_element))
