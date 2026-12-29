@@ -315,6 +315,35 @@ def _filter_command_entries(
     return filtered_entries
 
 
+def _render_command_entries(entries: list, command_path: str, preserve_markup: bool) -> list[str]:
+    """Render command entries as a list, each linked to the command's own section.
+
+    Parameters
+    ----------
+    entries : list
+        Command entries to render.
+    command_path : str
+        Full command path of the app that the commands belong to.
+    preserve_markup : bool
+        Whether to keep the markup of the descriptions.
+
+    Returns
+    -------
+    list[str]
+        One list item per command.
+    """
+    lines = []
+    for entry in entries:
+        name, *aliases = entry.all_options
+        line = f"* [`{name}`](#{generate_anchor(f'{command_path} {name}')})"
+        if aliases:
+            line += f" ({', '.join(f'`{alias}`' for alias in aliases)})"
+        if desc := extract_text(entry.description, None, preserve_markup=preserve_markup):
+            line += f": {desc}"
+        lines.append(line)
+    return lines
+
+
 def generate_markdown_docs(
     app: "App",
     recursive: bool = True,
@@ -490,20 +519,7 @@ def generate_markdown_docs(
                         lines.append(f"{panel_desc}\n")
 
                     # Render command entries with hyperlinks to their sections
-                    for entry in filtered_entries:
-                        if entry.names:
-                            cmd_name = entry.names[0]
-                            # Generate anchor for the full command path
-                            # Use full_command (not app_name) to include the complete path for nested apps
-                            full_cmd_path = f"{full_command} {cmd_name}"
-                            anchor = generate_anchor(full_cmd_path)
-                            desc_text = (
-                                extract_text(entry.description, None, preserve_markup=True) if entry.description else ""
-                            )
-                            if desc_text:
-                                lines.append(f"* [`{cmd_name}`](#{anchor}): {desc_text}")
-                            else:
-                                lines.append(f"* [`{cmd_name}`](#{anchor})")
+                    lines.extend(_render_command_entries(filtered_entries, full_command, preserve_markup=True))
                     lines.append("")
             elif panel.format == "parameter":
                 # Handle parameter panels - split into arguments and options if needed
@@ -625,41 +641,25 @@ def generate_markdown_docs(
                             # Apply command filtering for command panels
                             if will_recurse:
                                 # Show simple command list
-                                command_entries = []
-                                for entry in command_entries_list:
-                                    if entry.names:
-                                        cmd_name = entry.names[0]
-                                        sub_cmd_app = sub_command_map.get(cmd_name)
-                                        if sub_cmd_app and not should_include_command(
-                                            cmd_name,
-                                            nested_parent_path_for_panel,
-                                            normalized_sub_filter_panel,
-                                            normalized_sub_exclude_panel,
-                                            sub_cmd_app,
-                                        ):
-                                            continue
-
-                                        desc_text = (
-                                            extract_text(entry.description, None, preserve_markup=preserve_sub)
-                                            if entry.description
-                                            else ""
-                                        )
-                                        # Generate anchor for the full command path
-                                        full_cmd_path = " ".join(sub_command_chain + [cmd_name])
-                                        anchor = generate_anchor(full_cmd_path)
-                                        if desc_text:
-                                            command_entries.append(f"* [`{cmd_name}`](#{anchor}): {desc_text}")
-                                        else:
-                                            command_entries.append(f"* [`{cmd_name}`](#{anchor})")
-
-                                if command_entries:
+                                filtered_entries = _filter_command_entries(
+                                    command_entries_list,
+                                    sub_command_map,
+                                    nested_parent_path_for_panel,
+                                    normalized_sub_filter_panel,
+                                    normalized_sub_exclude_panel,
+                                )
+                                if filtered_entries:
                                     if panel.title:
                                         lines.append(f"**{panel.title}**:\n")
                                     if panel_desc := extract_text(
                                         panel.description, None, preserve_markup=preserve_sub
                                     ):
                                         lines.append(f"{panel_desc}\n")
-                                    lines.extend(command_entries)
+                                    lines.extend(
+                                        _render_command_entries(
+                                            filtered_entries, " ".join(sub_command_chain), preserve_markup=preserve_sub
+                                        )
+                                    )
                                     lines.append("")
                             else:
                                 # Show full command panel

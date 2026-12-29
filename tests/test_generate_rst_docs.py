@@ -730,3 +730,40 @@ def test_generate_rst_docs_no_root_title_shared_group_command_not_leaked():
     excluded = generate_rst_docs(app, no_root_title=True, exclude_commands=["sub"])
     assert "``ALPHA, --alpha``" in excluded
     assert "sub" not in excluded
+
+
+def test_rst_lists_command_aliases():
+    app = App(name="myapp")
+    app.command(db := App(name="database", alias="db", help="Database commands."))
+
+    @app.command(alias=["rm", "del"])
+    def remove():
+        """Remove a file."""
+
+    @db.default
+    def db_main():
+        """Database commands."""
+
+    @db.command(alias="mv")
+    def migrate():
+        """Migrate the schema."""
+
+    docs = app.generate_docs(output_format="rst")
+    assert "``database (db)``\n    Database commands." in docs
+    assert "``remove (rm, del)``\n    Remove a file." in docs
+    assert "``migrate (mv)``\n    Migrate the schema." in docs
+
+
+def test_rst_command_list_description_keeps_markup():
+    app = App(name="myapp", help_format="rst")
+
+    @app.command
+    def first():
+        pass
+
+    @app.command
+    def second():
+        """Use ``value`` here."""
+
+    docs = app.generate_docs(output_format="rst")
+    assert "``first``\n\n``second``\n    Use ``value`` here.\n" in docs

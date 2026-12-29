@@ -1320,3 +1320,25 @@ def test_generate_docs_usage_multi_word_program_name(monkeypatch, output_format,
         f"{root} COMMAND SRC",
         f"{root} build SRC",
     ]
+
+
+def test_generate_docs_markdown_lists_command_aliases():
+    app = App(name="myapp")
+    app.command(db := App(name="database", alias="db", help="Database commands."))
+
+    @app.command(alias=["rm", "del"])
+    def remove():
+        """Remove a file."""
+
+    @db.default
+    def db_main():
+        """Database commands."""
+
+    @db.command(alias="mv")
+    def migrate():
+        """Migrate the schema."""
+
+    docs = app.generate_docs(output_format="markdown")
+    assert "* [`database`](#myapp-database) (`db`): Database commands." in docs
+    assert "* [`remove`](#myapp-remove) (`rm`, `del`): Remove a file." in docs
+    assert "* [`migrate`](#myapp-database-migrate) (`mv`): Migrate the schema." in docs
