@@ -958,7 +958,7 @@ def _convert(
             # that member's specific error (e.g. a nested missing field) instead of a generic one.
             if isinstance(value_member_error, CycloptsError):
                 raise value_member_error
-            if isinstance(token, Sequence):
+            if isinstance(token, Sequence | dict):
                 raise ValueError  # noqa: TRY004
             raise CoercionError(token=token, target_type=type_)
     elif origin_type is Literal:
