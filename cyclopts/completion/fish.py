@@ -164,8 +164,8 @@ def _subcommands_share_first_slot(command_path: tuple[str, ...], data: Completio
 
 
 def _escape_fish_string(text: str) -> str:
-    r"""Escape single quotes for fish strings."""
-    return text.replace("'", r"'\''")
+    r"""Escape text for a single-quoted fish string, where only ``\\`` and ``\'`` are escapes."""
+    return text.replace("\\", r"\\").replace("'", r"\'")
 
 
 def _escape_fish_choice(text: str) -> str:
@@ -177,7 +177,7 @@ def _escape_fish_choice(text: str) -> str:
     word and then embedded in the outer single-quoted string.
     """
     word = re.sub(r"([^\w\-.,/+=@:])", r"\\\1", text)
-    return word.replace("\\", "\\\\").replace("'", "\\'")
+    return _escape_fish_string(word)
 
 
 def _escape_fish_description(text: str) -> str:

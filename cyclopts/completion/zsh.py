@@ -860,9 +860,10 @@ def _escape_zsh_description_dq(text: str) -> str:
     r"""Escape a description for embedding in a double-quoted spec string.
 
     Same as ``_escape_zsh_description`` but skips the ``'`` -> ``'\\''``
-    substitution: ``'`` is literal in a double-quoted context.
+    substitution (``'`` is literal in a double-quoted context), and doubles
+    backslashes twice: once for the quotes and once for ``_arguments``.
     """
-    text = text.replace("\\", "\\\\")
+    text = text.replace("\\", "\\\\\\\\")
     text = text.replace("`", "\\`")
     text = text.replace("$", "\\$")
     text = text.replace('"', '\\"')

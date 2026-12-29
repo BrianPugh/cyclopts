@@ -199,6 +199,20 @@ def test_description_escaping(fish_tester):
     assert tester.validate_script_syntax()
 
 
+def test_backslash_in_description(fish_tester):
+    """A trailing backslash in a description must not escape the closing quote."""
+    app = App(name="csvtool")
+
+    @app.default
+    def main(escape: Annotated[str, Parameter(help="Escape character, usually `\\`")] = "", delimiter: str = ","):
+        """Convert a CSV file."""
+
+    tester = fish_tester(app, "csvtool")
+    assert r"-d 'Escape character, usually \\'" in tester.completion_script
+    assert tester.validate_script_syntax()
+    assert {"--escape", "--delimiter"} <= set(tester.get_completions("csvtool --"))
+
+
 def test_special_chars_in_literal_choices(fish_tester):
     """Test that Literal choices with special characters are properly escaped."""
     app = App(name="special_choices")
