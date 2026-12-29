@@ -1,4 +1,7 @@
 from dataclasses import dataclass
+from datetime import timedelta
+from enum import Enum
+from pathlib import Path
 from textwrap import dedent
 from typing import Annotated
 
@@ -465,3 +468,30 @@ def test_unknown_option_starting_with_h():
 
     # It should be an unknown option error
     assert "Unknown option" in str(exc_info.value) or "unknown" in str(exc_info.value).lower()
+
+
+class _Level(Enum):
+    VERY_LOW = 1
+
+
+@pytest.mark.parametrize(
+    "type_, tokens, expected",
+    [
+        (_Level, "very-low", "very-low"),
+        (list[_Level], "very-low", "[very-low]"),
+        (list[Path], "foo", "[foo]"),
+        (timedelta, "90m", "1h30m"),
+    ],
+)
+def test_validation_error_formats_value(app, type_, tokens, expected):
+    def validator(type_, value):
+        raise ValueError("Bad.")
+
+    @app.default
+    def main(*, foo: Annotated[type_, Parameter(validator=validator)]):  # pyright: ignore[reportInvalidTypeForm]
+        pass
+
+    with pytest.raises(ValidationError) as e:
+        app(["--foo", tokens], exit_on_error=False, print_error=False)
+
+    assert str(e.value) == f'Invalid value "{expected}" for --foo. Bad.'

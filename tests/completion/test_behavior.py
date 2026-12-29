@@ -45,6 +45,7 @@ from .apps import (
     app_multiple_positionals,
     app_negative,
     app_nested,
+    app_path,
     app_positional_literal,
     app_positional_path,
     app_root_positionals,
@@ -325,6 +326,32 @@ SCENARIOS = [
         "defcmd venv status ",
         set(),
         {"status", "pkg_a", "pkg_b", "install", "uninstall"},
+    ),
+    # 29-31. Root-level options stay available once an option's value or a positional has
+    # been typed (fish dropped them after the first non-option word).
+    (
+        "root-options-after-option-value",
+        app_basic,
+        "basic",
+        "basic --count 3 --",
+        {"--verbose", "--help"},
+        {"--force"},
+    ),
+    (
+        "root-options-after-positional",
+        app_basic,
+        "basic",
+        "basic true --",
+        {"--count", "--help"},
+        {"--force"},
+    ),
+    (
+        "root-options-after-positional-without-subcommands",
+        app_path,
+        "pathapp",
+        "pathapp in.txt --",
+        {"--output", "--help"},
+        set(),
     ),
 ]
 

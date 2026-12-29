@@ -674,3 +674,79 @@ def test_bind_dict_of_dataclass_from_keys_errors(app, cmd_str, match):
 
     with pytest.raises(CoercionError, match=match):
         app(cmd_str, exit_on_error=False)
+
+
+@pytest.mark.parametrize(
+    "hint, cmd_str, name",
+    [
+        (dict[str, str], "--d.a 1 --d.a.b 2", "--d.a"),
+        (dict[str, str], "--d.a.b 2 --d.a 1", "--d.a"),
+        (dict[str, str], "--d.z 0 --d.a.b.c 2 --d.a 1", "--d.a"),
+        (dict[str, dict[str, int]], """--d.a={"b":1} --d.a.c 2""", "--d.a"),
+        (dict[str, dict[str, int]], "--d.a.b.c 2 --d.a.b 1", "--d.a.b"),
+    ],
+)
+def test_bind_dict_value_and_subkeys_of_same_key(app, hint, cmd_str, name):
+    """A key can have a value or subkeys, but not both."""
+
+    @app.default
+    def main(*, d: hint):  # pyright: ignore[reportInvalidTypeForm]
+        pass
+
+    with pytest.raises(CoercionError) as e:
+        app(cmd_str, exit_on_error=False)
+    assert str(e.value) == f"Cannot combine a value for {name} with its {name}.<field> options."
+
+
+@pytest.mark.parametrize("cmd_str", ["--a 1 --a.b 2", "--a.b 2 --a 1"])
+def test_bind_kwargs_value_and_subkeys_of_same_key(app, cmd_str):
+    @app.default
+    def main(**kwargs: str):
+        pass
+
+    with pytest.raises(CoercionError, match=r"Cannot combine a value for --a with its --a\.<field> options\."):
+        app(cmd_str, exit_on_error=False)
+
+
+@pytest.mark.parametrize("cmd_str", ["--d.a 1 --d.a.b 2", "--d.a.b 2 --d.a 1"])
+def test_bind_dataclass_or_dict_value_and_subkeys_of_same_key(app, cmd_str):
+    from dataclasses import dataclass
+
+    @dataclass
+    class Options:
+        x: int
+
+    @app.default
+    def main(*, d: Options | dict[str, int]):
+        pass
+
+    with pytest.raises(CoercionError, match=r"Cannot combine a value for --d\.a with"):
+        app(cmd_str, exit_on_error=False)
+
+
+@pytest.mark.parametrize("cmd_str", ["--config.d.a 1 --config.d.a.b 2", "--config.d.a.b 2 --config.d.a 1"])
+def test_bind_pydantic_dict_value_and_subkeys_of_same_key(app, cmd_str):
+    """Neither value may be dropped."""
+    from pydantic import BaseModel
+
+    class Config(BaseModel):
+        d: dict[str, Any]
+
+    @app.default
+    def main(*, config: Config):
+        pass
+
+    with pytest.raises(CoercionError, match=r"Cannot combine a value for --config\.d\.a with"):
+        app(cmd_str, exit_on_error=False)
+
+
+def test_bind_dict_subkeys_below_optional_list_value(app):
+    """``--d.a.b`` has no place in an ``a`` that is a list or ``None``; the error must be printable."""
+
+    @app.default
+    def main(*, d: dict[str, list[int] | None]):
+        pass
+
+    with pytest.raises(CoercionError) as e:
+        app("--d.a.b 1", exit_on_error=False)
+    assert str(e.value) == "Invalid value for --d: unable to convert value to dict[str, list[int]|None]."

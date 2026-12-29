@@ -1,6 +1,6 @@
 """Sphinx extension for automatic Cyclopts CLI documentation."""
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Self
 
 import attrs
 
@@ -38,7 +38,7 @@ class DirectiveOptions:
     skip_preamble: bool = False
 
     @classmethod
-    def from_dict(cls, options: dict) -> "DirectiveOptions":
+    def from_dict(cls, options: dict) -> Self:
         """Create options from directive options dictionary."""
         kwargs = {}
         for field in attrs.fields(cls):

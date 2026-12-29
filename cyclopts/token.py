@@ -1,5 +1,5 @@
 import itertools
-from typing import Any
+from typing import Any, Self
 
 from attrs import evolve, field
 
@@ -29,6 +29,5 @@ class Token:
         """Hashable subkey destination address for this token."""
         return (self.keys, self.index)
 
-    def evolve(self, **kwargs) -> "Token":
-        # TODO: replace return-hint with Self cp311
+    def evolve(self, **kwargs) -> Self:
         return evolve(self, **kwargs)

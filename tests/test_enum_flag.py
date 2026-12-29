@@ -183,6 +183,32 @@ def test_flag_no_flags_provided(app):
         app([], exit_on_error=False)
 
 
+def test_flag_help_unnamed_default(app, console):
+    empty = Permission(0)
+
+    @app.default
+    def main(perms: Annotated[Permission, Parameter(accepts_keys=False)] = empty):
+        pass
+
+    with console.capture() as capture:
+        app.help_print([], console=console)
+
+    assert str(empty) in capture.get()
+
+
+def test_flag_help_unnamed_default_in_collection(app, console):
+    default_perms = (Permission(0), Permission.READ)
+
+    @app.default
+    def main(perms: tuple[Permission, ...] = default_perms):
+        pass
+
+    with console.capture() as capture:
+        app.help_print([], console=console)
+
+    assert f"({Permission(0)}, read)" in capture.get()
+
+
 def test_flag_help_shows_member_docstrings(app, console):
     """Test that Flag enum member docstrings appear in help output."""
 

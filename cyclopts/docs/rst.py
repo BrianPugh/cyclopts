@@ -411,14 +411,10 @@ def generate_rst_docs(
                 lines.append(panel_desc)
                 lines.append("")
 
-            # Render commands as RST definition list
-            for entry in filtered_entries:
-                primary_name = entry.names[0] if entry.names else ""
-                desc = extract_text(entry.description, None)
-                lines.append(f"``{primary_name}``")
-                if desc:
-                    lines.append(f"    {desc}")
-                lines.append("")
+            formatter.reset()
+            formatter(None, None, panel.copy(title="", description=None, entries=filtered_entries))
+            lines.append(formatter.get_output().rstrip())
+            lines.append("")
 
         # Render parameter panels as-is
         elif panel.format == "parameter":

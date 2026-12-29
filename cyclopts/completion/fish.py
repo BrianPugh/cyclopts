@@ -164,8 +164,8 @@ def _subcommands_share_first_slot(command_path: tuple[str, ...], data: Completio
 
 
 def _escape_fish_string(text: str) -> str:
-    r"""Escape single quotes for fish strings."""
-    return text.replace("'", r"'\''")
+    r"""Escape text for a single-quoted fish string, where only ``\\`` and ``\'`` are escapes."""
+    return text.replace("\\", r"\\").replace("'", r"\'")
 
 
 def _escape_fish_choice(text: str) -> str:
@@ -177,7 +177,7 @@ def _escape_fish_choice(text: str) -> str:
     word and then embedded in the outer single-quoted string.
     """
     word = re.sub(r"([^\w\-.,/+=@:])", r"\\\1", text)
-    return word.replace("\\", "\\\\").replace("'", "\\'")
+    return _escape_fish_string(word)
 
 
 def _escape_fish_description(text: str) -> str:
@@ -487,11 +487,17 @@ def _generate_completions_for_path(
         )
     lines.extend(_generate_subcommand_completions(data, command_path, prog_name, subcommand_condition))
 
+    option_condition = condition
+    if not command_path:
+        # Unlike commands, root options stay valid after an option's value or a positional.
+        # Without subcommands they are always valid, and the helper may not be defined.
+        option_condition = f"-n __fish_{prog_name}_using_command" if len(completion_data) > 1 else ""
+
     keyword_args = [arg for arg in data.arguments if not arg.is_positional_only() and arg.show]
     if keyword_args or help_flags or version_flags:
         lines.extend(_generate_option_section_header(command_path))
-        lines.extend(_generate_help_version_completions(prog_name, condition, help_flags, version_flags))
-        lines.extend(_generate_keyword_arg_completions(keyword_args, prog_name, condition, data.help_format))
+        lines.extend(_generate_help_version_completions(prog_name, option_condition, help_flags, version_flags))
+        lines.extend(_generate_keyword_arg_completions(keyword_args, prog_name, option_condition, data.help_format))
         lines.extend(_generate_command_option_completions(data.commands, prog_name, condition, data.help_format))
 
     lines.extend(_generate_positional_completions(data, command_path, prog_name))

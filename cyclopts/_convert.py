@@ -956,7 +956,7 @@ def _convert(
             # that member's specific error (e.g. a nested missing field) instead of a generic one.
             if isinstance(value_member_error, CycloptsError):
                 raise value_member_error
-            if isinstance(token, Sequence):
+            if isinstance(token, Sequence | dict):
                 raise ValueError  # noqa: TRY004
             raise CoercionError(token=token, target_type=type_)
     elif origin_type is Literal:
@@ -1359,7 +1359,7 @@ def _convert_entry(
     *,
     json_dict: bool = True,
     single_value: bool = False,
-):
+) -> Any:
     """:func:`convert`, plus ``name``: the owning parameter's name for errors inside JSON values.
 
     ``json_dict=False`` (from :attr:`.Parameter.json_dict`) doesn't parse a JSON object for a ``dict``.
@@ -1481,18 +1481,22 @@ def _convert_entry(
         except IndexError:
             untyped = True
             value_type = str
-        dict_converted = {
-            k: _convert_entry(
-                Any if untyped and isinstance(v, dict) else value_type,
-                v,
-                converter,
-                name_transform,
-                f"{name}.{k}" if name else None,
-                json_dict=json_dict,
-                single_value=single_value,
-            )
-            for k, v in tokens.items()
-        }
+        dict_converted = {}
+        for k, v in tokens.items():
+            try:
+                dict_converted[k] = _convert_entry(
+                    Any if untyped and isinstance(v, dict) else value_type,
+                    v,
+                    converter,
+                    name_transform,
+                    f"{name}.{k}" if name else None,
+                    json_dict=json_dict,
+                    single_value=single_value,
+                )
+            except CoercionError as e:
+                if e.token is None and not isinstance(v, dict) and isinstance(v[0], Token):
+                    e.token = v[0]
+                raise
         out = dict(**dict_converted)
         if annotations_:
             # ``resolve`` above stripped this dict's own ``Parameter`` metadata,
