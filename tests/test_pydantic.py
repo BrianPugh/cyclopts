@@ -5,7 +5,7 @@ from collections.abc import Set as AbstractSet
 from dataclasses import dataclass, field
 from datetime import datetime
 from textwrap import dedent
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, NamedTuple
 
 import pydantic
 import pytest
@@ -1906,6 +1906,21 @@ def test_pydantic_cli_multiple_values_in_dict_field(app, hint, tokens, expected)
     assert app(tokens, exit_on_error=False).d == expected
 
 
+class _PointTuple(NamedTuple):
+    x: int
+    y: int
+
+
+class _ModelFromArray(BaseModel):
+    x: int
+    y: int
+
+    @model_validator(mode="before")
+    @classmethod
+    def _from_array(cls, value):
+        return {"x": value[0], "y": value[1]} if isinstance(value, list) else value
+
+
 @pytest.mark.parametrize("source", ["cli", "env"])
 @pytest.mark.parametrize(
     "hint, value, expected",
@@ -1917,6 +1932,12 @@ def test_pydantic_cli_multiple_values_in_dict_field(app, hint, tokens, expected)
         (list[list[int]], "[1, 2]", [[1, 2]]),
         (list[list[int] | int], "[1, 2]", [[1, 2]]),
         (list[tuple[int, int]], "[[1, 2], [3, 4]]", [(1, 2), (3, 4)]),
+        (list[tuple[int, int]], "[1, 2]", [(1, 2)]),
+        (list[tuple[tuple[int, int], tuple[int, int]]], "[[0, 0], [1, 1]]", [((0, 0), (1, 1))]),
+        (list[pydantic.RootModel[list[int]]], "[1, 2]", [pydantic.RootModel[list[int]]([1, 2])]),
+        (list[_PointTuple], "[1, 2]", [_PointTuple(1, 2)]),
+        (list[_ModelFromArray], "[1, 2]", [_ModelFromArray(x=1, y=2)]),
+        (list[Any], "[1, 2]", [[1, 2]]),
     ],
 )
 def test_pydantic_json_array_for_list_field(app, monkeypatch, source, hint, value, expected):
@@ -1954,25 +1975,48 @@ def test_pydantic_repeated_json_arrays(app, hint, tokens, expected):
     assert app([x for token in tokens for x in (name, token)], exit_on_error=False).items == expected
 
 
+class _Shapes(BaseModel):
+    name: str
+    ports: list[int]
+    sizes: list[tuple[int, int]] = []
+    nested: list[list[int] | int] = []
+
+
 @pytest.mark.parametrize(
-    "hint, tokens, expected",
-    [
-        (list[tuple[int, str]], "--config.items 1 a --config.items 2 b", [(1, "a"), (2, "b")]),
-        (set[tuple[int, int]] | None, "--config.items 1 2", {(1, 2)}),
-        (tuple[tuple[int, int], ...], "--config.items 1 2 --config.items 3 4", ((1, 2), (3, 4))),
-        (tuple[tuple[int, int], str], "--config.items 1 2 a", ((1, 2), "a")),
-        (dict[str, list[tuple[int, int]]], "--config.items.k 1 2 --config.items.k 3 4", {"k": [(1, 2), (3, 4)]}),
-    ],
+    "hint, key", [(_Shapes, ""), (pydantic.create_model("Outer", x=(dict[str, _Shapes], ...)), ".x.a")]
 )
-def test_pydantic_cli_tuples_in_collection_field(app, hint, tokens, expected):
-    """The values of each tuple in a collection field stay together."""
-    Config = pydantic.create_model("Config", items=(hint, ...))
+def test_pydantic_json_array_split_only_where_rejected(app, hint, key):
+    """Splitting the array of one field leaves the arrays that other fields accept as an element."""
 
     @app.default
-    def main(*, config: Config):  # pyright: ignore[reportInvalidTypeForm]
+    def main(*, config: hint):  # pyright: ignore[reportInvalidTypeForm]
         return config
 
-    assert app(tokens, exit_on_error=False).items == expected
+    values = {"name": "n", "ports": "[80, 443]", "sizes": "[1, 2]", "nested": "[3, 4]"}
+    tokens = [token for name, value in values.items() for token in (f"--config{key}.{name}", value)]
+    actual = app(tokens, exit_on_error=False)
+    actual = actual.x["a"] if key else actual
+    assert actual == _Shapes(name="n", ports=[80, 443], sizes=[(1, 2)], nested=[[3, 4]])
+
+
+class _Range(BaseModel):
+    ids: list[int]
+    span: Annotated[list[Any], Field(min_length=2)]
+
+
+class _Ids(BaseModel):
+    ids: list[int]
+
+
+def test_pydantic_json_array_split_in_model_union(app):
+    """Every rejected array is split, so that the union doesn't fall back to a member without the field."""
+
+    @app.default
+    def main(*, config: _Range | _Ids):
+        return config
+
+    actual = app(["--config.ids", "[7, 8]", "--config.span", "[1, 2]"], exit_on_error=False)
+    assert actual == _Range(ids=[7, 8], span=[1, 2])
 
 
 def test_pydantic_cli_invalid_json_element_in_dict_field(app):
