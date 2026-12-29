@@ -529,3 +529,38 @@ def test_validation_error_names_kwargs_key(app, type_):
         app("--a 1 --b -2", exit_on_error=False, print_error=False)
 
     assert str(e.value) == 'Invalid value "-2" for --b. Must be > 0.'
+
+
+def test_validation_error_shows_invalid_args_value(app):
+    @app.default
+    def main(*args: PositiveInt):
+        pass
+
+    with pytest.raises(ValidationError) as e:
+        app("1 2 -- -3", exit_on_error=False, print_error=False)
+
+    assert str(e.value) == 'Invalid value "-3" for ARGS. Must be > 0.'
+
+
+@pytest.mark.parametrize(
+    "container, tokens, expected",
+    [
+        (list, ["--foo", '{"age": 1}', "--foo", '{"age": -2}'], "[foo][age]"),
+        (dict, ["--foo.a", '{"age": 1}', "--foo.b", '{"age": -2}'], "[foo.b][age]"),
+    ],
+)
+def test_validation_error_names_nested_class_field(app, container, tokens, expected):
+    """An error inside a contained class names the class's own field."""
+
+    @dataclass
+    class User:
+        age: PositiveInt
+
+    @app.default
+    def main(*, foo: list[User] if container is list else dict[str, User]):  # pyright: ignore[reportInvalidTypeForm]
+        pass
+
+    with pytest.raises(ValidationError) as e:
+        app(tokens, exit_on_error=False, print_error=False)
+
+    assert str(e.value) == f'Invalid value "-2" for {expected}. Must be > 0.'

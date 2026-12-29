@@ -1040,7 +1040,8 @@ class Argument:
                         e.token = tokens[0]
                     raise
                 except ValidationError as e:
-                    if e.token is None:
+                    # An error from a nested class already names its own field.
+                    if e.token is None and e.argument is None:
                         e.token = tokens[0]
                     raise
                 except (AssertionError, ValueError, TypeError) as e:
@@ -1299,7 +1300,7 @@ class Argument:
                 validator = getattr(hint, validator)
             return validator
 
-        invalid: dict[str, Any] = {}  # The entry of ``**kwargs`` being validated.
+        invalid: dict[str, Any] = {}  # The entry of ``*args`` or ``**kwargs`` being validated.
         try:
             if (
                 not self.keys
@@ -1328,10 +1329,12 @@ class Argument:
                     validator = _resolve(validator, hint)
                     is_method = inspect.ismethod(validator)
                     for val in value:
+                        invalid = {"value": val}
                         if is_method:
                             validator(val)  # pyright: ignore[reportCallIssue]
                         else:
                             validator(hint, val)
+                invalid = {}
                 validate_pydantic(tuple[self.field_info.annotation, ...], value)
             else:
                 # Validators, like custom converters, receive the Optional-stripped type.
