@@ -2,7 +2,8 @@
 
 import re
 from collections.abc import Sequence
-from typing import TYPE_CHECKING, Any
+from pathlib import Path
+from typing import TYPE_CHECKING, Any, cast
 
 if TYPE_CHECKING:
     from cyclopts.core import App
@@ -10,6 +11,7 @@ if TYPE_CHECKING:
 
 from cyclopts.command_spec import CommandSpec
 from cyclopts.help import format_doc, format_usage
+from cyclopts.loader import SCRIPT_MODULE_NAME
 
 
 def should_show_usage(app: "App") -> bool:
@@ -301,6 +303,10 @@ def resolve_doc_root_name(app: "App") -> str:
         return app.name[0]
 
     module_name = app._instantiating_module_name
+    if module_name == SCRIPT_MODULE_NAME and app._instantiating_module is not None:
+        # ``cyclopts generate-docs`` loads the script under a placeholder name.
+        script = Path(cast(str, app._instantiating_module.__file__))
+        return script.parent.name if script.stem in ("__init__", "__main__") else script.stem
     if module_name:
         root_package = module_name.split(".")[0]
         if root_package and root_package != "__main__":

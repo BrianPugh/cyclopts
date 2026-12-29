@@ -273,3 +273,31 @@ def test_generate_docs_cli_usage_name_override(tmp_path, capsys):
     assert "# cli" in captured.out
     # Usage block shows the override
     assert "uv run cli" in captured.out
+
+
+@pytest.mark.parametrize("path", ["my_tool.py", "my_tool/__main__.py"])
+@pytest.mark.parametrize("format", ["markdown", "html", "rst"])
+def test_generate_docs_unnamed_app_uses_script_name(tmp_path, capsys, path, format):
+    """An app without a name is documented under its script's name, not the loader's placeholder."""
+    script = tmp_path / path
+    script.parent.mkdir(exist_ok=True)
+    script.write_text(
+        dedent(
+            """\
+            from cyclopts import App
+
+            app = App()
+
+            @app.command
+            def hello():
+                pass
+            """
+        )
+    )
+
+    with patch("sys.exit"):
+        cyclopts_cli(["generate-docs", str(script), "--format", format])
+
+    out = capsys.readouterr().out
+    assert "my_tool COMMAND" in out
+    assert "__" not in out

@@ -11,6 +11,9 @@ if TYPE_CHECKING:
 
 from cyclopts.command_spec import CommandSpec
 
+SCRIPT_MODULE_NAME = "__cyclopts_doc_module"
+"""Placeholder module name that a script is loaded under."""
+
 
 @contextmanager
 def _suppress_app_execution():
@@ -86,7 +89,7 @@ def load_app_from_script(script: str | Path) -> tuple["App", str]:
         sys.exit(1)
 
     # Load the module
-    spec = importlib.util.spec_from_file_location("__cyclopts_doc_module", script_path)
+    spec = importlib.util.spec_from_file_location(SCRIPT_MODULE_NAME, script_path)
     if spec is None or spec.loader is None:
         print(f"Error: Could not load module from '{script_path}'.", file=sys.stderr)
         sys.exit(1)
@@ -98,7 +101,7 @@ def load_app_from_script(script: str | Path) -> tuple["App", str]:
         sys.path.insert(0, script_dir)
 
     module = importlib.util.module_from_spec(spec)
-    sys.modules["__cyclopts_doc_module"] = module
+    sys.modules[SCRIPT_MODULE_NAME] = module
 
     with _suppress_app_execution():
         spec.loader.exec_module(module)
