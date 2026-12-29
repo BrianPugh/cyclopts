@@ -374,12 +374,12 @@ def _pattern(type_: Any, s: str) -> re.Pattern:
         raise ValueError(str(e)) from e
 
 
-def _dict(type_: Any, s: str) -> Any:
-    """A lone string is never a whole ``dict``, though ``dict("")`` would build an empty one.
+def _no_string_form(type_: Any, s: str) -> Any:
+    """Reject a lone string for a ``dict`` or ``type``, though ``dict("")`` and ``type(s)`` would return something.
 
     Subclasses also resolve to this converter, but may parse a string themselves.
     """
-    if (get_origin(type_) or type_) is dict:
+    if (get_origin(type_) or type_) in (dict, type):
         raise CoercionError(target_type=type_)
     return type_(s)
 
@@ -408,7 +408,8 @@ _converters: dict[Any, Callable] = {
     timezone: _timezone,
     timedelta: _timedelta,
     NoneType: _none,
-    dict: _dict,
+    dict: _no_string_form,
+    type: _no_string_form,
     slice: _slice,
     re.Pattern: _pattern,
     Any: _any,
