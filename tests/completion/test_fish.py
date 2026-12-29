@@ -162,6 +162,27 @@ def test_subcommand_conditions(fish_tester):
     )
 
 
+def test_root_commands_not_offered_after_option_value(fish_tester):
+    """Outside of a meta app, the parser only accepts a command as the first word, unlike options."""
+    app = App(name="cmdapp")
+
+    @app.default
+    def main(*, count: int = 1, verbose: bool = False):
+        """Default command."""
+
+    @app.command(name=["deploy", "--deploy"])
+    def deploy():
+        """Deploy."""
+
+    tester = fish_tester(app, "cmdapp")
+    assert "deploy" in tester.get_completions("cmdapp ")
+    assert "deploy" not in tester.get_completions("cmdapp --count 3 ")
+    assert "--deploy" in tester.get_completions("cmdapp --")
+    options = tester.get_completions("cmdapp --count 3 --")
+    assert "--verbose" in options
+    assert "--deploy" not in options
+
+
 def test_description_escaping(fish_tester):
     """Test that descriptions with special chars are properly escaped."""
     app = App(name="escape_test")
