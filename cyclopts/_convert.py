@@ -1488,7 +1488,7 @@ def _convert_entry(
                     json_dict=json_dict,
                     single_value=single_value,
                 )
-            except CoercionError as e:
+            except (CoercionError, ValidationError) as e:
                 if e.token is None and not isinstance(v, dict) and isinstance(v[0], Token):
                     e.token = v[0]
                 raise

@@ -19,6 +19,7 @@ from cyclopts import (
     UnknownCommandError,
     ValidationError,
 )
+from cyclopts.types import PositiveInt
 
 
 def positive_validator(type_, value):
@@ -495,3 +496,36 @@ def test_validation_error_formats_value(app, type_, tokens, expected):
         app(["--foo", tokens], exit_on_error=False, print_error=False)
 
     assert str(e.value) == f'Invalid value "{expected}" for --foo. Bad.'
+
+
+@pytest.mark.parametrize(
+    "type_, tokens, expected",
+    [
+        (dict[str, PositiveInt], "--foo.a 1 --foo.b -2", 'Invalid value "-2" for --foo.b.'),
+        (dict[str, dict[str, PositiveInt]], "--foo.a.x 1 --foo.b.y -2", 'Invalid value "-2" for --foo.b.y.'),
+        (dict[str, list[PositiveInt]], "--foo.a 1 --foo.b 2 --foo.b -2", 'Invalid value "-2" for --foo.b.'),
+    ],
+)
+def test_validation_error_names_dict_key(app, type_, tokens, expected):
+    """The error names the key of the bad value, not the first key."""
+
+    @app.default
+    def main(*, foo: type_):  # pyright: ignore[reportInvalidTypeForm]
+        pass
+
+    with pytest.raises(ValidationError) as e:
+        app(tokens, exit_on_error=False, print_error=False)
+
+    assert str(e.value) == f"{expected} Must be > 0."
+
+
+@pytest.mark.parametrize("type_", [PositiveInt, list[PositiveInt]])
+def test_validation_error_names_kwargs_key(app, type_):
+    @app.default
+    def main(**kwargs: type_):  # pyright: ignore[reportInvalidTypeForm]
+        pass
+
+    with pytest.raises(ValidationError) as e:
+        app("--a 1 --b -2", exit_on_error=False, print_error=False)
+
+    assert str(e.value) == 'Invalid value "-2" for --b. Must be > 0.'
