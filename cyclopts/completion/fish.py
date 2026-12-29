@@ -177,7 +177,7 @@ def _escape_fish_choice(text: str) -> str:
     word and then embedded in the outer single-quoted string.
     """
     word = re.sub(r"([^\w\-.,/+=@:])", r"\\\1", text)
-    return word.replace("\\", "\\\\").replace("'", "\\'")
+    return _escape_fish_string(word)
 
 
 def _escape_fish_description(text: str) -> str:
