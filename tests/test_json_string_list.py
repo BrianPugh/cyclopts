@@ -660,7 +660,7 @@ def test_json_list_of_incomplete_tuples_var_positional_raises(app, monkeypatch):
         pass
 
     monkeypatch.setenv("VALUES", "[[1, 2], [3]]")
-    with pytest.raises(CoercionError, match="expected multiple of 2 but got 1"):
+    with pytest.raises(CoercionError, match="VALUES: .* expected multiple of 2 but got 1"):
         app([], exit_on_error=False, print_error=False)
 
 
@@ -1193,3 +1193,33 @@ def test_config_dict_of_pydantic_models_list_of_tuples():
         return shapes
 
     assert app([]) == {"x": Shape(points=[(1, 2), (3, 4)], named={"a": [(5, 6)]})}
+
+
+@pytest.mark.parametrize(
+    "hint, cmd, expected",
+    [
+        (list[int], "--x [] --x 1", [1]),
+        (list[int], "--x 1 --x []", [1]),
+        (list[int], "1 []", [1]),
+        (list[int], "--x [] --x []", []),
+        (set[int], "--x [] --x 1", {1}),
+        (list[tuple[int, int]], "--x [] --x 1 2", [(1, 2)]),
+        (dict[str, list[int]], "--x.a [] --x.a 1 --x.b []", {"a": [1], "b": []}),
+    ],
+)
+def test_empty_json_list_beside_other_values(app, hint, cmd, expected):
+    @app.default
+    def main(x: hint):  # pyright: ignore[reportInvalidTypeForm]
+        return x
+
+    assert app(cmd, exit_on_error=False) == expected
+
+
+def test_empty_json_list_var_positional(app):
+    """Each token of ``*args: list[int]`` is its own list."""
+
+    @app.default
+    def main(*args: list[int]):
+        return args
+
+    assert app("[] 1 []", exit_on_error=False) == ([], [1], [])

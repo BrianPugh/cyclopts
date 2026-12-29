@@ -10,6 +10,7 @@ from cyclopts._edit import edit as edit
 from cyclopts._env_var import env_var_split as env_var_split
 from cyclopts._result_action import ResultAction as ResultAction
 from cyclopts._result_action import resolve_returncode as resolve_returncode
+from cyclopts._run import AsyncBackend as AsyncBackend
 from cyclopts._run import run as run
 from cyclopts.argument import Argument as Argument
 from cyclopts.argument import ArgumentCollection as ArgumentCollection

@@ -50,7 +50,7 @@ Complex CLI application for comprehensive documentation testing.
 ``google-style``
     Command with Google-style docstring.
 
-``info``
+``info (i)``
     Show application information.
 
 ``numpy-style``
@@ -59,7 +59,7 @@ Complex CLI application for comprehensive documentation testing.
 ``sphinx-style``
     Command with Sphinx-style docstring.
 
-``version``
+``version (ver, v)``
     Show version information.
 
 .. _cyclopts-complex-cli-version:

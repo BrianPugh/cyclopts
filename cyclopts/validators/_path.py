@@ -1,6 +1,6 @@
 import errno
 import pathlib
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from typing import Any
 
 from attrs import field
@@ -19,9 +19,9 @@ def _has_extension(path: pathlib.PurePath, ext: Sequence[str]) -> bool:
     return any(len(name) > len(e) + 1 and name.endswith("." + e) for e in ext)
 
 
-def _exists(path: pathlib.Path) -> bool:
+def _check(predicate: Callable[[], bool]) -> bool:
     try:
-        return path.exists()
+        return predicate()
     except OSError as e:
         if e.errno == errno.ENAMETOOLONG:
             # A name that is too long for the file system cannot exist.
@@ -133,7 +133,7 @@ class Path:
             if not isinstance(path, pathlib.Path):
                 return
 
-            if _exists(path):
+            if _check(path.exists):
                 if not self.file_okay and path.is_file():
                     if self.dir_okay:
                         raise ValueError(f'Only directory is allowed, but "{path}" is a file.')
@@ -147,3 +147,6 @@ class Path:
                         raise ValueError(f'"{path}" already exists.')
             elif self.exists:
                 raise ValueError(f'"{path}" does not exist.')
+            elif not self.file_okay and not self.dir_okay and _check(path.is_symlink):
+                # A broken symlink: its target is missing, but the name is taken.
+                raise ValueError(f'"{path}" already exists.')

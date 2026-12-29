@@ -12,6 +12,7 @@ from cyclopts.docs.base import (
     get_app_info,
     is_all_builtin_flags,
     iterate_commands,
+    match_single_filter,
     normalize_command_filters,
     render_usage,
     resolve_doc_root_name,
@@ -204,6 +205,7 @@ def _render_toc(
     skip_filtered_command: bool,
     lines: list[str],
     recursive: bool = True,
+    heading_level: int = 2,
 ) -> None:
     """Generate and render table of contents.
 
@@ -225,6 +227,8 @@ def _render_toc(
         List to append TOC to.
     recursive : bool
         Whether nested subcommands get their own sections, and so TOC entries.
+    heading_level : int
+        Heading level of the "Table of Contents" heading.
     """
     toc_commands = _collect_commands_for_toc(
         app,
@@ -236,7 +240,7 @@ def _render_toc(
         recursive=recursive,
     )
     if toc_commands:
-        lines.append("## Table of Contents")
+        lines.append(f"{'#' * heading_level} Table of Contents")
         lines.append("")
         _generate_toc_entries(lines, toc_commands)
         lines.append("")
@@ -309,6 +313,35 @@ def _filter_command_entries(
                 if should_include_command(cmd_name, parent_path, normalized_filter, normalized_exclude, subapp):
                     filtered_entries.append(entry)
     return filtered_entries
+
+
+def _render_command_entries(entries: list, command_path: str, preserve_markup: bool) -> list[str]:
+    """Render command entries as a list, each linked to the command's own section.
+
+    Parameters
+    ----------
+    entries : list
+        Command entries to render.
+    command_path : str
+        Full command path of the app that the commands belong to.
+    preserve_markup : bool
+        Whether to keep the markup of the descriptions.
+
+    Returns
+    -------
+    list[str]
+        One list item per command.
+    """
+    lines = []
+    for entry in entries:
+        name, *aliases = entry.all_options
+        line = f"* [`{name}`](#{generate_anchor(f'{command_path} {name}')})"
+        if aliases:
+            line += f" ({', '.join(f'`{alias}`' for alias in aliases)})"
+        if desc := extract_text(entry.description, None, preserve_markup=preserve_markup):
+            line += f": {desc}"
+        lines.append(line)
+    return lines
 
 
 def generate_markdown_docs(
@@ -435,6 +468,7 @@ def generate_markdown_docs(
             skip_current_level,
             lines,
             recursive=recursive,
+            heading_level=min(heading_level if no_root_title else heading_level + 1, max_heading_level),
         )
 
     # Get help panels for the current app (skip if skipping current level)
@@ -485,20 +519,7 @@ def generate_markdown_docs(
                         lines.append(f"{panel_desc}\n")
 
                     # Render command entries with hyperlinks to their sections
-                    for entry in filtered_entries:
-                        if entry.names:
-                            cmd_name = entry.names[0]
-                            # Generate anchor for the full command path
-                            # Use full_command (not app_name) to include the complete path for nested apps
-                            full_cmd_path = f"{full_command} {cmd_name}"
-                            anchor = generate_anchor(full_cmd_path)
-                            desc_text = (
-                                extract_text(entry.description, None, preserve_markup=True) if entry.description else ""
-                            )
-                            if desc_text:
-                                lines.append(f"* [`{cmd_name}`](#{anchor}): {desc_text}")
-                            else:
-                                lines.append(f"* [`{cmd_name}`](#{anchor})")
+                    lines.extend(_render_command_entries(filtered_entries, full_command, preserve_markup=True))
                     lines.append("")
             elif panel.format == "parameter":
                 # Handle parameter panels - split into arguments and options if needed
@@ -536,17 +557,11 @@ def generate_markdown_docs(
             # Skip title when: root was skipped (single command filter) AND this is the direct target
             # OR this is an intermediate command on the path to a nested target
             # This allows the markdown author's section title to serve as the heading
-            is_single_filter = commands_filter is not None and len(commands_filter) == 1
-            is_exact_target = is_single_filter and commands_filter is not None and name == commands_filter[0]
-            is_intermediate_path = (
-                is_single_filter and commands_filter is not None and commands_filter[0].startswith(name + ".")
-            )
+            is_exact_target, is_intermediate_path = match_single_filter(name, commands_filter)
 
             skip_this_command_title = skip_current_level and is_exact_target
             # Also skip intermediate commands entirely when skip_preamble is set
             skip_intermediate = skip_preamble and skip_current_level and is_intermediate_path
-            # Skip preamble for the exact target when skip_preamble is set (even in recursive calls)
-            skip_target_preamble = skip_preamble and is_exact_target
 
             # Generate subcommand title (skip if this is the single filtered command at root level,
             # or if this is an intermediate command and skip_preamble is set)
@@ -562,7 +577,7 @@ def generate_markdown_docs(
             # Skip preamble (description + usage) if:
             # - skip_preamble is True and this is the exact target (even in recursive calls)
             # - or this is an intermediate command on the path to a nested target
-            skip_this_preamble = skip_target_preamble or skip_intermediate
+            skip_this_preamble = skip_preamble and (is_exact_target or is_intermediate_path)
 
             # Include parent app in the stack so default_parameter is properly inherited
             with subapp.app_stack([app, subapp]):
@@ -626,41 +641,25 @@ def generate_markdown_docs(
                             # Apply command filtering for command panels
                             if will_recurse:
                                 # Show simple command list
-                                command_entries = []
-                                for entry in command_entries_list:
-                                    if entry.names:
-                                        cmd_name = entry.names[0]
-                                        sub_cmd_app = sub_command_map.get(cmd_name)
-                                        if sub_cmd_app and not should_include_command(
-                                            cmd_name,
-                                            nested_parent_path_for_panel,
-                                            normalized_sub_filter_panel,
-                                            normalized_sub_exclude_panel,
-                                            sub_cmd_app,
-                                        ):
-                                            continue
-
-                                        desc_text = (
-                                            extract_text(entry.description, None, preserve_markup=preserve_sub)
-                                            if entry.description
-                                            else ""
-                                        )
-                                        # Generate anchor for the full command path
-                                        full_cmd_path = " ".join(sub_command_chain + [cmd_name])
-                                        anchor = generate_anchor(full_cmd_path)
-                                        if desc_text:
-                                            command_entries.append(f"* [`{cmd_name}`](#{anchor}): {desc_text}")
-                                        else:
-                                            command_entries.append(f"* [`{cmd_name}`](#{anchor})")
-
-                                if command_entries:
+                                filtered_entries = _filter_command_entries(
+                                    command_entries_list,
+                                    sub_command_map,
+                                    nested_parent_path_for_panel,
+                                    normalized_sub_filter_panel,
+                                    normalized_sub_exclude_panel,
+                                )
+                                if filtered_entries:
                                     if panel.title:
                                         lines.append(f"**{panel.title}**:\n")
                                     if panel_desc := extract_text(
                                         panel.description, None, preserve_markup=preserve_sub
                                     ):
                                         lines.append(f"{panel_desc}\n")
-                                    lines.extend(command_entries)
+                                    lines.extend(
+                                        _render_command_entries(
+                                            filtered_entries, " ".join(sub_command_chain), preserve_markup=preserve_sub
+                                        )
+                                    )
                                     lines.append("")
                             else:
                                 # Show full command panel
@@ -740,18 +739,12 @@ def generate_markdown_docs(
 
                         # Check if this nested command is the target for skip_preamble purposes
                         # This handles nested paths like "parent.child" where "child" is the target
-                        nested_is_target = (
-                            skip_preamble
-                            and sub_commands_filter is not None
-                            and len(sub_commands_filter) == 1
-                            and nested_name == sub_commands_filter[0]
-                        )
                         # Also check if this is an intermediate on a deeper path
-                        nested_is_intermediate = (
-                            skip_preamble
-                            and sub_commands_filter is not None
-                            and len(sub_commands_filter) == 1
-                            and sub_commands_filter[0].startswith(nested_name + ".")
+                        # Neither applies when the filter selects several commands
+                        nested_is_target, nested_is_intermediate = (
+                            match_single_filter(nested_name, sub_commands_filter)
+                            if skip_preamble and is_intermediate_path
+                            else (False, False)
                         )
 
                         # Set up context for nested_app, then recurse

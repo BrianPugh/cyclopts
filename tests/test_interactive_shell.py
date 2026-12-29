@@ -55,6 +55,39 @@ def test_interactive_shell(app, mocker, console):
     )
 
 
+def test_interactive_shell_dispatcher_prevents_nested_shell(app, mocker, capsys):
+    """The cookbook's dispatcher should intercept the launcher and its aliases."""
+    mocker.patch("builtins.input", side_effect=["shell", "sh", "greet Ada", "quit"])
+    launches = 0
+
+    @app.command
+    def greet(name: str):
+        print(f"Hello, {name}!")
+
+    def dispatch(command, bound, _ignored):
+        if command is shell:
+            print("A shell is already open.")
+            return
+        return command(*bound.args, **bound.kwargs)
+
+    @app.command(alias="sh")
+    def shell():
+        nonlocal launches
+        launches += 1
+        app.interactive_shell(dispatcher=dispatch, intro="")
+
+    app(["shell"])
+
+    assert launches == 1
+    captured = capsys.readouterr()
+    assert captured.out.splitlines() == [
+        "A shell is already open.",
+        "A shell is already open.",
+        "Hello, Ada!",
+    ]
+    assert not captured.err
+
+
 def test_interactive_shell_result_action_default_string(mocker, console):
     """Test that string returns are printed in interactive shell (default behavior)."""
     app = App()

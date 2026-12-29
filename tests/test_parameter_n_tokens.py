@@ -4,8 +4,8 @@ from typing import Annotated
 
 import pytest
 
-from cyclopts import Parameter
-from cyclopts.exceptions import MissingArgumentError
+from cyclopts import Parameter, convert
+from cyclopts.exceptions import CoercionError, MissingArgumentError
 
 
 def test_n_tokens_basic_custom_converter(app, assert_parse_args):
@@ -544,3 +544,23 @@ def test_staticmethod_converter(app, assert_parse_args):
         pass
 
     assert_parse_args(foo, "5", value=10)
+
+
+@pytest.mark.parametrize("is_list", [False, True])
+def test_n_tokens_converter_using_convert_error_names_parameter(app, is_list):
+    """An error from ``convert`` on plain strings names the parameter that the converter belongs to."""
+
+    class Size:
+        pass
+
+    def split(type_, tokens):
+        return convert(tuple[int, int], tokens[0].value.split("x"))
+
+    size = Annotated[Size, Parameter(n_tokens=1, converter=split)]
+
+    @app.default
+    def foo(*, size: list[size] if is_list else size):  # pyright: ignore
+        pass
+
+    with pytest.raises(CoercionError, match="Invalid value for --size: Incorrect number of arguments: expected 2"):
+        app("--size 1x2x3", exit_on_error=False)

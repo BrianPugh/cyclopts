@@ -71,7 +71,7 @@ _implicit_iterable_type_mapping: dict[type, type] = {
     list: list[str],
     set: set[str],
     tuple: tuple[str, ...],
-    dict: dict[str, str],
+    dict: dict[str, Any],
 }
 
 # Mapping from types that can't be instantiated at runtime to their concrete stand-ins,
@@ -375,12 +375,12 @@ def _pattern(type_: Any, s: str) -> re.Pattern:
         raise ValueError(str(e)) from e
 
 
-def _dict(type_: Any, s: str) -> Any:
-    """A lone string is never a whole ``dict``, though ``dict("")`` would build an empty one.
+def _no_string_form(type_: Any, s: str) -> Any:
+    """Reject a lone string for a ``dict`` or ``type``, though ``dict("")`` and ``type(s)`` would return something.
 
     Subclasses also resolve to this converter, but may parse a string themselves.
     """
-    if (get_origin(type_) or type_) is dict:
+    if (get_origin(type_) or type_) in (dict, type):
         raise CoercionError(target_type=type_)
     return type_(s)
 
@@ -409,7 +409,8 @@ _converters: dict[Any, Callable] = {
     timezone: _timezone,
     timedelta: _timedelta,
     NoneType: _none,
-    dict: _dict,
+    dict: _no_string_form,
+    type: _no_string_form,
     slice: _slice,
     re.Pattern: _pattern,
     Any: _any,
@@ -537,7 +538,8 @@ def group_elements(hint: Any, tokens: "Sequence[Token]", count: int) -> "list[To
             out.extend(group)
         elif len(group) % count:
             raise CoercionError(
-                msg=f"Incorrect number of arguments: expected multiple of {count} but got {len(group)}."
+                msg=f"Incorrect number of arguments: expected multiple of {count} but got {len(group)}.",
+                token=group[0],
             )
         else:
             out.extend(grouper(group, count))
@@ -666,11 +668,9 @@ def _structured_arguments(type_: Any, name: str, name_transform: Callable[[str],
         field_info,
         (),
         Parameter(name=name, name_transform=name_transform),
-        group_lookup={},
         group_arguments=Group.create_default_arguments(),
         group_parameters=Group.create_default_parameters(),
         parse_docstring=False,
-        _resolve_groups=False,
     )
     assert not collection[0].keys
     return collection
@@ -963,9 +963,7 @@ def _convert(
     # Inner types **may** be ``Annotated``
     inner_types = get_args(type_)
 
-    if type_ is dict:
-        out = convert(dict[str, str], token)
-    elif type_ in _implicit_iterable_type_mapping:
+    if type_ in _implicit_iterable_type_mapping:
         out = convert(_implicit_iterable_type_mapping[type_], token)
     elif origin_type in _implicit_iterable_type_mapping and not inner_types:
         # Bare ``typing`` alias (e.g., ``typing.List`` or ``typing.Iterable`` with no [T]).
@@ -1012,7 +1010,7 @@ def _convert(
             # that member's specific error (e.g. a nested missing field) instead of a generic one.
             if isinstance(value_member_error, CycloptsError):
                 raise value_member_error
-            if isinstance(token, Sequence):
+            if isinstance(token, Sequence | dict):
                 raise ValueError  # noqa: TRY004
             raise CoercionError(token=token, target_type=type_)
     elif origin_type is Literal:
@@ -1399,7 +1397,7 @@ def _convert_entry(
     *,
     json_dict: bool = True,
     single_value: bool = False,
-):
+) -> Any:
     """:func:`convert`, plus ``name``: the owning parameter's name for errors inside JSON values.
 
     ``json_dict=False`` (from :attr:`.Parameter.json_dict`) doesn't parse a JSON object for a ``dict``.
@@ -1435,9 +1433,9 @@ def _convert_entry(
         if lone and lone.implicit_value is None:
             # ``Any`` admits a config ``null``; anything else converts like ``str``.
             return convert_priv(Annotated[(Any, *annotations_)] if annotations_ else Any, lone)
-        type_ = str
+        # Keyed tokens, e.g. a nested config table, can only be a ``dict``.
+        type_ = dict if isinstance(tokens, dict) else str
 
-    untyped = not get_args(type_)  # A bare ``dict`` takes any value, though it converts like ``dict[str, str]``.
     type_ = _implicit_iterable_type_mapping.get(type_, type_)
 
     # Handle bare abstract types (e.g., collections.abc.Set without [T])
@@ -1472,7 +1470,7 @@ def _convert_entry(
         and lone.value.strip().startswith("{")
     ):
         args = get_args(dispatch_type)
-        tokens = _json_object_tokens(lone, dispatch_type, Any if untyped or len(args) != 2 else args[1])
+        tokens = _json_object_tokens(lone, dispatch_type, args[1] if len(args) == 2 else Any)
 
     if isinstance(tokens, dict):
         # ``T`` of an Optional-like Union was not normalized above, e.g. ``Mapping[str, int] | None``.
@@ -1518,19 +1516,23 @@ def _convert_entry(
         try:
             value_type = get_args(dispatch_type)[1]
         except IndexError:
-            value_type = str
-        dict_converted = {
-            k: _convert_entry(
-                value_type,
-                v,
-                converter,
-                name_transform,
-                f"{name}.{k}" if name else None,
-                json_dict=json_dict,
-                single_value=single_value,
-            )
-            for k, v in tokens.items()
-        }
+            value_type = Any
+        dict_converted = {}
+        for k, v in tokens.items():
+            try:
+                dict_converted[k] = _convert_entry(
+                    value_type,
+                    v,
+                    converter,
+                    name_transform,
+                    f"{name}.{k}" if name else None,
+                    json_dict=json_dict,
+                    single_value=single_value,
+                )
+            except CoercionError as e:
+                if e.token is None and not isinstance(v, dict) and isinstance(v[0], Token):
+                    e.token = v[0]
+                raise
         out = dict(**dict_converted)
         if annotations_:
             # ``resolve`` above stripped this dict's own ``Parameter`` metadata,

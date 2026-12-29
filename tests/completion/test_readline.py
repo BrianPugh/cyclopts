@@ -140,3 +140,22 @@ def test_readline_completer_swallows_errors(app, mocker):
     completer = make_readline_completer(app, readline)
 
     assert completer("", 0) is None
+
+
+@pytest.mark.parametrize(
+    "line, expected",
+    [
+        ("-- --a", ["--alpha"]),
+        ("-- --", ["--alpha", "--beta=1"]),
+        ("-- --beta=", ["--beta=1"]),
+        ("-- g", ["gamma"]),
+    ],
+)
+def test_complete_line_after_end_of_options_delimiter(line, expected):
+    app = App(name="prog")
+
+    @app.default
+    def main(target: Annotated[str, Parameter(choices=["--alpha", "--beta=1", "gamma"])], flag: bool = False):
+        pass
+
+    assert complete_line(app, line) == expected

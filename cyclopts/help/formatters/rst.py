@@ -116,7 +116,8 @@ class RstFormatter:
                     # Join multi-line descriptions into a single paragraph for proper RST formatting
                     # This prevents each line from being interpreted as a separate blockquote
                     desc_text = " ".join(line.strip() for line in desc.split("\n") if line.strip())
-                    self._output.write(f"    {desc_text}\n\n")
+                    self._output.write(f"    {desc_text}\n")
+                self._output.write("\n")
 
     def _format_parameter_panel(self, entries: list["HelpEntry"], console: Optional["Console"]) -> None:
         """Format parameter entries as RST.

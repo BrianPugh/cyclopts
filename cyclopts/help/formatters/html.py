@@ -26,7 +26,7 @@ class HtmlFormatter:
     command_chain : list[str]
         The current command chain for generating anchor IDs.
     anchors : dict[tuple[str, ...], str] | None
-        Mapping of command paths to de-duplicated anchor IDs; must contain every linked command.
+        Mapping of command paths to de-duplicated anchor IDs. Commands without one are not linked.
         If None (default), anchors come from :func:`~cyclopts.docs.base.generate_anchor`.
     """
 
@@ -116,25 +116,16 @@ class HtmlFormatter:
         self._output.write('<ul class="commands-list">\n')
 
         for entry in entries:
-            names = entry.all_options
-            if not names:
-                name_html = ""
-            elif self.app_name:
-                # Generate anchor link
-                primary_name, aliases = names[0], names[1:]
-                chain = (self.app_name, *self.command_chain[1:], primary_name)
-                anchor_id = generate_anchor(" ".join(chain)) if self.anchors is None else self.anchors[chain]
-                name_html = f'<a href="#{escape_html(anchor_id)}"><code>{escape_html(primary_name)}</code></a>'
-                if aliases:
-                    aliases_str = ", ".join(escape_html(n) for n in aliases)
-                    name_html = f"{name_html} ({aliases_str})"
-            else:
-                # Non-linked format with aliases in parentheses
-                primary_name, aliases = names[0], names[1:]
-                name_html = f"<code>{escape_html(primary_name)}</code>"
-                if aliases:
-                    aliases_str = ", ".join(escape_html(n) for n in aliases)
-                    name_html = f"{name_html} ({aliases_str})"
+            name_html = ""
+            if names := entry.all_options:
+                name_html = f"<code>{escape_html(names[0])}</code>"
+                if self.app_name:
+                    chain = (self.app_name, *self.command_chain[1:], names[0])
+                    anchor_id = generate_anchor(" ".join(chain)) if self.anchors is None else self.anchors.get(chain)
+                    if anchor_id:
+                        name_html = f'<a href="#{escape_html(anchor_id)}">{name_html}</a>'
+                if aliases := ", ".join(escape_html(n) for n in names[1:]):
+                    name_html = f"{name_html} ({aliases})"
 
             desc_html = escape_html(extract_text(entry.description, console))
 

@@ -364,11 +364,17 @@ def _generate_completion_function_body(
 
 # Loop-body fragments for walking ``COMP_WORDS``: skip the words of an option's
 # value, stopping after the first when it is a JSON word holding the whole value.
-# Bash splits ``--opt=value`` at the ``=``, which isn't a word of the value itself.
+# Bash 4+ also splits words at ``=``, ``:`` and ``@``, so ``--opt=value`` and
+# ``host:port`` each arrive as three words.
 _SKIP_OPTION_VALUE_WORD = [
-    '    if [[ $word == "=" && ${COMP_WORDS[i-1]} == -* ]]; then',
-    "      # --opt=value: the value is the next word, even for a flag",
-    "      [[ $skip_next -gt 0 ]] || skip_next=1",
+    "    if [[ $word =~ ^[=:@]+$ ]]; then",
+    "      if [[ ${COMP_WORDS[i-1]} == -* ]]; then",
+    "        # --opt=value: the value is the next word, even for a flag",
+    "        [[ $skip_next -gt 0 ]] || skip_next=1",
+    "      else",
+    "        # host:port: the next word continues the previous one",
+    "        ((i++))",
+    "      fi",
     "      continue",
     "    fi",
     "    if [[ $skip_next -gt 0 ]]; then",
@@ -392,12 +398,8 @@ _START_OPTION_VALUE = [
 def _generate_command_path_detection(completion_data: dict[tuple[str, ...], CompletionData]) -> list[str]:
     """Generate bash code to detect the current command path.
 
-    This function generates two passes through COMP_WORDS:
-    1. First pass builds cmd_path by identifying valid command names
-    2. Second pass counts positionals (non-option words after the command path)
-
-    The two-pass approach is necessary because we need to know the full command
-    path length before we can correctly identify which words are positionals.
+    One pass through COMP_WORDS builds cmd_path from valid command names and
+    counts positionals (non-option words after the last command name).
 
     Note: all_commands is built globally across all command levels. If a positional
     argument value happens to match a command name from a different level, it could
@@ -414,19 +416,24 @@ def _generate_command_path_detection(completion_data: dict[tuple[str, ...], Comp
         Lines of bash code for command path detection.
     """
     options_with_values = set()
+    flags = set()
     all_commands = set()
 
     for data in completion_data.values():
+        flags.update(data.help_flags, data.version_flags)
         for argument in data.arguments:
-            if not argument.is_flag() and argument.parameter.name:
-                for name in argument.parameter.name:
-                    if name.startswith("-"):
-                        options_with_values.add(name)
+            flags.update(argument.negatives)
+            names = flags if argument.is_flag() else options_with_values
+            names.update(name for name in argument.parameter.name or () if name.startswith("-"))
 
         for registered_command in data.commands:
             for cmd_name in registered_command.names:
-                if not cmd_name.startswith("-"):
-                    all_commands.add(cmd_name)
+                (flags if cmd_name.startswith("-") else all_commands).add(cmd_name)
+
+    # The parser also accepts a flag spelled with underscores (--dry_run).
+    flags.update([f"--{name[2:].replace('-', '_')}" for name in flags if name.startswith("--")])
+    flags -= options_with_values
+    short_flags = {name[1] for name in flags if len(name) == 2}
 
     lines = []
     lines.append("  # Build list of options that take values (to skip their arguments)")
@@ -437,6 +444,7 @@ def _generate_command_path_detection(completion_data: dict[tuple[str, ...], Comp
         lines.append(f"  local options_with_values='{opts_str}'")
     else:
         lines.append("  local options_with_values=''")
+    lines.append(f"  local flags='{' '.join(sorted(flags))}'")
     # ``--name:N:J``: the option's value takes N words, or one JSON word when J is 1.
     multi_word = multi_word_option_counts(completion_data)
     counts_str = " ".join(f"{name}:{n}:{int(json)}" for name, (n, json) in sorted(multi_word.items()))
@@ -453,42 +461,27 @@ def _generate_command_path_detection(completion_data: dict[tuple[str, ...], Comp
     lines.append("")
     lines.append("  # Detect command path by collecting valid command words only")
     lines.append("  local -a cmd_path=()")
-    lines.append("  local i skip_next=0 json_value=0")
+    lines.append("  local i skip_next=0 json_value=0 positional_count=0")
     lines.append("  for ((i=1; i<COMP_CWORD; i++)); do")
     lines.append('    local word="${COMP_WORDS[i]}"')
     lines.extend(_SKIP_OPTION_VALUE_WORD)
     lines.append("    if [[ $word =~ ^- ]]; then")
-    lines.append("      # Check if this option takes a value")
-    lines.append('      if [[ " $options_with_values " =~ " $word " ]]; then')
+    if short_flags:
+        lines.append("      # Drop leading flags from combined short options (-vn VALUE)")
+        lines.append(f"      while [[ $word == -[{''.join(sorted(short_flags))}]?* ]]; do")
+        lines.append('        word="-${word:2}"')
+        lines.append("      done")
+    lines.append("      # An unlisted long option (--dict.key, --under_score, **kwargs) takes a value")
+    lines.append('      if [[ " $options_with_values " =~ " $word " ||')
+    lines.append('        ( $word == --?* && $word != *=* && ! " $flags " =~ " $word " ) ]]; then')
     lines.extend(_START_OPTION_VALUE)
     lines.append("      fi")
     lines.append("    else")
     lines.append("      # Non-option word - only add to cmd_path if it's a valid command")
     lines.append('      if [[ " $all_commands " =~ " $word " ]]; then')
     lines.append('        cmd_path+=("$word")')
-    lines.append("      fi")
-    lines.append("    fi")
-    lines.append("  done")
-    lines.append("")
-    lines.append("  # Count positionals (non-option words after command path)")
-    lines.append("  local positional_count=0")
-    lines.append("  local cmd_path_len=${#cmd_path[@]}")
-    lines.append("  skip_next=0 json_value=0")
-    lines.append("  local cmd_depth=0")
-    lines.append("  for ((i=1; i<COMP_CWORD; i++)); do")
-    lines.append('    local word="${COMP_WORDS[i]}"')
-    lines.extend(_SKIP_OPTION_VALUE_WORD)
-    lines.append("    if [[ $word =~ ^- ]]; then")
-    lines.append('      if [[ " $options_with_values " =~ " $word " ]]; then')
-    lines.extend(_START_OPTION_VALUE)
-    lines.append("      fi")
-    lines.append("    else")
-    lines.append("      # Non-option word")
-    lines.append("      if [[ $cmd_depth -lt $cmd_path_len ]]; then")
-    lines.append("        # Still in command path")
-    lines.append("        ((cmd_depth++))")
+    lines.append("        positional_count=0")
     lines.append("      else")
-    lines.append("        # Past command path, this is a positional")
     lines.append("        ((positional_count++))")
     lines.append("      fi")
     lines.append("    fi")
@@ -746,11 +739,6 @@ def _generate_positional_completion(
         # Rest-owner at index 0 — no case statement needed; the iterable
         # answers every position.
         lines.extend(_emit_one(rest_owner, indent))
-    elif len(head) == 1 and rest_owner is None and head[0].parameter.completer is None and not commands:
-        # Single non-iterable positional — simple case. Completer-backed args
-        # take the case statement below so an already-filled slot doesn't spawn
-        # a useless ``__complete`` subprocess on every TAB.
-        lines.extend(_emit_one(head[0], indent))
     else:
         lines.append(f"{indent}case ${{positional_count}} in")
         for idx, argument in enumerate(head):

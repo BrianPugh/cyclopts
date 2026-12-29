@@ -646,6 +646,53 @@ def test_generate_html_docs_suffixed_anchor_ids_do_not_collide():
     assert hrefs == set(ids)
 
 
+@pytest.mark.parametrize("long_name", ["check", "--check"])
+def test_generate_html_docs_short_alias_before_long_name(long_name):
+    """Command lists show long names first, but sections are named after the first registered name."""
+    app = App(name="myapp")
+    files = App(name=("-f", "files"), help="File operations.")
+    app.command(files)
+
+    @app.command(name=("-c", long_name))
+    @files.command(name=("-c", long_name))
+    def check():
+        """Run checks."""
+
+    docs = app.generate_docs(output_format="html")
+
+    title_by_id = dict(re.findall(r'id="([^"]+)" class="command-title"><code>([^<]+)</code>', docs))
+    assert sorted(title_by_id.values()) == ["myapp -c", "myapp -f", "myapp -f -c"]
+
+    links = re.findall(r'<strong><a href="#([^"]+)"><code>([^<]+)</code></a> \(([^)]+)\)</strong>', docs)
+    assert sorted((title_by_id[href], name, alias) for href, name, alias in links) == [
+        ("myapp -c", long_name, "-c"),
+        ("myapp -f", "files", "-f"),
+        ("myapp -f -c", long_name, "-c"),
+    ]
+
+
+def test_generate_html_docs_meta_app_commands_are_listed_without_link():
+    """A command without a section of its own is listed as plain text."""
+    app = App(name="myapp")
+
+    @app.command
+    def foo():
+        """Foo it."""
+
+    @app.meta.command
+    def info():
+        """Show info."""
+
+    @app.meta.default
+    def launcher(*tokens: str):
+        pass
+
+    docs = app.generate_docs(output_format="html")
+
+    assert '<li><strong><a href="#myapp-foo"><code>foo</code></a></strong>: Foo it.</li>' in docs
+    assert "<li><strong><code>info</code></strong>: Show info.</li>" in docs
+
+
 def test_generate_html_docs_explicit_root_command_chain():
     from cyclopts.docs.html import generate_html_docs
 
@@ -696,3 +743,15 @@ def test_generate_html_docs_non_recursive_does_not_import_nested_lazy_commands()
     spec = files._commands["lazy"]
     assert isinstance(spec, CommandSpec)
     assert not spec.is_resolved
+
+
+def test_generate_html_docs_toc_heading_follows_heading_level():
+    """The Table of Contents heading sits one level below the title, capped at max_heading_level."""
+    app = App(name="myapp", help="Main app")
+    app.command(App(name="db", help="Database commands"))
+
+    docs = app.generate_docs(output_format="html", heading_level=3)
+    assert "<h4>Table of Contents</h4>" in docs
+
+    docs = app.generate_docs(output_format="html", heading_level=3, max_heading_level=3)
+    assert "<h3>Table of Contents</h3>" in docs
