@@ -8,6 +8,7 @@ from cyclopts.docs.base import (
     extract_description,
     generate_anchor,
     get_app_info,
+    has_commands,
     is_all_builtin_flags,
     iterate_commands,
     match_single_filter,
@@ -95,7 +96,7 @@ def _build_command_map(app: "App", include_hidden: bool = True) -> dict[str, "Ap
         Mapping of command names to App instances.
     """
     command_map = {}
-    if app._commands:
+    if has_commands(app):
         for name, subapp in iterate_commands(app, include_hidden):
             command_map[name] = subapp
     return command_map
@@ -351,7 +352,7 @@ def generate_rst_docs(
                 lines.append("")
 
     # Generate table of contents at root level only
-    if generate_toc and not command_chain and app._commands:
+    if generate_toc and not command_chain and has_commands(app):
         _generate_toc(lines)
 
     # Get help panels for the current app
@@ -445,7 +446,7 @@ def generate_rst_docs(
                 lines.append(output)
                 lines.append("")
 
-    if recursive and app._commands:
+    if recursive and has_commands(app):
         normalized_commands_filter, normalized_exclude_commands = normalize_command_filters(
             commands_filter, exclude_commands
         )

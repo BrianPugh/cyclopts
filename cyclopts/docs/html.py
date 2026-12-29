@@ -7,6 +7,7 @@ from cyclopts.docs.base import (
     build_command_chain,
     extract_description,
     filter_help_entries,
+    has_commands,
     iterate_commands,
     render_usage,
     resolve_doc_root_name,
@@ -56,7 +57,7 @@ def _generate_html_toc(
     recursive: bool = True,
 ) -> None:
     """Recursively generate HTML table of contents."""
-    if not app._commands:
+    if not has_commands(app):
         return
 
     for name, subapp in iterate_commands(app, include_hidden):
@@ -65,7 +66,7 @@ def _generate_html_toc(
         indent = "  " * (depth + 1)
         lines.append(f'{indent}<li><a href="#{escape_html(anchors[sub_chain])}"><code>{escape_html(name)}</code></a>')
 
-        if recursive and subapp._commands:
+        if recursive and has_commands(subapp):
             lines.append(f"{indent}  <ul>")
             _generate_html_toc(lines, subapp, include_hidden, anchors, sub_chain, depth + 1)
             lines.append(f"{indent}  </ul>")
@@ -482,7 +483,7 @@ def _generate_html_docs(
             lines.append(f'<div class="app-description">{escape_html(desc_text)}</div>')
 
     # Generate table of contents if this is the root level and has commands
-    if generate_toc and not command_chain and app._commands:
+    if generate_toc and not command_chain and has_commands(app):
         lines.append('<div class="table-of-contents">')
         toc_level = min(heading_level + 1, max_heading_level)
         lines.append(f"<h{toc_level}>Table of Contents</h{toc_level}>")
@@ -526,7 +527,7 @@ def _generate_html_docs(
         lines.append(panel_docs)
 
     # Handle recursive documentation for subcommands
-    if app._commands:
+    if has_commands(app):
         # Iterate through registered commands
         for name, subapp in iterate_commands(app, include_hidden):
             # Build the command chain for this subcommand
@@ -599,7 +600,7 @@ def _generate_html_docs(
                         lines.append(sub_panel_docs)
 
                 # Recursively handle nested subcommands
-                if recursive and subapp._commands:
+                if recursive and has_commands(subapp):
                     for nested_name, nested_app in iterate_commands(subapp, include_hidden):
                         # Build nested command chain
                         nested_chain = build_command_chain(sub_command_chain, nested_name, app_name)
