@@ -563,10 +563,8 @@ def _expand_structured_dict_for_help(
             synthetic,
             (),
             Parameter(name=(f"{outer}.{{NAME}}",)),
-            group_lookup={},
             group_arguments=Group.create_default_arguments(),
             group_parameters=Group.create_default_parameters(),
-            _resolve_groups=False,
         )
         for leaf in preview.filter_by(show=True):
             if _is_dynamic_structured_dict(leaf):

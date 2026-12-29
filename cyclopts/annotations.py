@@ -74,7 +74,7 @@ def is_union(type_: type | None) -> bool:
 
     # The ``get_origin`` call is relatively expensive, so we'll check common types
     # that are passed in here to see if we can avoid calling ``get_origin``.
-    if type_ is str or type_ is int or type_ is float or type_ is bool or is_annotated(type_):
+    if type(type_) is type or is_annotated(type_):
         return False
     origin = get_origin(type_)
     return origin is Union or origin is UnionType
@@ -239,6 +239,8 @@ def resolve(
     """
     if type_ is inspect.Parameter.empty:
         return str
+    if type(type_) is type:
+        return type_
 
     type_prev = None
     while type_ != type_prev:
