@@ -7,6 +7,7 @@ import re
 import sys
 from collections.abc import Callable, Iterable, Iterator, Sequence
 from contextlib import suppress
+from datetime import timedelta
 from enum import Enum
 from operator import itemgetter
 from typing import TYPE_CHECKING, Any, Literal, TypeVar
@@ -318,6 +319,18 @@ def slice_to_str(value: slice, /) -> str:
     return ":".join(parts)
 
 
+def timedelta_to_str(value: timedelta, /) -> str:
+    """Format a timedelta in the duration notation the CLI accepts (e.g. ``1h30m``)."""
+    total = abs(value)
+    minutes, seconds = divmod(total.seconds, 60)
+    hours, minutes = divmod(minutes, 60)
+    fraction = f".{total.microseconds:06d}".rstrip("0") if total.microseconds else ""
+    parts = [f"{amount}{unit}" for amount, unit in ((total.days, "d"), (hours, "h"), (minutes, "m")) if amount]
+    if seconds or fraction or not parts:
+        parts.append(f"{seconds}{fraction}s")
+    return ("-" if value < timedelta() else "") + "".join(parts)
+
+
 def value_to_str(value: Any, name_transform: Callable[[str], str], *, nested: bool = False) -> str:
     """Format a converted value for the user, close to how it is typed on the command line.
 
@@ -342,6 +355,8 @@ def value_to_str(value: Any, name_transform: Callable[[str], str], *, nested: bo
         return f"'{value}'" if value.isprintable() else repr(value)
     elif isinstance(value, slice):
         return slice_to_str(value)
+    elif isinstance(value, timedelta):
+        return timedelta_to_str(value)
     elif isinstance(value, dict):
         return "{" + ", ".join(f"{format_item(k)}: {format_item(v)}" for k, v in value.items()) + "}"
     elif isinstance(value, (list, tuple, set, frozenset)):

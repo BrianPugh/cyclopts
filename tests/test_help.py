@@ -2,6 +2,7 @@ import collections.abc
 import io
 from collections.abc import Sequence
 from dataclasses import dataclass
+from datetime import timedelta
 from enum import Enum, Flag
 from functools import partial
 from pathlib import Path
@@ -840,6 +841,39 @@ def test_slice_to_str(value, expected):
     from cyclopts.utils import slice_to_str
 
     assert slice_to_str(value) == expected
+
+
+@pytest.mark.parametrize(
+    "value, expected",
+    [
+        (timedelta(), "0s"),
+        (timedelta(hours=1, minutes=30), "1h30m"),
+        (timedelta(days=1), "1d"),
+        (timedelta(days=400, seconds=5), "400d5s"),
+        (timedelta(minutes=-90), "-1h30m"),
+        (timedelta(milliseconds=250), "0.25s"),
+        (timedelta(minutes=1, microseconds=1), "1m0.000001s"),
+    ],
+)
+def test_timedelta_to_str(value, expected):
+    from cyclopts import convert
+    from cyclopts.utils import timedelta_to_str
+
+    assert timedelta_to_str(value) == expected
+    assert convert(timedelta, [expected]) == value
+
+
+def test_help_format_group_parameters_timedelta_default(capture_format_group_parameters):
+    def cmd(
+        *,
+        foo: timedelta = timedelta(hours=1, minutes=30),
+        bar: tuple[timedelta, ...] = (timedelta(seconds=30), timedelta(days=-1)),
+    ):
+        pass
+
+    actual = capture_format_group_parameters(cmd)
+    assert "[default: 1h30m]" in actual
+    assert "[default: (30s, -1d)]" in actual
 
 
 def test_help_format_group_parameters_dict_default(capture_format_group_parameters):

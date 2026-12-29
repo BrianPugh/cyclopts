@@ -1,4 +1,5 @@
 from dataclasses import dataclass
+from datetime import timedelta
 from enum import Enum
 from pathlib import Path
 from textwrap import dedent
@@ -479,6 +480,7 @@ class _Level(Enum):
         (_Level, "very-low", "very-low"),
         (list[_Level], "very-low", "[very-low]"),
         (list[Path], "foo", "[foo]"),
+        (timedelta, "90m", "1h30m"),
     ],
 )
 def test_validation_error_formats_value(app, type_, tokens, expected):
