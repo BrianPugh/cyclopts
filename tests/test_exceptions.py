@@ -486,7 +486,7 @@ def test_validation_error_formats_value(app, type_, tokens, expected):
         raise ValueError("Bad.")
 
     @app.default
-    def main(*, foo: Annotated[type_, Parameter(validator=validator)]):
+    def main(*, foo: Annotated[type_, Parameter(validator=validator)]):  # pyright: ignore[reportInvalidTypeForm]
         pass
 
     with pytest.raises(ValidationError) as e:
