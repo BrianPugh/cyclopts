@@ -555,7 +555,8 @@ class Parameter:
              Ordered from least-to-highest attribute priority.
         """
         kwargs = {}
-        filtered = [x for x in parameters if x is not None]
+        # A parameter with no provided arguments contributes nothing.
+        filtered = [x for x in parameters if x is not None and x._provided_args]
         # In the common case of 0/1 parameters to combine, we can avoid
         # instantiating a new Parameter object.
         if len(filtered) == 1:
@@ -568,6 +569,12 @@ class Parameter:
                 kwargs[alias] = getattr(parameter, _parameter_alias_to_name[alias])
 
         return cls(**kwargs)
+
+    def _combine_with(self, **kwargs) -> "Parameter":
+        """Same as ``Parameter.combine(self, Parameter(**kwargs))``, without creating the intermediate Parameter."""
+        combined = {alias: getattr(self, _parameter_alias_to_name[alias]) for alias in self._provided_args}
+        combined.update(kwargs)
+        return Parameter(**combined)
 
     @classmethod
     def default(cls) -> Self:

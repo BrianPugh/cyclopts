@@ -1,10 +1,19 @@
 """InlineText class for rich text rendering with appended metadata."""
 
+import copy
+from functools import lru_cache
 from typing import TYPE_CHECKING, Self
 
 if TYPE_CHECKING:
     from rich.console import RenderableType
+    from rich.markdown import Markdown
     from rich.text import Text
+
+
+@lru_cache(maxsize=256)
+def _parse_markdown(markdown_cls: "type[Markdown]", content: str) -> "Markdown":
+    # Keyed on the class too, so a re-imported ``rich.markdown`` never gets an instance of the old class.
+    return markdown_cls(content)
 
 
 class InlineText:
@@ -33,7 +42,8 @@ class InlineText:
         elif format in ("markdown", "md"):
             from rich.markdown import Markdown
 
-            primary_renderable = Markdown(content)
+            # Parsing builds a new markdown parser each time; reuse the parse and hand out a copy.
+            primary_renderable = copy.copy(_parse_markdown(Markdown, content))
         elif format in ("restructuredtext", "rst"):
             from rich_rst import RestructuredText
 

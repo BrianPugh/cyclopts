@@ -22,6 +22,8 @@ def _build_anchor_map(
 ) -> dict[tuple[str, ...], str]:
     """Map the path of each command section that will be rendered to a unique anchor id, in document order.
 
+    Every name of a command maps to the same anchor.
+
     Colliding anchors (e.g. ``files-cp`` vs ``files cp``) get ``_N`` suffixes.
     """
     anchors: dict[tuple[str, ...], str] = {}
@@ -30,7 +32,8 @@ def _build_anchor_map(
     def walk(app: "App", chain: tuple[str, ...]) -> None:
         for name, subapp in iterate_commands(app, include_hidden):
             sub_chain = (*chain, name)
-            anchors[sub_chain] = unique_anchor(" ".join(sub_chain), used)
+            anchor = unique_anchor(" ".join(sub_chain), used)
+            anchors.update({(*chain, alias): anchor for alias in app if app[alias] is subapp})
             if recursive:
                 walk(subapp, sub_chain)
 
@@ -231,7 +234,7 @@ pre code {
     margin: 24px 0;
 }
 
-.table-of-contents h2 {
+.table-of-contents > :first-child {
     margin-top: 0;
     border-bottom: none;
     padding-bottom: 0;
@@ -481,7 +484,8 @@ def _generate_html_docs(
     # Generate table of contents if this is the root level and has commands
     if generate_toc and not command_chain and app._commands:
         lines.append('<div class="table-of-contents">')
-        lines.append("<h2>Table of Contents</h2>")
+        toc_level = min(heading_level + 1, max_heading_level)
+        lines.append(f"<h{toc_level}>Table of Contents</h{toc_level}>")
         lines.append("<ul>")
         _generate_html_toc(lines, app, include_hidden, anchors, (app_name,), 0, recursive=recursive)
         lines.append("</ul>")

@@ -6,7 +6,7 @@ from typing import Annotated, NamedTuple, TypedDict
 import attrs
 from pydantic import BaseModel
 
-from cyclopts import Parameter
+from cyclopts import Group, Parameter
 
 
 def test_future_annotations_basic(app, assert_parse_args):
@@ -110,3 +110,17 @@ def test_future_annotations_pydantic_movie(app, assert_parse_args):
         print(f"Adding movie: {movie}")
 
     assert_parse_args(add, "add BladeRunner 1982", PydanticMovie(title="BladeRunner", year=1982))
+
+
+def test_future_annotations_inline_group_referenced_by_name(app, assert_parse_args):
+    """Each evaluation of the annotation creates a new, unequal ``Group``, which isn't a conflict."""
+
+    @app.default
+    def default(
+        *,
+        a: Annotated[int, Parameter(group=Group.create_ordered("Advanced"))] = 1,
+        b: Annotated[int, Parameter(group="Advanced")] = 2,
+    ):
+        pass
+
+    assert_parse_args(default, "--a 3 --b 4", a=3, b=4)

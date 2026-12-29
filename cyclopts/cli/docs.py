@@ -106,6 +106,6 @@ def generate_docs(
     )
 
     if output:
-        output.write_text(docs_content)
+        output.write_text(docs_content, encoding="utf-8")
     else:
         print(docs_content)

@@ -12,7 +12,7 @@ from cyclopts.annotations import get_hint_name
 from cyclopts.command_spec import CommandSpec
 from cyclopts.group import Group
 from cyclopts.token import Token
-from cyclopts.utils import is_option_like, json_decode_error_verbosifier, slice_to_str
+from cyclopts.utils import is_option_like, json_decode_error_verbosifier, value_to_str
 
 if TYPE_CHECKING:
     from rich.console import Console
@@ -213,10 +213,6 @@ class CombinedShortOptionError(CycloptsError):
     """Cannot combine short, token-consuming options with short flags."""
 
 
-def _value_to_str(value: Any) -> str:
-    return slice_to_str(value) if isinstance(value, slice) else f"{value}"
-
-
 @define(kw_only=True)
 class ValidationError(CycloptsError):
     """Validator function raised an exception."""
@@ -243,7 +239,7 @@ class ValidationError(CycloptsError):
                 provided_by = "" if not token.source or token.source == "cli" else f" provided by {token.source}"
                 name = token.keyword if token.keyword else self.argument.name.lstrip("-").upper()
                 body.append(('Invalid value "', ""))
-                body.append((_value_to_str(value), STYLE_OFFENDING_VALUE))
+                body.append((value_to_str(value, self.argument.parameter.name_transform), STYLE_OFFENDING_VALUE))
                 body.append(('" for ', ""))
                 body.append((name, STYLE_NAME))
                 if provided_by:
@@ -261,7 +257,7 @@ class ValidationError(CycloptsError):
         elif self.value is not cyclopts.utils.UNSET:
             # Raised by a direct ``cyclopts.convert`` call; there is no argument to name.
             body.append(('Invalid value "', ""))
-            body.append((_value_to_str(self.value), STYLE_OFFENDING_VALUE))
+            body.append((value_to_str(self.value, cyclopts.utils.default_name_transform), STYLE_OFFENDING_VALUE))
             body.append(('".', ""))
 
         preamble = list(super()._segments())

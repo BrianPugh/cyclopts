@@ -1687,3 +1687,16 @@ def test_list_of_tuples_option_as_one_json_word(zsh_tester):
     assert sorted(tester.get_completions("jsonpairs --pair '[1,2]' ")) == ["blue", "red"]
     assert sorted(tester.get_completions("jsonpairs --pair '[1,2]' red ")) == ["ball", "box"]
     assert sorted(tester.get_completions("jsonpairs --pair 1 2 red ")) == ["ball", "box"]
+
+
+def test_backslash_in_description_with_choices(zsh_tester):
+    """A trailing backslash in a description must not escape the closing bracket."""
+    app = App(name="csvtool")
+
+    @app.default
+    def main(*, quoting: Annotated[Literal["none", "all"], Parameter(help="Escaped with \\")] = "none", n: int = 1):
+        """Convert a CSV file."""
+
+    tester = zsh_tester(app, "csvtool")
+    assert {"--quoting", "--n"} <= set(tester.get_completions("csvtool --"))
+    assert {"none", "all"} <= set(tester.get_completions("csvtool --quoting "))

@@ -67,6 +67,20 @@ class Number:
     modulo: "int | float | Decimal | Fraction | None" = None
     """Input value must be a multiple of this value."""
 
+    def __attrs_post_init__(self):
+        # A NaN bound can never be satisfied (and comparing against a Decimal
+        # NaN raises InvalidOperation at validation time), and a non-finite
+        # modulo can never divide any value, so reject both up front like
+        # modulo=0 instead of failing every input with a confusing error.
+        for name in ("lt", "lte", "gt", "gte"):
+            bound = getattr(self, name)
+            if bound is not None and _is_nan(bound):
+                raise ValueError(f"{name} cannot be NaN.")
+        if self.modulo == 0:
+            raise ValueError("modulo cannot be zero.")
+        if self.modulo is not None and not _is_finite(self.modulo):
+            raise ValueError("modulo must be finite.")
+
     def __call__(self, type_: Any, value: Any):
         elements = iter_container_elements(value)
         if elements is not None:

@@ -216,3 +216,25 @@ def test_app_optional_omitted(app, assert_parse_args):
         pass
 
     assert_parse_args(main, "")
+
+
+@mark.parametrize("modulo", [0, 0.0, Decimal(0), Fraction(0, 1)])
+def test_modulo_zero_is_invalid_configuration(modulo):
+    with raises(ValueError, match="modulo cannot be zero"):
+        Number(modulo=modulo)
+
+
+@mark.parametrize(
+    "modulo",
+    [float("nan"), float("inf"), float("-inf"), Decimal("NaN"), Decimal("Infinity"), Decimal("-Infinity")],
+)
+def test_modulo_non_finite_is_invalid_configuration(modulo):
+    with raises(ValueError, match="modulo must be finite"):
+        Number(modulo=modulo)
+
+
+@mark.parametrize("bound", ["lt", "lte", "gt", "gte"])
+@mark.parametrize("value", [float("nan"), Decimal("NaN"), Decimal("sNaN")])
+def test_nan_bound_is_invalid_configuration(bound, value):
+    with raises(ValueError, match=f"{bound} cannot be NaN"):
+        Number(**{bound: value})
