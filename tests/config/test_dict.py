@@ -1715,14 +1715,14 @@ def test_config_dict_null_nullable(hint, value, expected):
 @pytest.mark.parametrize("hint", [dict, dict | None, dict[str, Any], dict[str, Any] | None])
 def test_config_dict_nested_table_untyped_values(hint):
     """A nested config table binds as a ``dict`` when the values are untyped."""
-    config = {"x": {"a": 1, "b": {"c": 2, "d": {"e": ["f", "g"], "h": {}}}}}
+    config = {"x": {"a": 1, "n": None, "l": [], "b": {"c": 2, "d": {"e": ["f", "g"], "h": {}}}}}
     app = App(config=Dict(config), result_action="return_value")
 
     @app.default
     def main(*, x: hint):  # pyright: ignore[reportInvalidTypeForm]
         return x
 
-    assert app([]) == {"a": "1", "b": {"c": "2", "d": {"e": ["f", "g"], "h": {}}}}
+    assert app([]) == {"a": "1", "n": None, "l": [], "b": {"c": "2", "d": {"e": ["f", "g"], "h": {}}}}
 
 
 def test_config_dict_nested_table_str_values():

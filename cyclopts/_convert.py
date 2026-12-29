@@ -70,7 +70,7 @@ _implicit_iterable_type_mapping: dict[type, type] = {
     list: list[str],
     set: set[str],
     tuple: tuple[str, ...],
-    dict: dict[str, str],
+    dict: dict[str, Any],
 }
 
 # Mapping from types that can't be instantiated at runtime to their concrete stand-ins,
@@ -907,9 +907,7 @@ def _convert(
     # Inner types **may** be ``Annotated``
     inner_types = get_args(type_)
 
-    if type_ is dict:
-        out = convert(dict[str, str], token)
-    elif type_ in _implicit_iterable_type_mapping:
+    if type_ in _implicit_iterable_type_mapping:
         out = convert(_implicit_iterable_type_mapping[type_], token)
     elif origin_type in _implicit_iterable_type_mapping and not inner_types:
         # Bare ``typing`` alias (e.g., ``typing.List`` or ``typing.Iterable`` with no [T]).
@@ -1396,9 +1394,8 @@ def _convert_entry(
             # ``Any`` admits a config ``null``; anything else converts like ``str``.
             return convert_priv(Annotated[(Any, *annotations_)] if annotations_ else Any, lone)
         # Keyed tokens, e.g. a nested config table, can only be a ``dict``.
-        type_ = dict[str, Any] if isinstance(tokens, dict) else str
+        type_ = dict if isinstance(tokens, dict) else str
 
-    untyped = not get_args(type_)  # A bare ``dict`` takes any value, though it converts like ``dict[str, str]``.
     type_ = _implicit_iterable_type_mapping.get(type_, type_)
 
     # Handle bare abstract types (e.g., collections.abc.Set without [T])
@@ -1433,7 +1430,7 @@ def _convert_entry(
         and lone.value.strip().startswith("{")
     ):
         args = get_args(dispatch_type)
-        tokens = _json_object_tokens(lone, dispatch_type, Any if untyped or len(args) != 2 else args[1])
+        tokens = _json_object_tokens(lone, dispatch_type, args[1] if len(args) == 2 else Any)
 
     if isinstance(tokens, dict):
         # ``T`` of an Optional-like Union was not normalized above, e.g. ``Mapping[str, int] | None``.
@@ -1479,13 +1476,12 @@ def _convert_entry(
         try:
             value_type = get_args(dispatch_type)[1]
         except IndexError:
-            untyped = True
-            value_type = str
+            value_type = Any
         dict_converted = {}
         for k, v in tokens.items():
             try:
                 dict_converted[k] = _convert_entry(
-                    Any if untyped and isinstance(v, dict) else value_type,
+                    value_type,
                     v,
                     converter,
                     name_transform,
