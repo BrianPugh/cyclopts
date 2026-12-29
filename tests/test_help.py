@@ -2,8 +2,9 @@ import collections.abc
 import io
 from collections.abc import Sequence
 from dataclasses import dataclass
-from enum import Enum
+from enum import Enum, Flag
 from functools import partial
+from pathlib import Path
 from textwrap import dedent
 from typing import Annotated, Literal, Optional, TypedDict
 
@@ -839,6 +840,48 @@ def test_slice_to_str(value, expected):
     from cyclopts.utils import slice_to_str
 
     assert slice_to_str(value) == expected
+
+
+def test_help_format_group_parameters_dict_default(capture_format_group_parameters):
+    class Level(Enum):
+        VERY_LOW = 1
+
+    class Access(Flag):
+        READ = 1
+
+    def cmd(
+        *,
+        foo: dict[str, Level] = {"a": Level.VERY_LOW},  # noqa: B006
+        bar: dict[str, Path] = {"b": Path("x")},  # noqa: B006
+        baz: dict[str, int] = {"c": 1},  # noqa: B006
+        qux: dict = {"d": Access(0)},  # noqa: B006, B008
+        sep: dict[str, str] = {"d": "\t"},  # noqa: B006
+    ):
+        pass
+
+    actual = capture_format_group_parameters(cmd)
+    assert "[default: {'a': very-low}]" in actual
+    assert "[default: {'b': x}]" in actual
+    assert "[default: {'c': 1}]" in actual
+    # An unnamed Flag has no name to transform.
+    assert f"[default: {{'d': {Access(0)}}}]" in actual
+    assert r"[default: {'d': '\t'}]" in actual
+
+
+def test_help_format_group_parameters_nested_container_default(capture_format_group_parameters):
+    class Level(Enum):
+        VERY_LOW = 1
+
+    def cmd(
+        *,
+        foo: list[tuple[str, Path]] = [("a", Path("x"))],  # noqa: B006
+        bar: dict[str, list[Level]] = {"b": [Level.VERY_LOW]},  # noqa: B006
+    ):
+        pass
+
+    actual = capture_format_group_parameters(cmd)
+    assert "[default: [('a', x)]]" in actual
+    assert "[default: {'b': [very-low]}]" in actual
 
 
 def test_help_format_group_parameters_slice_default(capture_format_group_parameters):
