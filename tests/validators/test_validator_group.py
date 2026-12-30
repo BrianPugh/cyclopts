@@ -1,4 +1,4 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, make_dataclass
 from typing import Annotated
 
 import pytest
@@ -340,3 +340,109 @@ def test_limited_choice_count_error_message_nested_alias_deduplicated(app):
         "Invalid values for group Contact. Received 0 arguments. "
         "Exactly 1 of {--user.email/-e/--u.email, --user.phone/--u.phone} must be specified."
     )
+
+
+def _auth_class(kind, group=None):
+    """A class with 2 optional fields."""
+    annotation = Annotated[str | None, Parameter(group=group)] if group else str | None
+    if kind == "pydantic":
+        pydantic = pytest.importorskip("pydantic")
+        return pydantic.create_model("Auth", token=(annotation, None), password=(annotation, None))
+    return make_dataclass("Auth", [("token", annotation, None), ("password", annotation, None)])
+
+
+@pytest.mark.parametrize("kind", ["dataclass", "pydantic"])
+@pytest.mark.parametrize("name", ["*", "auth"])
+@pytest.mark.parametrize("group_on", ["class", "fields"])
+@pytest.mark.parametrize(
+    "validator, fields, expected",
+    [
+        (LimitedChoice(), "token", None),
+        (LimitedChoice(), "token password", "Mutually exclusive arguments: {TOKEN, PASSWORD}"),
+        (LimitedChoice(1), "", "Received 0 arguments. Exactly 1 of {TOKEN, PASSWORD} must be specified."),
+        (LimitedChoice(1), "password", None),
+        (LimitedChoice(1, 2), "", "Received 0 arguments. At least 1 of {TOKEN, PASSWORD} must be specified."),
+        (all_or_none, "", None),
+        (all_or_none, "token", "Missing argument: PASSWORD"),
+        (all_or_none, "token password", None),
+    ],
+)
+def test_limited_choice_class_fields(app, kind, name, group_on, validator, fields, expected):
+    """The fields of a class are the options, whether the group is set on the class or on its fields."""
+    group = Group("Auth", validator=validator)
+    auth_class = _auth_class(kind, group if group_on == "fields" else None)
+    parameter = Parameter(name=name, group=group) if group_on == "class" else Parameter(name=name)
+
+    @app.default
+    def main(*, auth: Annotated[auth_class | None, parameter] = None):  # pyright: ignore[reportInvalidTypeForm]
+        pass
+
+    prefix = "--" if name == "*" else "--auth."
+    tokens = [f"{prefix}{field}=x" for field in fields.split()]
+    if expected is None:
+        app(tokens, exit_on_error=False)
+    else:
+        with pytest.raises(ValidationError) as e:
+            app(tokens, exit_on_error=False)
+        expected = expected.replace("TOKEN", f"{prefix}token").replace("PASSWORD", f"{prefix}password")
+        assert str(e.value) == f"Invalid values for group Auth. {expected}"
+
+
+@pytest.mark.parametrize("kind", ["dataclass", "pydantic"])
+@pytest.mark.parametrize(
+    "validator, cmd, expected",
+    [
+        (LimitedChoice(), "--auth", None),
+        (LimitedChoice(), "--auth --guest", "Mutually exclusive arguments: {--auth, --guest}"),
+        (LimitedChoice(), "--auth.token=x --guest", "Mutually exclusive arguments: {--auth.token, --guest}"),
+        (
+            LimitedChoice(1),
+            "",
+            "Received 0 arguments. Exactly 1 of {--auth, --auth.token, --auth.password, --guest} must be specified.",
+        ),
+        (all_or_none, "--auth --guest", None),
+        (all_or_none, "--no-auth --guest", None),
+        (all_or_none, "--auth=null --guest", None),
+        (all_or_none, "--auth", "Missing argument: --guest"),
+        (all_or_none, "--auth.token=x --guest", "Missing argument: --auth.password"),
+    ],
+)
+def test_limited_choice_class_supplied_whole(app, kind, validator, cmd, expected):
+    """A value for the whole class counts once, and stands for all of its fields."""
+    group = Group("Auth", validator=validator)
+    auth_class = _auth_class(kind)
+
+    @app.default
+    def main(
+        *,
+        auth: Annotated[auth_class | bool | None, Parameter(group=group)] = None,  # pyright: ignore[reportInvalidTypeForm]
+        guest: Annotated[bool, Parameter(group=group)] = False,
+    ):
+        pass
+
+    if expected is None:
+        app(cmd, exit_on_error=False)
+    else:
+        with pytest.raises(ValidationError) as e:
+            app(cmd, exit_on_error=False)
+        assert str(e.value) == f"Invalid values for group Auth. {expected}"
+
+
+@pytest.mark.parametrize("kind", ["dataclass", "pydantic"])
+def test_limited_choice_class_fields_in_other_group(app, kind):
+    """A class is a single option if none of its fields are in the group."""
+    group = Group("Auth", validator=LimitedChoice())
+    auth_class = _auth_class(kind, Group("Credentials"))
+
+    @app.default
+    def main(
+        *,
+        auth: Annotated[auth_class | None, Parameter(group=group)] = None,  # pyright: ignore[reportInvalidTypeForm]
+        guest: Annotated[bool, Parameter(group=group)] = False,
+    ):
+        pass
+
+    app("--auth.token=x --auth.password=y", exit_on_error=False)
+    with pytest.raises(ValidationError) as e:
+        app("--auth.token=x --guest", exit_on_error=False)
+    assert str(e.value) == "Invalid values for group Auth. Mutually exclusive arguments: {--auth, --guest}"
