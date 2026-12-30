@@ -1,5 +1,5 @@
 import json
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path
@@ -1146,3 +1146,44 @@ def test_empty_json_list_var_positional(app):
         return args
 
     assert app("[] 1 []", exit_on_error=False) == ([], [1], [])
+
+
+@pytest.mark.parametrize(
+    "annotation, args, expected",
+    [
+        (list[dict[str, int]], ["--values", '[{"a": 1}, {"b": 2}]'], [{"a": 1}, {"b": 2}]),
+        (list[dict[str, int]], ["--values", '{"a": 1}', "--values", '{"b": 2}'], [{"a": 1}, {"b": 2}]),
+        (list[dict[str, dict[str, int]]], ["--values", '[{"a": {"b": 1}}]'], [{"a": {"b": 1}}]),
+        (dict[str, list[dict[str, int]]], ["--values", '{"a": [{"b": 1}]}'], {"a": [{"b": 1}]}),
+        (list[Mapping[str, int]], ["--values", '[{"a": 1}]'], [{"a": 1}]),
+    ],
+)
+def test_json_list_of_dicts(app, assert_parse_args, annotation, args, expected):
+    """A dict element of a JSON list converts like a top-level dict parameter."""
+
+    @app.default
+    def main(values: annotation):  # pyright: ignore[reportInvalidTypeForm]
+        pass
+
+    assert_parse_args(main, args, expected)
+
+
+def test_json_list_of_dicts_env_var(app, assert_parse_args, monkeypatch):
+    monkeypatch.setenv("VALUES", '[{"a": 1}, {"b": 2}]')
+
+    @app.default
+    def main(values: Annotated[list[dict[str, int]], Parameter(env_var="VALUES")]):
+        pass
+
+    assert_parse_args(main, "", [{"a": 1}, {"b": 2}])
+
+
+def test_json_list_of_dicts_json_dict_false(app):
+    """``Parameter(json_dict=False)`` still turns off JSON-object parsing for dict elements."""
+
+    @app.default
+    def main(values: Annotated[list[dict[str, int]], Parameter(json_dict=False)]):
+        pass
+
+    with pytest.raises(CoercionError):
+        app(["--values", '[{"a": 1}]'], exit_on_error=False, print_error=False)
