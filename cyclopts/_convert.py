@@ -517,8 +517,9 @@ def _convert_tuple(
     converter: Callable[[type, str], Any] | None,
     name_transform: Callable[[str], str],
     name: str | None = None,
+    json_dict: bool = True,
 ) -> tuple:
-    convert = partial(_convert, converter=converter, name_transform=name_transform, name=name)
+    convert = partial(_convert, converter=converter, name_transform=name_transform, name=name, json_dict=json_dict)
     inner_types = tuple(x for x in get_args(type_) if x is not ...)
     inner_token_count, consume_all = token_count(type_)
     # Elements like boolean-flags will have an inner_token_count of 0.
@@ -858,6 +859,7 @@ def _convert(
     converter: Callable[[Any, str], Any] | None,
     name_transform: Callable[[str], str],
     name: str | None = None,
+    json_dict: bool = True,
 ):
     """Inner recursive conversion function for public ``convert``.
 
@@ -895,8 +897,10 @@ def _convert(
     else:
         cparam = None
 
-    convert = partial(_convert, converter=converter, name_transform=name_transform, name=name)
-    convert_tuple = partial(_convert_tuple, converter=converter, name_transform=name_transform, name=name)
+    convert = partial(_convert, converter=converter, name_transform=name_transform, name=name, json_dict=json_dict)
+    convert_tuple = partial(
+        _convert_tuple, converter=converter, name_transform=name_transform, name=name, json_dict=json_dict
+    )
 
     origin_type = get_origin(type_)
     # Normalize abstract origin types to concrete types early
@@ -1067,6 +1071,19 @@ def _convert(
             out = converter(type_, token)  # pyright: ignore[reportArgumentType]
         else:
             out = converter(type_, token.value)
+    elif (
+        json_dict
+        and converter is None
+        and origin_type is dict
+        and (not inner_types or inner_types[0] is str)
+        and isinstance(token, Token)
+        and token.implicit_value is UNSET
+        and token.value.strip().startswith("{")
+    ):
+        # A dict below another container, e.g. an element of ``list[dict[str, int]]``
+        # from a JSON list, arrives as one JSON-object token. Route it through the
+        # same JSON-object handling a top-level dict parameter gets.
+        out = _convert_entry(type_, [token], converter, name_transform, name, json_dict=json_dict)
     else:
         if isinstance(token, Token) and token.implicit_value is None and type_ not in _NULLABLE_TYPES:
             # e.g. a config file's ``null`` for an ``int`` or a dataclass.
@@ -1374,8 +1391,12 @@ def _convert_entry(
     if name_transform is None:
         name_transform = default_name_transform
 
-    convert_priv = partial(_convert, converter=converter, name_transform=name_transform, name=name)
-    convert_tuple = partial(_convert_tuple, converter=converter, name_transform=name_transform, name=name)
+    convert_priv = partial(
+        _convert, converter=converter, name_transform=name_transform, name=name, json_dict=json_dict
+    )
+    convert_tuple = partial(
+        _convert_tuple, converter=converter, name_transform=name_transform, name=name, json_dict=json_dict
+    )
 
     lone = _lone_token(tokens)
     if lone and isinstance(lone.implicit_value, dict | list) and not lone.implicit_value:
