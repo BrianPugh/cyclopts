@@ -213,7 +213,6 @@ For configurations that come from sources other than files, use :class:`cyclopts
 .. code-block:: python
 
    # character-counter.py
-   import json
    import cyclopts
    from pathlib import Path
 
@@ -221,12 +220,10 @@ For configurations that come from sources other than files, use :class:`cyclopts
        """Simulate fetching configuration from an API."""
        return {"count": {"character": "e"}}
 
-   config_data = fetch_config_from_api()
-
    app = cyclopts.App(
        name="character-counter",
        config=cyclopts.config.Dict(
-           fetch_config,
+           fetch_config(),
            # Optional: provide custom source identifier for better error messages
            source="api",
        ),
