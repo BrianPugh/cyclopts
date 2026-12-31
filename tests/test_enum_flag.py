@@ -549,6 +549,43 @@ def test_optional_enum_flag_zero_member_replaces_default(app, assert_parse_args)
     assert_parse_args(default, "off", Mode.OFF)
 
 
+class ZeroMemberMode(Flag):
+    OFF = 0
+    FAST = auto()
+
+
+@pytest.mark.parametrize("cmd_str", ["off", "--mode off", "--mode.off"])
+def test_enum_flag_zero_member_replaces_default(app, assert_parse_args, cmd_str):
+    """A member with value 0 is given explicitly, so it isn't mistaken for a missing value."""
+
+    @app.default
+    def default(mode: ZeroMemberMode = ZeroMemberMode.FAST):
+        pass
+
+    assert_parse_args(default, cmd_str, ZeroMemberMode.OFF)
+
+
+def test_enum_flag_zero_member_required(app, assert_parse_args):
+    @app.default
+    def default(*, mode: ZeroMemberMode):
+        pass
+
+    assert_parse_args(default, "--mode off", mode=ZeroMemberMode.OFF)
+
+
+@pytest.mark.parametrize("cmd", ["--config.mode off", ["--config", '{"mode": "off"}']])
+def test_enum_flag_zero_member_in_dataclass(app, assert_parse_args, cmd):
+    @dataclass
+    class Config:
+        mode: ZeroMemberMode = ZeroMemberMode.FAST
+
+    @app.default
+    def default(*, config: Config):
+        pass
+
+    assert_parse_args(default, cmd, config=Config(ZeroMemberMode.OFF))
+
+
 def test_optional_enum_flag_converter_returns_none(app, assert_parse_args):
     def converter(type_, tokens):
         return None

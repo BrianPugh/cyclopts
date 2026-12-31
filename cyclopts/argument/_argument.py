@@ -1241,7 +1241,7 @@ class Argument:
 
             if self._enum_flag_type and member in (None, self._enum_flag_type):
                 out |= enum_flag_from_dict(self._enum_flag_type, data, self.parameter.name_transform)
-                if not out and not data:
+                if not data and not self.tokens:
                     out = UNSET
             elif instantiate:
                 # Use resolved_hint to get the actual class type (Optional stripped)
