@@ -1073,6 +1073,11 @@ class Argument:
                     if e.token is None and e.msg is not None:
                         e.token = tokens[0]
                     raise
+                except ValidationError as e:
+                    # An error from a nested class already names its own field.
+                    if e.token is None and e.argument is None:
+                        e.token = tokens[0]
+                    raise
                 except (AssertionError, ValueError, TypeError) as e:
                     token = tokens[0] if len(tokens) == 1 else None
                     raise CoercionError(
@@ -1329,6 +1334,7 @@ class Argument:
                 validator = getattr(hint, validator)
             return validator
 
+        invalid: dict[str, Any] = {}  # The entry of ``*args`` or ``**kwargs`` being validated.
         try:
             if (
                 not self.keys
@@ -1340,11 +1346,16 @@ class Argument:
                 for validator in self.parameter.validator:
                     validator = _resolve(validator, hint)
                     is_method = inspect.ismethod(validator)
-                    for val in value.values():
+                    for key, val in value.items():
+                        invalid = {
+                            "value": val,
+                            "token": next((token for token in self.tokens if token.keys[:1] == (key,)), None),
+                        }
                         if is_method:
                             validator(val)  # pyright: ignore[reportCallIssue]
                         else:
                             validator(hint, val)
+                invalid = {}
                 validate_pydantic(dict[str, self.field_info.annotation], value)
             elif self.field_info and self.field_info.kind is self.field_info.VAR_POSITIONAL:
                 hint = resolve_optional(get_args(self.hint)[0])
@@ -1352,10 +1363,12 @@ class Argument:
                     validator = _resolve(validator, hint)
                     is_method = inspect.ismethod(validator)
                     for val in value:
+                        invalid = {"value": val}
                         if is_method:
                             validator(val)  # pyright: ignore[reportCallIssue]
                         else:
                             validator(hint, val)
+                invalid = {}
                 validate_pydantic(tuple[self.field_info.annotation, ...], value)
             else:
                 # Validators, like custom converters, receive the Optional-stripped type.
@@ -1368,7 +1381,7 @@ class Argument:
                         validator(hint, value)
                 validate_pydantic(self.field_info.annotation, value)
         except (AssertionError, ValueError, TypeError) as e:
-            raise ValidationError(exception_message=e.args[0] if e.args else "", argument=self) from e
+            raise ValidationError(exception_message=e.args[0] if e.args else "", argument=self, **invalid) from e
 
     def convert_and_validate(self, converter: Callable | None = None):
         """Converts and validates :attr:`tokens` into :attr:`value`.

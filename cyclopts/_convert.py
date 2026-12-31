@@ -1488,8 +1488,10 @@ def _convert_entry(
                     json_dict=json_dict,
                     single_value=single_value,
                 )
-            except CoercionError as e:
-                if e.token is None and not isinstance(v, dict) and isinstance(v[0], Token):
+            except (CoercionError, ValidationError) as e:
+                # A ``ValidationError`` from a nested class already names its own field.
+                named = isinstance(e, ValidationError) and e.argument is not None
+                if e.token is None and not named and not isinstance(v, dict) and isinstance(v[0], Token):
                     e.token = v[0]
                 raise
         out = dict(**dict_converted)
