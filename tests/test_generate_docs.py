@@ -1256,6 +1256,94 @@ def test_generate_docs_flattened_subapp_parent_precedence():
     assert "Subapp run" not in actual
 
 
+@pytest.mark.parametrize("fmt", ["markdown", "rst", "html"])
+def test_generate_docs_flattened_subapp_only_commands_without_builtin_flags(fmt):
+    """Apps with no direct ``_commands`` still document flattened subapp commands and TOC entries."""
+    app = App(name="app", help_flags=[], version_flags=[])
+    sub_app = App(name="sub", help_flags=[], version_flags=[])
+
+    @sub_app.command
+    def star(bar: int):
+        """Star command."""
+
+    app.command(sub_app, name="*")
+
+    actual = app.generate_docs(output_format=fmt)
+    assert "app star" in actual
+    assert "Star command." in actual
+    assert "bar" in actual.lower()
+    if fmt == "html":
+        assert 'href="#app-star"' in actual
+    elif fmt == "markdown":
+        assert "[`star`](#app-star)" in actual
+    else:
+        assert ".. contents:: Table of Contents" in actual
+
+
+@pytest.mark.parametrize("fmt", ["markdown", "rst", "html"])
+def test_generate_docs_nested_flattened_subapp_without_builtin_flags(fmt):
+    """Subcommands with only flattened children still recurse and emit TOC entries."""
+    root = App(name="root")
+    group = App(name="group", help_flags=[], version_flags=[])
+    inner = App(name="inner", help_flags=[], version_flags=[])
+
+    @inner.command
+    def leaf(x: int):
+        """Leaf command."""
+
+    group.command(inner, name="*")
+    root.command(group, name="group")
+
+    actual = root.generate_docs(output_format=fmt)
+    assert "root group leaf" in actual
+    assert "Leaf command." in actual
+    if fmt == "html":
+        assert 'href="#root-group-leaf"' in actual
+    elif fmt == "markdown":
+        assert "[`leaf`](#root-group-leaf)" in actual
+
+
+@pytest.mark.parametrize("fmt", ["markdown", "rst"])
+def test_generate_docs_commands_filter_matches_flattened_subapp_child(fmt):
+    """``commands_filter`` descends into a subcommand that only has flattened children."""
+    from cyclopts.docs.markdown import generate_markdown_docs
+    from cyclopts.docs.rst import generate_rst_docs
+
+    root = App(name="root")
+    group = App(name="group", help_flags=[], version_flags=[])
+    inner = App(name="inner", help_flags=[], version_flags=[])
+
+    @inner.command
+    def leaf(x: int):
+        """Leaf command."""
+
+    group.command(inner, name="*")
+    root.command(group, name="group")
+
+    generate = generate_markdown_docs if fmt == "markdown" else generate_rst_docs
+    actual = generate(root, commands_filter=["group.leaf"])
+    assert "root group leaf" in actual
+    assert "Leaf command." in actual
+
+
+def test_has_commands_handles_empty_and_nested_flattened_subapps():
+    from cyclopts.docs.base import has_commands
+
+    root = App(name="root", help_flags=[], version_flags=[])
+    empty = App(name="empty", help_flags=[], version_flags=[])
+    root.command(empty, name="*")
+    assert not has_commands(root)
+
+    leaf = App(name="leaf", help_flags=[], version_flags=[])
+
+    @leaf.command
+    def run():
+        pass
+
+    empty.command(leaf, name="*")
+    assert has_commands(root)
+
+
 def test_generate_docs_unnamed_app_uses_module_name_not_argv(importable_tmp_path, monkeypatch):
     """Standalone docs for an unnamed app use the module name everywhere.
 

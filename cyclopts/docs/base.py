@@ -188,7 +188,7 @@ def should_include_command(
             if parent_segment in normalized_commands_filter:
                 return True
 
-        if hasattr(subapp, "_commands") and subapp._commands:
+        if hasattr(subapp, "_commands") and has_commands(subapp):
             for filter_cmd in normalized_commands_filter:
                 if filter_cmd.startswith(full_path + "."):
                     return True
@@ -601,6 +601,11 @@ def render_usage(
     # The docs formatters always render row metavars, so the usage line must too.
     usage = format_usage(app, [], show_metavar=True, app_name=display_name or None)
     return f"{prefix} {usage.plain}".strip()
+
+
+def has_commands(app: "App") -> bool:
+    """Return whether ``app`` has any registered commands, including flattened subapps."""
+    return bool(app._commands) or any(has_commands(sub) for sub in app._flattened_subapps)
 
 
 def iterate_commands(app: "App", include_hidden: bool = False, resolve_lazy: bool = True):
