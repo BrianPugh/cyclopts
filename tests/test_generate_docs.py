@@ -1344,6 +1344,66 @@ def test_has_commands_handles_empty_and_nested_flattened_subapps():
     assert has_commands(root)
 
 
+@pytest.mark.parametrize("output_format", ["markdown", "html", "rst"])
+def test_generate_docs_flattened_meta_app(output_format):
+    """Commands of a flattened meta app are registered on its parent app, and are documented."""
+    sub = App(name="sub")
+
+    @sub.command
+    def leaf(count: int):
+        """Leaf command."""
+
+    root = App(name="myapp")
+    root.command(sub.meta, name="*")
+
+    assert "myapp leaf COUNT" in root.generate_docs(output_format=output_format)
+
+
+def test_generate_html_docs_no_toc_without_command_sections():
+    """A flattened meta app without own commands gets no sections, so a TOC would only have dead links."""
+    sub = App(name="sub", help_flags=[], version_flags=[])
+
+    @sub.command
+    def leaf():
+        """Leaf command."""
+
+    root = App(name="myapp", help_flags=[], version_flags=[])
+    root.command(sub.meta, name="*")
+
+    docs = root.generate_docs(output_format="html")
+    assert '<section class="command-section">' not in docs
+    assert '<div class="table-of-contents">' not in docs
+
+
+def test_generate_markdown_docs_single_filtered_leaf_has_no_toc():
+    """A TOC would only link to the selected command, whose heading is omitted."""
+    from cyclopts.docs.markdown import generate_markdown_docs
+
+    app = App(name="myapp")
+
+    @app.command
+    def leaf():
+        """Leaf command."""
+
+    docs = generate_markdown_docs(app, commands_filter=["leaf"])
+    assert "Leaf command." in docs
+    assert "Table of Contents" not in docs
+
+
+@pytest.mark.parametrize("kwargs", [{"recursive": False}, {"exclude_commands": ["leaf"]}])
+def test_generate_rst_docs_no_toc_without_command_sections(kwargs):
+    from cyclopts.docs.rst import generate_rst_docs
+
+    app = App(name="myapp")
+
+    @app.command
+    def leaf():
+        """Leaf command."""
+
+    assert ".. contents::" in generate_rst_docs(app)
+    assert ".. contents::" not in generate_rst_docs(app, **kwargs)
+
+
 def test_generate_docs_unnamed_app_uses_module_name_not_argv(importable_tmp_path, monkeypatch):
     """Standalone docs for an unnamed app use the module name everywhere.
 

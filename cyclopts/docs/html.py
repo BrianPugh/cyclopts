@@ -48,17 +48,17 @@ def _build_anchor_map(
 
 
 def _generate_html_toc(
-    lines: list[str],
     app: "App",
     include_hidden: bool,
     anchors: dict[tuple[str, ...], str],
     chain: tuple[str, ...],
     depth: int = 0,
     recursive: bool = True,
-) -> None:
-    """Recursively generate HTML table of contents."""
+) -> list[str]:
+    """Recursively generate HTML table of contents entries; empty if there are no commands to list."""
+    lines: list[str] = []
     if not has_commands(app):
-        return
+        return lines
 
     for name, subapp in iterate_commands(app, include_hidden):
         sub_chain = (*chain, name)
@@ -66,12 +66,14 @@ def _generate_html_toc(
         indent = "  " * (depth + 1)
         lines.append(f'{indent}<li><a href="#{escape_html(anchors[sub_chain])}"><code>{escape_html(name)}</code></a>')
 
-        if recursive and has_commands(subapp):
+        if recursive and (sub_lines := _generate_html_toc(subapp, include_hidden, anchors, sub_chain, depth + 1)):
             lines.append(f"{indent}  <ul>")
-            _generate_html_toc(lines, subapp, include_hidden, anchors, sub_chain, depth + 1)
+            lines.extend(sub_lines)
             lines.append(f"{indent}  </ul>")
 
         lines.append(f"{indent}</li>")
+
+    return lines
 
 
 # CSS styles embedded as a string - clean, modern design
@@ -483,14 +485,16 @@ def _generate_html_docs(
             lines.append(f'<div class="app-description">{escape_html(desc_text)}</div>')
 
     # Generate table of contents if this is the root level and has commands
-    if generate_toc and not command_chain and has_commands(app):
-        lines.append('<div class="table-of-contents">')
-        toc_level = min(heading_level + 1, max_heading_level)
-        lines.append(f"<h{toc_level}>Table of Contents</h{toc_level}>")
-        lines.append("<ul>")
-        _generate_html_toc(lines, app, include_hidden, anchors, (app_name,), 0, recursive=recursive)
-        lines.append("</ul>")
-        lines.append("</div>")
+    if generate_toc and not command_chain:
+        toc_lines = _generate_html_toc(app, include_hidden, anchors, (app_name,), recursive=recursive)
+        if toc_lines:
+            lines.append('<div class="table-of-contents">')
+            toc_level = min(heading_level + 1, max_heading_level)
+            lines.append(f"<h{toc_level}>Table of Contents</h{toc_level}>")
+            lines.append("<ul>")
+            lines.extend(toc_lines)
+            lines.append("</ul>")
+            lines.append("</div>")
 
     # Add usage section if not suppressed
     usage = render_usage(app, command_chain, usage_name, app_name, prefix="$")
