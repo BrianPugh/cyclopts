@@ -1253,6 +1253,8 @@ def _convert_empty_container(type_: Any, token: "Token", convert: Callable, conv
         if isinstance(value, list) and is_iterable:
             # These shortcuts bypass ``convert``; apply the type's own validators.
             return _apply_validators(type_, convert_tuple(resolved) if origin is tuple else origin())
+        if isinstance(value, list) and is_enum_flag(resolved):
+            return _apply_validators(type_, resolved(0))
         element = next(iter(get_args(resolved)), str) if is_iterable else resolved
         if isinstance(value, dict) and is_structured_type(element):
             text = token.evolve(value="{}", implicit_value=UNSET)
