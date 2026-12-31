@@ -10,6 +10,7 @@ from cyclopts.docs.base import (
     extract_description,
     generate_anchor,
     get_app_info,
+    has_commands,
     is_all_builtin_flags,
     iterate_commands,
     match_single_filter,
@@ -57,7 +58,7 @@ def _collect_commands_for_toc(
 
         # Skip the command itself if it's the single filtered command with subcommands
         # (we'll include its children directly instead)
-        skip_this_command = skip_filtered_command and subapp._commands
+        skip_this_command = skip_filtered_command and has_commands(subapp)
 
         if not skip_this_command:
             display_name = f"{prefix}{name}" if prefix else name
@@ -122,7 +123,7 @@ def _build_command_map(app: "App", include_hidden: bool = True) -> dict[str, "Ap
         Mapping of command names to App instances.
     """
     command_map = {}
-    if app._commands:
+    if has_commands(app):
         for name, subapp in iterate_commands(app, include_hidden):
             command_map[name] = subapp
     return command_map
@@ -458,7 +459,7 @@ def generate_markdown_docs(
         _render_description_section(app, help_format, lines)
 
     # Generate table of contents if this is the root level and has commands
-    if generate_toc and not command_chain and app._commands:
+    if generate_toc and not command_chain and has_commands(app):
         _render_toc(
             app,
             app_name,
@@ -532,7 +533,7 @@ def generate_markdown_docs(
         parent_path = []
 
     # Handle recursive documentation for subcommands
-    if app._commands:
+    if has_commands(app):
         # Iterate through registered commands using iterate_commands helper
         # This automatically resolves CommandSpec instances
         for name, subapp in iterate_commands(app, include_hidden):
@@ -621,7 +622,7 @@ def generate_markdown_docs(
                     )
 
                     # Check if we'll be recursively documenting commands
-                    will_recurse = recursive and subapp._commands
+                    will_recurse = recursive and has_commands(subapp)
 
                     # Iterate through panels in order
                     for group, panel in sub_panels:
@@ -699,7 +700,7 @@ def generate_markdown_docs(
                             _render_parameter_panel(panel, sub_formatter, lines)
 
                 # Process nested commands INSIDE the with block so context is preserved
-                if recursive and subapp._commands:
+                if recursive and has_commands(subapp):
                     sub_commands_filter, sub_exclude_commands = adjust_filters_for_subcommand(
                         name, normalized_commands_filter, normalized_exclude_commands
                     )

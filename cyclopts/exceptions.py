@@ -226,13 +226,16 @@ class ValidationError(CycloptsError):
     value: Any = cyclopts.utils.UNSET
     """Converted value that failed validation."""
 
+    token: Token | None = None
+    """First input token of the value that failed validation. Defaults to the first token of ``argument``."""
+
     def _segments(self) -> "Iterator[tuple[str, str] | Text]":
         body: list[tuple[str, str]] = []
 
         if self.argument:
             value = self.argument.value if self.value is cyclopts.utils.UNSET else self.value
             try:
-                token = self.argument.tokens[0]
+                token = self.token or self.argument.tokens[0]
             except IndexError:
                 pass
             else:

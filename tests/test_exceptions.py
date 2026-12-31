@@ -19,6 +19,7 @@ from cyclopts import (
     UnknownCommandError,
     ValidationError,
 )
+from cyclopts.types import PositiveInt
 
 
 def positive_validator(type_, value):
@@ -495,3 +496,71 @@ def test_validation_error_formats_value(app, type_, tokens, expected):
         app(["--foo", tokens], exit_on_error=False, print_error=False)
 
     assert str(e.value) == f'Invalid value "{expected}" for --foo. Bad.'
+
+
+@pytest.mark.parametrize(
+    "type_, tokens, expected",
+    [
+        (dict[str, PositiveInt], "--foo.a 1 --foo.b -2", 'Invalid value "-2" for --foo.b.'),
+        (dict[str, dict[str, PositiveInt]], "--foo.a.x 1 --foo.b.y -2", 'Invalid value "-2" for --foo.b.y.'),
+        (dict[str, list[PositiveInt]], "--foo.a 1 --foo.b 2 --foo.b -2", 'Invalid value "-2" for --foo.b.'),
+    ],
+)
+def test_validation_error_names_dict_key(app, type_, tokens, expected):
+    """The error names the key of the bad value, not the first key."""
+
+    @app.default
+    def main(*, foo: type_):  # pyright: ignore[reportInvalidTypeForm]
+        pass
+
+    with pytest.raises(ValidationError) as e:
+        app(tokens, exit_on_error=False, print_error=False)
+
+    assert str(e.value) == f"{expected} Must be > 0."
+
+
+@pytest.mark.parametrize("type_", [PositiveInt, list[PositiveInt]])
+def test_validation_error_names_kwargs_key(app, type_):
+    @app.default
+    def main(**kwargs: type_):  # pyright: ignore[reportInvalidTypeForm]
+        pass
+
+    with pytest.raises(ValidationError) as e:
+        app("--a 1 --b -2", exit_on_error=False, print_error=False)
+
+    assert str(e.value) == 'Invalid value "-2" for --b. Must be > 0.'
+
+
+def test_validation_error_shows_invalid_args_value(app):
+    @app.default
+    def main(*args: PositiveInt):
+        pass
+
+    with pytest.raises(ValidationError) as e:
+        app("1 2 -- -3", exit_on_error=False, print_error=False)
+
+    assert str(e.value) == 'Invalid value "-3" for ARGS. Must be > 0.'
+
+
+@pytest.mark.parametrize(
+    "container, tokens, expected",
+    [
+        (list, ["--foo", '{"age": 1}', "--foo", '{"age": -2}'], "[foo][age]"),
+        (dict, ["--foo.a", '{"age": 1}', "--foo.b", '{"age": -2}'], "[foo.b][age]"),
+    ],
+)
+def test_validation_error_names_nested_class_field(app, container, tokens, expected):
+    """An error inside a contained class names the class's own field."""
+
+    @dataclass
+    class User:
+        age: PositiveInt
+
+    @app.default
+    def main(*, foo: list[User] if container is list else dict[str, User]):  # pyright: ignore[reportInvalidTypeForm]
+        pass
+
+    with pytest.raises(ValidationError) as e:
+        app(tokens, exit_on_error=False, print_error=False)
+
+    assert str(e.value) == f'Invalid value "-2" for {expected}. Must be > 0.'

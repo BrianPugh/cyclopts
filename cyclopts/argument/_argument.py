@@ -960,6 +960,36 @@ class Argument:
                 return True
         return False
 
+    def _split_rejected_json_lists(self, locations: Iterable[tuple[int | str, ...]]) -> dict | None:
+        """Same as ``_json``, but JSON arrays at ``locations`` supply a list's elements; ``None`` if there are none.
+
+        Only for a retry, since a model may accept the array as a single element (e.g. of ``list[tuple[int, int]]``).
+        """
+        data = self._json()
+        arrays = {
+            (*argument.keys[len(self.keys) :], *token.keys)
+            for argument in self.children_recursive
+            for token in argument.tokens
+            # Only config tokens have an ``_option_name``; a config array already has one token per element.
+            if token._option_name is None and argument._should_attempt_json_list(token, token.keys)
+        }
+        split = False
+        for location in locations:
+            node = data
+            path: tuple[Any, ...] = ()
+            for key in location:
+                if not isinstance(node, dict) or key not in node:
+                    continue  # E.g. the tag of a union, or an index.
+                path += (key,)
+                if path in arrays and isinstance(node[key], list):
+                    arrays.remove(path)
+                    node[key] = [
+                        x for element in node[key] for x in (element if isinstance(element, list) else [element])
+                    ]
+                    split = True
+                node = node[key]
+        return data if split else None
+
     def _convert_pydantic(self):
         if self.has_tokens:
             import pydantic
@@ -992,6 +1022,10 @@ class Argument:
                     pass
             if not isinstance(error, pydantic.ValidationError):
                 raise error
+            if keyless_value is UNSET:
+                with suppress(Exception):
+                    if data := self._split_rejected_json_lists(x["loc"] for x in error.errors()):
+                        return self._pydantic_validate(data)
             self._handle_pydantic_validation_error(error, value=keyless_value)
         else:
             return UNSET
@@ -1037,6 +1071,11 @@ class Argument:
                 except CoercionError as e:
                     # Without a ``msg``, the generated message would blame this one token's value.
                     if e.token is None and e.msg is not None:
+                        e.token = tokens[0]
+                    raise
+                except ValidationError as e:
+                    # An error from a nested class already names its own field.
+                    if e.token is None and e.argument is None:
                         e.token = tokens[0]
                     raise
                 except (AssertionError, ValueError, TypeError) as e:
@@ -1295,6 +1334,7 @@ class Argument:
                 validator = getattr(hint, validator)
             return validator
 
+        invalid: dict[str, Any] = {}  # The entry of ``*args`` or ``**kwargs`` being validated.
         try:
             if (
                 not self.keys
@@ -1306,11 +1346,16 @@ class Argument:
                 for validator in self.parameter.validator:
                     validator = _resolve(validator, hint)
                     is_method = inspect.ismethod(validator)
-                    for val in value.values():
+                    for key, val in value.items():
+                        invalid = {
+                            "value": val,
+                            "token": next((token for token in self.tokens if token.keys[:1] == (key,)), None),
+                        }
                         if is_method:
                             validator(val)  # pyright: ignore[reportCallIssue]
                         else:
                             validator(hint, val)
+                invalid = {}
                 validate_pydantic(dict[str, self.field_info.annotation], value)
             elif self.field_info and self.field_info.kind is self.field_info.VAR_POSITIONAL:
                 hint = resolve_optional(get_args(self.hint)[0])
@@ -1318,10 +1363,12 @@ class Argument:
                     validator = _resolve(validator, hint)
                     is_method = inspect.ismethod(validator)
                     for val in value:
+                        invalid = {"value": val}
                         if is_method:
                             validator(val)  # pyright: ignore[reportCallIssue]
                         else:
                             validator(hint, val)
+                invalid = {}
                 validate_pydantic(tuple[self.field_info.annotation, ...], value)
             else:
                 # Validators, like custom converters, receive the Optional-stripped type.
@@ -1334,7 +1381,7 @@ class Argument:
                         validator(hint, value)
                 validate_pydantic(self.field_info.annotation, value)
         except (AssertionError, ValueError, TypeError) as e:
-            raise ValidationError(exception_message=e.args[0] if e.args else "", argument=self) from e
+            raise ValidationError(exception_message=e.args[0] if e.args else "", argument=self, **invalid) from e
 
     def convert_and_validate(self, converter: Callable | None = None):
         """Converts and validates :attr:`tokens` into :attr:`value`.

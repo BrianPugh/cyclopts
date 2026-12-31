@@ -2,6 +2,7 @@
 
 import re
 from collections.abc import Sequence
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
@@ -10,6 +11,7 @@ if TYPE_CHECKING:
 
 from cyclopts.command_spec import CommandSpec
 from cyclopts.help import format_doc, format_usage
+from cyclopts.loader import SCRIPT_MODULE_NAME
 
 
 def should_show_usage(app: "App") -> bool:
@@ -188,7 +190,7 @@ def should_include_command(
             if parent_segment in normalized_commands_filter:
                 return True
 
-        if hasattr(subapp, "_commands") and subapp._commands:
+        if hasattr(subapp, "_commands") and has_commands(subapp):
             for filter_cmd in normalized_commands_filter:
                 if filter_cmd.startswith(full_path + "."):
                     return True
@@ -283,8 +285,9 @@ def resolve_doc_root_name(app: "App") -> str:
     ``_instantiating_module_name``), which is a much better default than the
     generator's name -- though for a ``package.module`` layout it may still
     differ from the actual console-script name (users wanting an exact name
-    should pass ``name=``). Explicit names and the ``default_command``
-    function-name fallback are left untouched.
+    should pass ``name=``). A script loaded from its path uses its root package's
+    name, or its own file name when it is not in a package. Explicit names and the
+    ``default_command`` function-name fallback are left untouched.
 
     Parameters
     ----------
@@ -301,6 +304,14 @@ def resolve_doc_root_name(app: "App") -> str:
         return app.name[0]
 
     module_name = app._instantiating_module_name
+    module = app._instantiating_module
+    if module_name == SCRIPT_MODULE_NAME and module and module.__file__:
+        path = Path(module.__file__)
+        if path.stem == "__main__":
+            path = path.parent
+        while (path.parent / "__init__.py").is_file():
+            path = path.parent
+        return path.name.removesuffix(".py")
     if module_name:
         root_package = module_name.split(".")[0]
         if root_package and root_package != "__main__":
@@ -601,6 +612,11 @@ def render_usage(
     # The docs formatters always render row metavars, so the usage line must too.
     usage = format_usage(app, [], show_metavar=True, app_name=display_name or None)
     return f"{prefix} {usage.plain}".strip()
+
+
+def has_commands(app: "App") -> bool:
+    """Return whether ``app`` has any registered commands, including flattened subapps."""
+    return bool(app._commands) or any(has_commands(sub) for sub in app._flattened_subapps)
 
 
 def iterate_commands(app: "App", include_hidden: bool = False, resolve_lazy: bool = True):
