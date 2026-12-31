@@ -1725,7 +1725,7 @@ def test_config_dict_nested_table_untyped_values(hint):
     assert app([]) == {"a": "1", "n": None, "l": [], "b": {"c": "2", "d": {"e": ["f", "g"], "h": {}}}}
 
 
-@pytest.mark.parametrize("hint", [dict, dict | None, dict[str, Any], dict[str, Any] | None])
+@pytest.mark.parametrize("hint", [dict, dict | None, dict[str, Any], dict[str, Any] | None, dict[str, Any | None]])
 def test_config_dict_untyped_one_element_list(hint):
     """A list with one element stays a list when the values are untyped, like a longer one."""
     config = {"x": {"a": ["b"], "c": [None], "d": {"e": [1]}, "f": [["g"]], "h": "i"}}
@@ -1752,6 +1752,22 @@ def test_config_list_for_any(value):
         return x, obj.y
 
     assert app([]) == (value, value)
+
+
+@pytest.mark.parametrize("hint, type_", [(Any, str), (Any | None, Any)])
+def test_config_dict_untyped_list_converter(hint, type_):
+    """A converter for an ``Any`` dict value gets each element of a list, and the same type as for a lone value."""
+
+    def converter(type_, tokens):
+        return type_, tokens[0].value
+
+    app = App(config=Dict({"x": {"a": ["b"], "c": ["d", "e"], "f": "g"}}), result_action="return_value")
+
+    @app.default
+    def main(*, x: dict[str, Annotated[hint, Parameter(converter=converter)]]):  # pyright: ignore[reportInvalidTypeForm]
+        return x
+
+    assert app([]) == {"a": [(type_, "b")], "c": [(type_, "d"), (type_, "e")], "f": (type_, "g")}
 
 
 def test_config_dict_nested_table_str_values():

@@ -1130,9 +1130,9 @@ class Argument:
                         )
                     out = tuple(safe_converter(hint, values) for values in grouper(positional, tokens_per_element))
                 else:
-                    # ``self.hint`` reads ``Any`` as ``str``, which would unwrap a config list of one element.
-                    is_untyped_list = self.field_info.is_any and all(token._in_list for token in positional)
-                    hint = Any if is_untyped_list and not self.parameter.converter else self.hint
+                    # ``self.hint`` reads ``Any`` as ``str``, which has no lists.
+                    is_any_list = self.field_info.is_any and positional[0]._in_list and not self.parameter.converter
+                    hint = Any if is_any_list else self.hint
                     out = safe_converter(hint, tuple(positional))
             elif keyword:
                 if self.field_info and self.field_info.kind is self.field_info.VAR_KEYWORD and not self.keys:
