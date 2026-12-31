@@ -1027,7 +1027,8 @@ def update_argument_collection(
                     target_type=hint,
                 )
 
-            if not is_iterable(value):
+            in_list = is_iterable(value)
+            if not in_list:
                 value = (value,)
 
             make_token = partial(
@@ -1036,7 +1037,7 @@ def update_argument_collection(
             if value:
                 for i, v in enumerate(value):
                     if v is None:
-                        token = make_token(implicit_value=None, index=i)
+                        token = make_token(implicit_value=None, index=i, _in_list=in_list)
                     else:
                         if isinstance(v, dict | list):
                             # Serialize to JSON string; will be deserialized in Argument._json()
@@ -1046,7 +1047,7 @@ def update_argument_collection(
                             value_str = json.dumps(v, default=str)
                         else:
                             value_str = str(v)
-                        token = make_token(value=value_str, index=i)
+                        token = make_token(value=value_str, index=i, _in_list=in_list)
                     argument.append(token)
             else:
                 argument.append(make_token(implicit_value=value))

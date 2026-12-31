@@ -1291,8 +1291,8 @@ def _json_object_tokens(token: "Token", type_: Any, value_type: Any) -> dict[str
     if not isinstance(data, dict):
         raise CoercionError(token=token, target_type=type_)
 
-    def to_token(key: str, index: int, value: Any) -> "Token":
-        child = token.evolve(keys=(*token.keys, key), index=index)
+    def to_token(key: str, index: int, value: Any, *, in_list: bool = False) -> "Token":
+        child = token.evolve(keys=(*token.keys, key), index=index, _in_list=in_list)
         if token.keyword and token.keyword.startswith("-"):
             child = child.evolve(keyword=f"{token.keyword}.{key}")
         if value is None or (isinstance(value, dict | list) and not value):
@@ -1308,7 +1308,7 @@ def _json_object_tokens(token: "Token", type_: Any, value_type: Any) -> dict[str
 
     return {
         key: [
-            to_token(key, i, v)
+            to_token(key, i, v, in_list=True)
             for i, v in enumerate(_expand_json_object_list(value_type, value, to_token(key, 0, value)))
         ]
         if isinstance(value, list) and value
@@ -1403,6 +1403,10 @@ def _convert_entry(
     type_ = resolve(type_, optional=False)
 
     if type_ is Any:
+        list_tokens = [t for t in tokens if isinstance(t, Token) and t._in_list]
+        if list_tokens and len(list_tokens) == len(tokens):
+            element_type = Annotated[(Any, *annotations_)] if annotations_ else Any
+            return [convert_priv(element_type, token) for token in list_tokens]
         if lone and lone.implicit_value is None:
             # ``Any`` admits a config ``null``; anything else converts like ``str``.
             return convert_priv(Annotated[(Any, *annotations_)] if annotations_ else Any, lone)

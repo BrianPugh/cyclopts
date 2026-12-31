@@ -822,8 +822,8 @@ class Argument:
         if value is UNSET or token.keys:
             return False
         if self.field_info.is_any and not self.parameter.converter:
-            # ``self.hint`` reads these as ``str``, but any value is whole for ``Any``.
-            return True
+            # ``self.hint`` reads these as ``str``, but any value is whole for ``Any``, except a list's ``null`` element.
+            return not token._in_list
         hint = self.resolved_hint
         for member in get_args(hint) if is_union(hint) else (hint,):
             member = resolve_annotated(member)
@@ -1130,7 +1130,10 @@ class Argument:
                         )
                     out = tuple(safe_converter(hint, values) for values in grouper(positional, tokens_per_element))
                 else:
-                    out = safe_converter(self.hint, tuple(positional))
+                    # ``self.hint`` reads ``Any`` as ``str``, which would unwrap a config list of one element.
+                    is_untyped_list = self.field_info.is_any and all(token._in_list for token in positional)
+                    hint = Any if is_untyped_list and not self.parameter.converter else self.hint
+                    out = safe_converter(hint, tuple(positional))
             elif keyword:
                 if self.field_info and self.field_info.kind is self.field_info.VAR_KEYWORD and not self.keys:
                     value_hint = Any if self.field_info.is_any else get_args(self.hint)[1]
