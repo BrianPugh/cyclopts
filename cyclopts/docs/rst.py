@@ -352,7 +352,7 @@ def generate_rst_docs(
                 lines.append("")
 
     # Generate table of contents at root level only
-    if generate_toc and not command_chain and has_commands(app):
+    if generate_toc and not command_chain and has_commands(app, include_hidden=include_hidden):
         _generate_toc(lines)
 
     # Get help panels for the current app

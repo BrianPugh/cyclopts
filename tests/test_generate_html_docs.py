@@ -755,3 +755,55 @@ def test_generate_html_docs_toc_heading_follows_heading_level():
 
     docs = app.generate_docs(output_format="html", heading_level=3, max_heading_level=3)
     assert "<h3>Table of Contents</h3>" in docs
+
+
+def test_generate_html_docs_no_empty_toc_without_subcommands():
+    """Single-command apps and apps with only hidden commands omit the TOC."""
+    app = App(name="demo")
+
+    @app.default
+    def main(x: int):
+        """Main command."""
+
+    docs = app.generate_docs(output_format="html")
+    assert '<div class="table-of-contents">' not in docs
+
+    rst_docs = app.generate_docs(output_format="rst")
+    assert ".. contents:: Table of Contents" not in rst_docs
+
+
+def test_generate_html_docs_no_empty_nested_ul_in_toc():
+    """Leaf commands and commands with only hidden children do not emit empty nested <ul> elements."""
+    app = App(name="demo")
+    sub = App(name="sub", help="Sub app")
+
+    @sub.command(show=False)
+    def secret():
+        """Hidden command."""
+
+    @app.command
+    def leaf():
+        """Leaf command."""
+
+    app.command(sub)
+
+    docs = app.generate_docs(output_format="html", include_hidden=False)
+    toc = docs.split('<div class="table-of-contents">', 1)[1].split("</div>", 1)[0]
+    assert "<ul>\n      </ul>" not in toc
+    assert "<ul>\n    </ul>" not in toc
+    assert toc.count("<ul>") == 1
+
+
+def test_generate_docs_no_empty_toc_with_only_hidden_commands():
+    """Apps whose only commands are hidden omit the TOC when include_hidden=False."""
+    app = App(name="demo")
+
+    @app.command(show=False)
+    def secret():
+        """Hidden command."""
+
+    html_docs = app.generate_docs(output_format="html", include_hidden=False)
+    assert '<div class="table-of-contents">' not in html_docs
+
+    rst_docs = app.generate_docs(output_format="rst", include_hidden=False)
+    assert ".. contents:: Table of Contents" not in rst_docs

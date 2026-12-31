@@ -66,10 +66,13 @@ def _generate_html_toc(
         indent = "  " * (depth + 1)
         lines.append(f'{indent}<li><a href="#{escape_html(anchors[sub_chain])}"><code>{escape_html(name)}</code></a>')
 
-        if recursive and has_commands(subapp):
-            lines.append(f"{indent}  <ul>")
-            _generate_html_toc(lines, subapp, include_hidden, anchors, sub_chain, depth + 1)
-            lines.append(f"{indent}  </ul>")
+        if recursive and has_commands(subapp, include_hidden=include_hidden):
+            sub_lines: list[str] = []
+            _generate_html_toc(sub_lines, subapp, include_hidden, anchors, sub_chain, depth + 1)
+            if sub_lines:
+                lines.append(f"{indent}  <ul>")
+                lines.extend(sub_lines)
+                lines.append(f"{indent}  </ul>")
 
         lines.append(f"{indent}</li>")
 
@@ -483,14 +486,17 @@ def _generate_html_docs(
             lines.append(f'<div class="app-description">{escape_html(desc_text)}</div>')
 
     # Generate table of contents if this is the root level and has commands
-    if generate_toc and not command_chain and has_commands(app):
-        lines.append('<div class="table-of-contents">')
-        toc_level = min(heading_level + 1, max_heading_level)
-        lines.append(f"<h{toc_level}>Table of Contents</h{toc_level}>")
-        lines.append("<ul>")
-        _generate_html_toc(lines, app, include_hidden, anchors, (app_name,), 0, recursive=recursive)
-        lines.append("</ul>")
-        lines.append("</div>")
+    if generate_toc and not command_chain and has_commands(app, include_hidden=include_hidden):
+        toc_lines: list[str] = []
+        _generate_html_toc(toc_lines, app, include_hidden, anchors, (app_name,), 0, recursive=recursive)
+        if toc_lines:
+            lines.append('<div class="table-of-contents">')
+            toc_level = min(heading_level + 1, max_heading_level)
+            lines.append(f"<h{toc_level}>Table of Contents</h{toc_level}>")
+            lines.append("<ul>")
+            lines.extend(toc_lines)
+            lines.append("</ul>")
+            lines.append("</div>")
 
     # Add usage section if not suppressed
     usage = render_usage(app, command_chain, usage_name, app_name, prefix="$")
