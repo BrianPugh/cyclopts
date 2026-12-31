@@ -169,11 +169,11 @@ To avoid this, define :class:`~cyclopts.Group` objects in non-lazy modules.
 .. code-block:: python
 
    # myapp/cli.py (always imported)
-   from cyclopts import App, Group
+   from cyclopts import App, Group, Parameter
 
    # Define Group objects here
    admin_group = Group("Admin Commands", validator=require_admin_role)
-   db_group = Group("Database", default_parameter=Parameter(envvar_prefix="DB_"))
+   db_group = Group("Database", default_parameter=Parameter(negative=""))
 
    app = App()
 

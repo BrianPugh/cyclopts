@@ -271,6 +271,33 @@ This is useful when you want to write your own introduction for a command sectio
 
 Without ``skip_preamble``, the output would include both your introduction and the command's docstring description, which can be redundant.
 
+``usage_name`` - Override the Command Shown in Usage Lines
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Replace the app name shown in ``Usage:`` lines of the generated documentation with a custom invocation string:
+
+.. code-block:: markdown
+
+   ::: cyclopts
+       module: mypackage.cli:app
+       usage_name: uv run cli
+
+This is useful when the documented invocation differs from the app's configured name. Section headings continue to use the app's name.
+
+Plugin Configuration
+--------------------
+
+Set the default heading levels for all directives in ``mkdocs.yml``:
+
+.. code-block:: yaml
+
+   plugins:
+     - cyclopts:
+         default_heading_level: 3
+         default_max_heading_level: 5
+
+``default_heading_level`` (default: 2) and ``default_max_heading_level`` (default: 6) apply to any directive that doesn't set its own ``heading_level`` or ``max_heading_level``.
+
 Complete Example
 ----------------
 

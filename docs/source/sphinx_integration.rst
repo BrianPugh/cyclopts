@@ -110,7 +110,7 @@ Include commands marked with ``show=False`` in the documentation:
 .. code-block:: rst
 
    .. cyclopts:: mypackage.cli:app
-      :include-hidden: true
+      :include-hidden:
 
 By default, hidden commands are not included in the generated documentation.
 

@@ -237,11 +237,11 @@ class CycloptsPlugin(BasePlugin[CycloptsPluginConfig]):  # type: ignore[misc]
 
     Usage in Markdown files:
         ::: cyclopts
-            :module: myapp.cli:app
-            :heading-level: 2
-            :recursive: true
-            :commands: init, build
-            :exclude-commands: debug
+            module: myapp.cli:app
+            heading_level: 2
+            recursive: true
+            commands: [init, build]
+            exclude_commands: [debug]
     """
 
     def on_page_markdown(self, markdown: str, *, page: "Page", config: "MkDocsConfig", files: "Files", **kwargs) -> str:
