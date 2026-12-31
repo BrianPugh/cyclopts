@@ -614,16 +614,9 @@ def render_usage(
     return f"{prefix} {usage.plain}".strip()
 
 
-def has_commands(app: "App", include_hidden: bool = True) -> bool:
+def has_commands(app: "App") -> bool:
     """Return whether ``app`` has any registered commands, including flattened subapps."""
-    for name, app_or_spec in app._commands.items():
-        if _is_builtin_flag(app, name):
-            continue
-        if include_hidden or isinstance(app_or_spec, CommandSpec):
-            return True
-        if isinstance(app_or_spec, type(app)) and app_or_spec.show:
-            return True
-    return any(has_commands(sub, include_hidden=include_hidden) for sub in app._flattened_subapps)
+    return bool(app._commands) or any(has_commands(sub) for sub in app._flattened_subapps)
 
 
 def iterate_commands(app: "App", include_hidden: bool = False, resolve_lazy: bool = True):

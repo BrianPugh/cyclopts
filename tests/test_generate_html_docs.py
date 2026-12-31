@@ -758,7 +758,7 @@ def test_generate_html_docs_toc_heading_follows_heading_level():
 
 
 def test_generate_html_docs_no_empty_toc_without_subcommands():
-    """Single-command apps and apps with only hidden commands omit the TOC."""
+    """Single-command apps omit the TOC."""
     app = App(name="demo")
 
     @app.default

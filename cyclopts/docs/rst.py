@@ -145,16 +145,13 @@ def _filter_command_entries(
     return filtered_entries
 
 
-def _generate_toc(lines: list[str]) -> None:
+def _generate_toc() -> list[str]:
     """Generate table of contents using RST contents directive.
 
     The `.. contents::` directive automatically generates a TOC from
     section headings, which is the idiomatic approach for RST/Sphinx.
     """
-    lines.append(".. contents:: Table of Contents")
-    lines.append("   :local:")
-    lines.append("   :depth: 6")
-    lines.append("")
+    return [".. contents:: Table of Contents", "   :local:", "   :depth: 6", ""]
 
 
 def generate_rst_docs(
@@ -351,9 +348,7 @@ def generate_rst_docs(
                 lines.append(desc_text.strip())
                 lines.append("")
 
-    # Generate table of contents at root level only
-    if generate_toc and not command_chain and has_commands(app, include_hidden=include_hidden):
-        _generate_toc(lines)
+    toc_index = len(lines)
 
     # Get help panels for the current app
     # Use app_stack context - if caller set up parent context, it will be stacked
@@ -451,6 +446,7 @@ def generate_rst_docs(
             commands_filter, exclude_commands
         )
         parent_path = []
+        sections_index = len(lines)
 
         for name, subapp in iterate_commands(app, include_hidden):
             if not should_include_command(
@@ -500,6 +496,10 @@ def generate_rst_docs(
                     anchor_suffix=anchor_suffix,
                 )
             lines.append(subdocs)
+
+        # Generate table of contents at root level only, and only if there are sections to list
+        if generate_toc and not command_chain and len(lines) > sections_index:
+            lines[toc_index:toc_index] = _generate_toc()
 
     # Join and normalize multiple consecutive blank lines to a single blank line
     import re

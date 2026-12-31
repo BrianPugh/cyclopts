@@ -9,10 +9,6 @@ complex-cli
 
 Complex CLI application for comprehensive documentation testing.
 
-.. contents:: Table of Contents
-   :local:
-   :depth: 6
-
 **Global Options:**
 
 ``--verbose, -v``
