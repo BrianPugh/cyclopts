@@ -1923,7 +1923,7 @@ API
 
       1. The parameter is specified as a keyword option; e.g. ``--movie``.
 
-      2. The referenced parameter is dataclass-like, or a ``dict`` (e.g. ``dict[str, int]``).
+      2. The referenced parameter is dataclass-like, a ``dict`` (e.g. ``dict[str, int]``), or a list of either (e.g. ``list[dict[str, int]]``).
 
       3. The first character of the token is a ``{``.
 

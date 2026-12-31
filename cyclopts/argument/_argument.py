@@ -16,6 +16,7 @@ from attrs import define, evolve, field
 from cyclopts._convert import (
     _UTC_OFFSET_RE,
     _abstract_to_concrete_type_mapping,
+    _accepts_any_str,
     _bool,
     _convert_entry,
     _flatten_json_list,
@@ -36,7 +37,6 @@ from cyclopts.annotations import (
     is_attrs,
     is_bool_flag,
     is_dataclass,
-    is_enum,
     is_enum_flag,
     is_generic_class_alias,
     is_namedtuple,
@@ -111,14 +111,6 @@ _TEXT_TYPES = (str, bytes, bytearray, os.PathLike, re.Pattern)
 def _accepts_type(hint: Any, target: type | tuple[type, ...]) -> bool:
     hint = resolve(hint)
     return is_class_and_subclass(hint, target) or any(_accepts_type(x, target) for x in get_args(hint))
-
-
-def _accepts_any_str(hint: Any) -> bool:
-    """Whether every string is a valid ``hint``; an enum with ``str`` members only accepts its own."""
-    hint = resolve(hint)
-    if is_union(hint):
-        return any(_accepts_any_str(x) for x in get_args(hint))
-    return is_class_and_subclass(hint, str) and not is_enum(hint)
 
 
 def _is_json_list(value: str) -> bool:
@@ -1040,7 +1032,7 @@ class Argument:
                 _convert_entry,
                 name_transform=self.parameter.name_transform,
                 name=self.names[0] if self.names else None,
-                json_dict=self.parameter.json_dict is not False,
+                json_dict=self.parameter.json_dict,
                 single_value=True,
             )
 
@@ -1443,7 +1435,9 @@ class Argument:
 
         if self._enum_flag_type and not keys:
             return 1, True
-        tokens_per_element, consume_all = token_count(hint, upcoming_tokens=upcoming_tokens)
+        tokens_per_element, consume_all = token_count(
+            hint, upcoming_tokens=upcoming_tokens, json_dict=self.parameter.json_dict
+        )
         if len(keys) > 1:
             # Only a first-level key is a flag for a bool; a deeper one takes a value (``--x.a.b true``).
             tokens_per_element = max(tokens_per_element, 1)

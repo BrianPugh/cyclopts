@@ -31,6 +31,7 @@ from cyclopts.annotations import (
     get_annotated_discriminator,
     get_hint_name,
     is_annotated,
+    is_enum,
     is_enum_flag,
     is_nonetype,
     is_pydantic_leaf,
@@ -514,11 +515,8 @@ def _split_config_arrays(type_: Any, tokens: "Sequence[Token]") -> "Sequence[Tok
 def _convert_tuple(
     type_: type[Any],
     *tokens: "Token",
-    converter: Callable[[type, str], Any] | None,
-    name_transform: Callable[[str], str],
-    name: str | None = None,
+    convert: Callable[[Any, Any], Any],
 ) -> tuple:
-    convert = partial(_convert, converter=converter, name_transform=name_transform, name=name)
     inner_types = tuple(x for x in get_args(type_) if x is not ...)
     inner_token_count, consume_all = token_count(type_)
     # Elements like boolean-flags will have an inner_token_count of 0.
@@ -858,6 +856,7 @@ def _convert(
     converter: Callable[[Any, str], Any] | None,
     name_transform: Callable[[str], str],
     name: str | None = None,
+    json_dict: bool | None = None,
 ):
     """Inner recursive conversion function for public ``convert``.
 
@@ -865,6 +864,8 @@ def _convert(
     ----------
     converter: Callable
     name_transform: Callable
+    json_dict: bool | None
+        See :attr:`.Parameter.json_dict`; only applies to a ``dict``, not to a class.
     """
     from cyclopts.argument import Token
     from cyclopts.parameter import Parameter
@@ -892,11 +893,13 @@ def _convert(
 
         if cparam.name_transform:
             name_transform = cparam.name_transform
+        if cparam.json_dict is not None:
+            json_dict = cparam.json_dict
     else:
         cparam = None
 
-    convert = partial(_convert, converter=converter, name_transform=name_transform, name=name)
-    convert_tuple = partial(_convert_tuple, converter=converter, name_transform=name_transform, name=name)
+    convert = partial(_convert, converter=converter, name_transform=name_transform, name=name, json_dict=json_dict)
+    convert_tuple = partial(_convert_tuple, convert=convert)
 
     origin_type = get_origin(type_)
     # Normalize abstract origin types to concrete types early
@@ -925,6 +928,7 @@ def _convert(
     elif is_union(origin_type):
         value_member = _sole_value_member(inner_types)
         value_member_error = None
+        convert = partial(convert, json_dict=_union_json_dict(inner_types, json_dict))
         for t in inner_types:
             try:
                 # When token is a sequence (e.g., list of Token objects), we may need
@@ -977,9 +981,9 @@ def _convert(
     elif origin_type is tuple:
         if isinstance(token, Token):
             # E.g. Tuple[str] (Annotation: tuple containing a single string)
-            out = convert_tuple(type_, token, converter=converter)
+            out = convert_tuple(type_, token)
         else:
-            out = convert_tuple(type_, *token, converter=converter)
+            out = convert_tuple(type_, *token)
     elif origin_type in ITERABLE_TYPES:
         # NOT including tuple; handled in ``origin_type is tuple`` body above.
         # Note: origin_type has already been normalized from abstract to concrete
@@ -995,7 +999,7 @@ def _convert(
             remaining = list(token)
             while remaining:
                 # Get dynamic token count based on upcoming tokens
-                tc, consume_all = token_count(inner_type, upcoming_tokens=remaining)
+                tc, consume_all = token_count(inner_type, upcoming_tokens=remaining, json_dict=json_dict)
                 tc = max(1, tc)
 
                 if consume_all:
@@ -1067,6 +1071,16 @@ def _convert(
             out = converter(type_, token)  # pyright: ignore[reportArgumentType]
         else:
             out = converter(type_, token.value)
+    elif (
+        json_dict is not False
+        and converter is None
+        and origin_type is dict
+        and inner_types[0] is str
+        and isinstance(token, Token)
+        and token.implicit_value is UNSET
+        and token.value.strip().startswith("{")
+    ):
+        out = _convert_entry(type_, [token], name_transform=name_transform, name=name, json_dict=json_dict)
     else:
         if isinstance(token, Token) and token.implicit_value is None and type_ not in _NULLABLE_TYPES:
             # e.g. a config file's ``null`` for an ``int`` or a dataclass.
@@ -1354,12 +1368,12 @@ def _convert_entry(
     name_transform: Callable[[str], str] | None = None,
     name: str | None = None,
     *,
-    json_dict: bool = True,
+    json_dict: bool | None = None,
     single_value: bool = False,
 ) -> Any:
     """:func:`convert`, plus ``name``: the owning parameter's name for errors inside JSON values.
 
-    ``json_dict=False`` (from :attr:`.Parameter.json_dict`) doesn't parse a JSON object for a ``dict``.
+    ``json_dict`` is :attr:`.Parameter.json_dict`; it only applies to a ``dict``, not to a class.
     ``single_value=True`` (a parameter's own tokens) builds one instance of a class from all of them,
     e.g. a config file's ``x = [1, 2]`` for a dataclass, rather than one instance per token.
     """
@@ -1374,8 +1388,8 @@ def _convert_entry(
     if name_transform is None:
         name_transform = default_name_transform
 
-    convert_priv = partial(_convert, converter=converter, name_transform=name_transform, name=name)
-    convert_tuple = partial(_convert_tuple, converter=converter, name_transform=name_transform, name=name)
+    convert_priv = partial(_convert, converter=converter, name_transform=name_transform, name=name, json_dict=json_dict)
+    convert_tuple = partial(_convert_tuple, convert=convert_priv)
 
     lone = _lone_token(tokens)
     if lone and isinstance(lone.implicit_value, dict | list) and not lone.implicit_value:
@@ -1422,7 +1436,7 @@ def _convert_entry(
             dispatch_origin = get_origin(resolved) or resolved
 
     if (
-        json_dict
+        json_dict is not False
         and _abstract_to_concrete_type_mapping.get(dispatch_origin, dispatch_origin) is dict
         and lone
         and lone.implicit_value is UNSET
@@ -1520,7 +1534,7 @@ def _convert_entry(
             return convert_priv(annotated_type_, tokens[0])  # pyright: ignore
         # Pass Token objects to token_count for consistent union type resolution
         # tokens is Sequence[Token] at this point (strings were converted to Tokens earlier in this function)
-        tokens_per_element, consume_all = token_count(type_, upcoming_tokens=tokens)  # pyright: ignore[reportArgumentType]
+        tokens_per_element, consume_all = token_count(type_, upcoming_tokens=tokens, json_dict=json_dict)  # pyright: ignore[reportArgumentType]
         if consume_all:
             # For consume_all types (like list[T] in unions), process all tokens together
             return convert_priv(annotated_type_, tokens)  # pyright: ignore
@@ -1569,6 +1583,21 @@ def _resolve_effective_converter(
             name_transform = param._name_transform
 
     return converter, name_transform
+
+
+def _accepts_any_str(hint: Any) -> bool:
+    """Whether every string is a valid ``hint``; an enum with ``str`` members only accepts its own."""
+    hint = resolve(hint)
+    if is_union(hint):
+        return any(_accepts_any_str(x) for x in get_args(hint))
+    return is_class_and_subclass(hint, str) and not is_enum(hint)
+
+
+def _union_json_dict(union_args: tuple[Any, ...], json_dict: bool | None) -> bool | None:
+    """:attr:`.Parameter.json_dict` for a union's members: by default, a union with ``str`` turns it off."""
+    if json_dict is None and any(_accepts_any_str(x) for x in union_args):
+        return False
+    return json_dict
 
 
 def _sole_value_member(union_args: tuple[Any, ...]) -> Any:
@@ -1632,6 +1661,7 @@ def _union_conversion(
     upcoming_tokens: "Sequence[Token]",
     name_transform: Callable[[str], str] = default_name_transform,
     converter: Callable | None = None,
+    json_dict: bool | None = None,
 ) -> tuple[Any, int, bool]:
     """Convert tokens using a union type by attempting each member left-to-right.
 
@@ -1649,6 +1679,8 @@ def _union_conversion(
         Name transform function for conversion (fallback for union members).
     converter
         Optional custom converter function from Parameter annotation (fallback).
+    json_dict
+        :attr:`.Parameter.json_dict` of the owning parameter.
 
     Returns
     -------
@@ -1660,12 +1692,13 @@ def _union_conversion(
     CoercionError
         If no union member could convert the tokens.
     """
+    json_dict = _union_json_dict(union_args, json_dict)
     for arg in union_args:
         # Resolve the effective converter and name_transform for this union member.
         # This handles @Parameter decorated classes with string converters.
         effective_converter, effective_name_transform = _resolve_effective_converter(arg, converter, name_transform)
         # Pass upcoming_tokens for nested unions
-        tc, consume_all = token_count(arg, upcoming_tokens=upcoming_tokens)
+        tc, consume_all = token_count(arg, upcoming_tokens=upcoming_tokens, json_dict=json_dict)
 
         # Determine tokens to try for conversion
         if consume_all:
@@ -1687,7 +1720,13 @@ def _union_conversion(
         token_input = list(tokens_to_try) if (consume_all or tc > 1) else tokens_to_try[0]
 
         try:
-            result = _convert(arg, token_input, converter=effective_converter, name_transform=effective_name_transform)
+            result = _convert(
+                arg,
+                token_input,
+                converter=effective_converter,
+                name_transform=effective_name_transform,
+                json_dict=json_dict,
+            )
             return result, tc, consume_all
         except ValidationError:
             # ValidationError means coercion succeeded but validation failed.
@@ -1726,6 +1765,7 @@ def token_count(
     type_: Any,
     skip_converter_params: bool = False,
     upcoming_tokens: "Sequence[Token] | None" = None,
+    json_dict: bool | None = None,
 ) -> tuple[int, bool]:
     """The number of tokens after a keyword the parameter should consume.
 
@@ -1739,6 +1779,8 @@ def token_count(
     upcoming_tokens: Sequence[Token] | None
         Optional sequence of upcoming CLI Token objects. If provided, enables
         token-aware parsing for union types by attempting conversion.
+    json_dict: bool | None
+        :attr:`.Parameter.json_dict` of the owning parameter, for that attempted conversion.
 
     Returns
     -------
@@ -1762,7 +1804,7 @@ def token_count(
     if upcoming_tokens and is_union(type_):
         args = get_args(type_)
         try:
-            _, tc, consume_all = _union_conversion(args, upcoming_tokens)
+            _, tc, consume_all = _union_conversion(args, upcoming_tokens, json_dict=json_dict)
             return tc, consume_all
         except CoercionError:
             # No union member matched. For Optional types (Union with exactly one
@@ -1845,6 +1887,8 @@ def token_count(
             for param in parameters:
                 if param.name_transform is not None:
                     name_transform = param.name_transform
+                if param.json_dict is not None:
+                    json_dict = param.json_dict
                 # Only use callable converters; string converters are method names
                 # that need to be resolved against a specific type, which doesn't
                 # make sense when probing individual union members.
@@ -1852,7 +1896,7 @@ def token_count(
                     converter = param.converter
 
             try:
-                _, tc, consume_all = _union_conversion(args, upcoming_tokens, name_transform, converter)
+                _, tc, consume_all = _union_conversion(args, upcoming_tokens, name_transform, converter, json_dict)
                 return tc, consume_all
             except CoercionError:
                 # No union member matched. For Optional types (Union with exactly one
