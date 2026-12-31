@@ -203,6 +203,22 @@ def test_config_json_symlink_retarget_invalidates_cache(tmp_path):
     assert config.config == {"port": 9000}
 
 
+def test_config_json_replaced_file_invalidates_cache(tmp_path):
+    """An atomic replacement can preserve both the file size and modification time."""
+    path = tmp_path / "config.json"
+    path.write_text('{"port": 8123}')
+    config = Json(path)
+    assert config.config == {"port": 8123}
+
+    replacement = tmp_path / "new.json"
+    replacement.write_text('{"port": 9000}')
+    stat = path.stat()
+    os.utime(replacement, ns=(stat.st_atime_ns, stat.st_mtime_ns))
+    replacement.replace(path)
+
+    assert config.config == {"port": 9000}
+
+
 def test_config_json_restored_file_invalidates_cache(tmp_path):
     """A file that goes missing and returns unchanged (same size and mtime) is read again."""
     config_path = tmp_path / "config.json"
