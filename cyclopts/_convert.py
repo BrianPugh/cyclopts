@@ -245,9 +245,13 @@ def _timedelta(type_: type[timedelta], s: str) -> timedelta:
     if not matches or "".join(match[0] for match in matches) != s:
         raise ValueError(f"Could not parse duration string: {s}")
 
-    seconds = 0
-    for _, value, unit in matches:
-        value = float(value)
+    from fractions import Fraction
+
+    # Keep fractional units exact until the final rounding. Float seconds can
+    # lose microseconds in long durations and even round timedelta.max up.
+    seconds: int | Fraction = 0
+    for _, amount, unit in matches:
+        value = Fraction(amount) if "." in amount else int(amount)
         if unit == "s":
             seconds += value
         elif unit == "m":
@@ -267,7 +271,7 @@ def _timedelta(type_: type[timedelta], s: str) -> timedelta:
 
     if negative:
         seconds = -seconds
-    return type_(seconds=seconds)
+    return type_(microseconds=round(seconds * 1_000_000))
 
 
 def _slice(type_: type[slice], s: str) -> slice:
