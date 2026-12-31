@@ -960,6 +960,36 @@ class Argument:
                 return True
         return False
 
+    def _split_rejected_json_lists(self, locations: Iterable[tuple[int | str, ...]]) -> dict | None:
+        """Same as ``_json``, but JSON arrays at ``locations`` supply a list's elements; ``None`` if there are none.
+
+        Only for a retry, since a model may accept the array as a single element (e.g. of ``list[tuple[int, int]]``).
+        """
+        data = self._json()
+        arrays = {
+            (*argument.keys[len(self.keys) :], *token.keys)
+            for argument in self.children_recursive
+            for token in argument.tokens
+            # Only config tokens have an ``_option_name``; a config array already has one token per element.
+            if token._option_name is None and argument._should_attempt_json_list(token, token.keys)
+        }
+        split = False
+        for location in locations:
+            node = data
+            path: tuple[Any, ...] = ()
+            for key in location:
+                if not isinstance(node, dict) or key not in node:
+                    continue  # E.g. the tag of a union, or an index.
+                path += (key,)
+                if path in arrays and isinstance(node[key], list):
+                    arrays.remove(path)
+                    node[key] = [
+                        x for element in node[key] for x in (element if isinstance(element, list) else [element])
+                    ]
+                    split = True
+                node = node[key]
+        return data if split else None
+
     def _convert_pydantic(self):
         if self.has_tokens:
             import pydantic
@@ -992,6 +1022,10 @@ class Argument:
                     pass
             if not isinstance(error, pydantic.ValidationError):
                 raise error
+            if keyless_value is UNSET:
+                with suppress(Exception):
+                    if data := self._split_rejected_json_lists(x["loc"] for x in error.errors()):
+                        return self._pydantic_validate(data)
             self._handle_pydantic_validation_error(error, value=keyless_value)
         else:
             return UNSET
