@@ -8,7 +8,7 @@ from typing import Annotated, Any, NamedTuple, TypedDict
 import pytest
 from attrs import define
 
-from cyclopts import CoercionError, CycloptsError, MissingArgumentError, Parameter, ValidationError
+from cyclopts import CoercionError, CycloptsError, MissingArgumentError, Parameter, ValidationError, convert
 from cyclopts.config import Dict
 
 LIST_STR_LIKE_TYPES = [
@@ -1187,3 +1187,65 @@ def test_json_list_of_dicts_json_dict_false(app):
 
     with pytest.raises(CoercionError):
         app(["--values", '[{"a": 1}]'], exit_on_error=False, print_error=False)
+
+
+@pytest.mark.parametrize(
+    "annotation, json_dict, value, expected",
+    [
+        (dict[str, int] | Path, None, '{"a": 1}', {"a": 1}),
+        (Path | dict[str, float], None, '{"a": 1}', Path('{"a": 1}')),
+        (list[dict[str, int] | None], None, '[{"a": 1}, null]', [{"a": 1}, None]),
+        (list[dict[str, int] | User], None, '[{"name": 1, "age": 2}]', [{"name": 1, "age": 2}]),
+        (list[User | dict[str, float]], None, '[{"name": "Bob", "age": 2}, {"a": 1}]', [User("Bob", 2), {"a": 1}]),
+        (dict[str, int] | str, None, '{"a": 1}', '{"a": 1}'),
+        (dict[str, int] | str, True, '{"a": 1}', {"a": 1}),
+        (list[dict[str, int]] | str, None, '{"a": 1}', '{"a": 1}'),
+        (list[dict[str, int]] | str, True, '{"a": 1}', [{"a": 1}]),
+        (list[dict[str, int] | str], None, '{"a": 1}', ['{"a": 1}']),
+        (list[dict[str, int] | str], True, '{"a": 1}', [{"a": 1}]),
+        (list[dict[str, int] | Path], False, '{"a": 1}', [Path('{"a": 1}')]),
+    ],
+)
+def test_json_object_dict_union(app, assert_parse_args, annotation, json_dict, value, expected):
+    """The first matching member wins, but by default a union with ``str`` doesn't parse JSON for a ``dict``."""
+
+    @app.default
+    def main(values: Annotated[annotation, Parameter(json_dict=json_dict)]):  # pyright: ignore[reportInvalidTypeForm]
+        pass
+
+    assert_parse_args(main, ["--values", value], expected)
+
+
+def test_json_object_element_json_dict_false(app, assert_parse_args):
+    """An element's own ``Parameter(json_dict=False)`` is respected."""
+
+    @app.default
+    def main(values: list[Annotated[dict[str, int] | Path, Parameter(json_dict=False)]]):
+        pass
+
+    assert_parse_args(main, ["--values", '[{"a": 1}, "x"]'], [Path('{"a": 1}'), Path("x")])
+
+
+def test_json_object_str_before_dict_json_dict_true(app, assert_parse_args):
+    # ``typing`` caches ``Annotated`` by equality, ignoring a union's order; ``bytes`` keeps this hint unique.
+    @app.default
+    def main(values: Annotated[str | dict[str, bytes], Parameter(json_dict=True)]):
+        pass
+
+    assert_parse_args(main, ["--values", '{"a": 1}'], '{"a": 1}')
+
+
+@pytest.mark.parametrize("json_dict, expected", [(None, ("x", {"a": 1})), (False, ("", ('{"a": 1}', "x")))])
+def test_json_object_dict_union_token_count(app, json_dict, expected):
+    """Counting a union's tokens follows ``json_dict`` like the conversion does."""
+
+    @app.default
+    def main(rest: str = "", *, values: Annotated[dict[str, int] | tuple[str, str], Parameter(json_dict=json_dict)]):
+        return rest, values
+
+    assert app(["--values", '{"a": 1}', "x"], exit_on_error=False) == expected
+
+
+def test_convert_json_object_dict_union():
+    assert convert(dict[str, int] | str, ['{"a": 1}']) == '{"a": 1}'
+    assert convert(dict[str, int] | int, ['{"a": 1}']) == {"a": 1}
