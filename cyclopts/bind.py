@@ -949,33 +949,28 @@ def _parse_kw_and_flags(
                         raise CombinedShortOptionError(
                             msg=f"Cannot combine multiple value-taking options in token {cli_option}"
                         )
-                # Create Token objects upfront for all upcoming tokens.
-                # Token creation is cheap (small frozen dataclass), and this enables
+                # Create Token objects upfront for the upcoming tokens. This enables
                 # identity-based caching since the same Token objects will be used
                 # for both probing (in token_count) and actual conversion.
+                # Stop at the next option: nothing after it can belong to this one, and creating
+                # tokens for the whole command line again for every option is slow.
                 # Note: index is 0-based per invocation (not cumulative) for proper
                 # repeat argument detection via Token.address.
 
                 # Include any values already extracted from "=" syntax (e.g., --key=value)
                 # These need to be part of the token sequence for proper probing.
                 pre_extracted_values = list(cli_values)  # Values from "=" or attached GNU-style
-                all_upcoming_values = pre_extracted_values + list(tokens[i + 1 :])
+                next_option = next(
+                    (j for j in range(i + 1, len(tokens)) if match.argument._is_option_like(tokens[j])),
+                    len(tokens),
+                )
                 upcoming_tokens = [
                     CliToken(keyword=match.matched_token, value=v, index=j, keys=match.keys)
-                    for j, v in enumerate(all_upcoming_values)
+                    for j, v in enumerate([*pre_extracted_values, *tokens[i + 1 : next_option + 1]])
                 ]
                 # A union picks the first member which can convert the upcoming tokens, so leave out the next option.
-                next_option = next(
-                    (
-                        j
-                        for j, token in enumerate(upcoming_tokens)
-                        if j >= len(pre_extracted_values) and match.argument._is_option_like(token.value)
-                    ),
-                    None,
-                )
-                tokens_per_element, consume_all = match.argument.token_count(
-                    match.keys, upcoming_tokens=upcoming_tokens[:next_option]
-                )
+                probe_tokens = upcoming_tokens[: len(pre_extracted_values) + next_option - (i + 1)]
+                tokens_per_element, consume_all = match.argument.token_count(match.keys, upcoming_tokens=probe_tokens)
 
                 if match.argument.parameter.requires_equals and match.matched_token.startswith("--") and not cli_values:
                     raise RequiresEqualsError(
