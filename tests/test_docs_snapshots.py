@@ -414,7 +414,7 @@ class TestSphinxDirectiveSnapshots:
         mock_state = MagicMock()
         captured_content = []
 
-        def capture_nested_parse(string_list, offset, parent):
+        def capture_nested_parse(string_list, offset, parent, **kwargs):
             captured_content.extend(string_list)
 
         mock_state.nested_parse = capture_nested_parse
@@ -446,7 +446,7 @@ class TestSphinxDirectiveSnapshots:
         mock_state = MagicMock()
         captured_content = []
 
-        def capture_nested_parse(string_list, offset, parent):
+        def capture_nested_parse(string_list, offset, parent, **kwargs):
             captured_content.extend(string_list)
 
         mock_state.nested_parse = capture_nested_parse
@@ -478,7 +478,7 @@ class TestSphinxDirectiveSnapshots:
         mock_state = MagicMock()
         captured_content = []
 
-        def capture_nested_parse(string_list, offset, parent):
+        def capture_nested_parse(string_list, offset, parent, **kwargs):
             captured_content.extend(string_list)
 
         mock_state.nested_parse = capture_nested_parse
@@ -510,7 +510,7 @@ class TestSphinxDirectiveSnapshots:
         mock_state = MagicMock()
         captured_content = []
 
-        def capture_nested_parse(string_list, offset, parent):
+        def capture_nested_parse(string_list, offset, parent, **kwargs):
             captured_content.extend(string_list)
 
         mock_state.nested_parse = capture_nested_parse

@@ -1,12 +1,14 @@
 """Tests for the Cyclopts Sphinx extension."""
 
 import sys
+from io import StringIO
 from textwrap import dedent
 from unittest.mock import ANY, MagicMock
 
 import pytest
 from docutils import nodes
 from docutils.statemachine import StringList
+from sphinx.application import Sphinx
 
 from cyclopts import App
 from cyclopts.utils import import_app
@@ -148,10 +150,8 @@ def cmd():
             )
 
             # Run the directive
-            result = directive.run()
+            directive.run()
 
-            # Should return nodes (may be multiple sections/literal blocks)
-            assert len(result) >= 1
             # The state.nested_parse should have been called
             mock_directive.state.nested_parse.assert_called()
 
@@ -193,8 +193,7 @@ def hidden():
                 state_machine=MagicMock(),
             )
 
-            result = directive.run()
-            assert len(result) >= 1
+            directive.run()
 
             # Verify the nested_parse was called with RST content
             # Note: nested_parse may be called multiple times for different sections
@@ -208,9 +207,7 @@ def hidden():
             rst_content = "\n".join(all_content)
 
             # Hidden command should be included
-            assert (
-                "hidden" in rst_content.lower() or len(result) >= 2
-            )  # Multiple nodes indicate multiple commands processed
+            assert "hidden" in rst_content.lower()
 
         finally:
             sys.path.remove(str(tmp_path))
@@ -309,8 +306,7 @@ app.command(sub2)
                 state_machine=MagicMock(),
             )
 
-            result = directive.run()
-            assert len(result) >= 1
+            directive.run()
 
             # Verify the nested_parse was called with RST content
             # Note: nested_parse may be called multiple times for different sections
@@ -368,8 +364,7 @@ def action():
                 state_machine=MagicMock(),
             )
 
-            result = directive.run()
-            assert len(result) >= 1
+            directive.run()
 
             # Check that anchors are automatically generated with new format
             # Note: nested_parse may be called multiple times
@@ -437,8 +432,7 @@ def also_include():
                 state_machine=MagicMock(),
             )
 
-            result = directive.run()
-            assert len(result) >= 1
+            directive.run()
 
             # Verify the content includes only specified commands
             all_calls = mock_state.nested_parse.call_args_list
@@ -502,8 +496,7 @@ def also_keep():
                 state_machine=MagicMock(),
             )
 
-            result = directive.run()
-            assert len(result) >= 1
+            directive.run()
 
             # Verify the content excludes specified command
             all_calls = mock_state.nested_parse.call_args_list
@@ -581,8 +574,7 @@ app.command(api_app)
                 state_machine=MagicMock(),
             )
 
-            result = directive.run()
-            assert len(result) >= 1
+            directive.run()
 
             # Verify the content
             all_calls = mock_state.nested_parse.call_args_list
@@ -652,8 +644,7 @@ def third_command():
                 state_machine=MagicMock(),
             )
 
-            result = directive.run()
-            assert len(result) >= 1
+            directive.run()
 
             # Verify the content
             all_calls = mock_state.nested_parse.call_args_list
@@ -756,8 +747,7 @@ def status():
                 state_machine=MagicMock(),
             )
 
-            result = directive.run()
-            assert len(result) >= 1
+            directive.run()
 
             # Verify the content
             all_calls = mock_state.nested_parse.call_args_list
@@ -835,8 +825,7 @@ def cmd3():
                 state_machine=MagicMock(),
             )
 
-            result = directive.run()
-            assert len(result) >= 1
+            directive.run()
 
             # Verify the content
             all_calls = mock_state.nested_parse.call_args_list
@@ -1142,12 +1131,10 @@ def serve(port: int = 8000):
             state=mock_state,
             state_machine=MagicMock(),
         )
-        result = directive.run()
+        directive.run()
         rst_content = "\n".join(line for call in mock_state.nested_parse.call_args_list if call for line in call[0][0])
 
-        # The root usage is emitted directly as a literal_block node, not via nested_parse.
-        literal_blocks = [n.astext() for n in result if isinstance(n, nodes.literal_block)]
-        assert "myapp COMMAND [ARGS]" in literal_blocks
+        assert "    myapp COMMAND [ARGS]" in rst_content.splitlines()
         assert "``PATH, --path``" in rst_content
         assert "Directory where the project will be created" in rst_content
         assert "``TEMPLATE, --template``" in rst_content
@@ -1277,6 +1264,65 @@ def serve(port: int = 8000):
         assert ".. _cyclopts-myapp-full:" in suffixed
 
 
+@pytest.mark.parametrize("heading_level", [1, 2, 3])
+def test_nested_commands_become_nested_sections(importable_tmp_path, heading_level):
+    """Every command gets a section at its depth that ``:ref:`` can link to, whatever the ``:heading-level:``."""
+    (importable_tmp_path / "nested_sections_module.py").write_text(
+        dedent(
+            """\
+            from cyclopts import App
+
+            app = App(name="myapp")
+            app.command(db := App(name="db"))
+            db.command(user := App(name="user"))
+
+            @user.command
+            def add():
+                "Add a user."
+
+            @db.command
+            def migrate():
+                "Migrate the schema."
+
+            @app.command
+            def info():
+                "Show info."
+            """
+        )
+    )
+    src = importable_tmp_path / "src"
+    src.mkdir()
+    (src / "conf.py").write_text('extensions = ["cyclopts.ext.sphinx"]')
+    (src / "index.rst").write_text(
+        dedent(
+            f"""\
+            Title
+            =====
+
+            See :ref:`cyclopts-myapp-db-user-add`.
+
+            .. cyclopts:: nested_sections_module:app
+               :heading-level: {heading_level}
+
+            After
+            -----
+            """
+        )
+    )
+    warnings = StringIO()
+    out = importable_tmp_path / "out"
+    sphinx_app = Sphinx(src, src, out, out / "doctrees", "dummy", status=None, warning=warnings)
+    sphinx_app.build()
+
+    def outline(node):
+        return {s[0].astext(): outline(s) for s in node.children if isinstance(s, nodes.section)}
+
+    assert outline(sphinx_app.env.get_doctree("index")) == {
+        "Title": {"db": {"user": {"add": {}}, "migrate": {}}, "info": {}, "After": {}}
+    }
+    assert "undefined label" not in warnings.getvalue()
+
+
 class TestRstContentParsing:
     """Test RST content parsing and formatting."""
 
@@ -1306,7 +1352,7 @@ def cmd():
             # Track nested_parse calls to inspect generated nodes
             parsed_content = []
 
-            def capture_nested_parse(string_list, offset, parent):
+            def capture_nested_parse(string_list, offset, parent, **kwargs):
                 # Capture the content being parsed
                 content = "\n".join(string_list)
                 parsed_content.append(content)

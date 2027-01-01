@@ -16,6 +16,8 @@ Complex CLI application for comprehensive documentation testing.
 
 .. _cyclopts-complex-cli-admin:
 
+admin
+-----
 
 Administrative commands for system management.
 
