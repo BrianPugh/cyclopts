@@ -843,7 +843,8 @@ def _parse_kw_and_flags(
                             if remainder:
                                 # Value is attached: -uroot or -fvuroot
                                 # Store it separately, will be added to cli_values when processing this match
-                                attached_value = remainder
+                                # ``-fo=value`` means the same as ``-o=value``.
+                                attached_value = remainder.removeprefix("=")
                                 consume_count -= 1
                             # Stop processing further characters
                             break
