@@ -110,7 +110,9 @@ def create_empty_instance(hint: Any) -> Any:
 
 
 def _bool(type_: type[bool], s: str) -> bool:
-    s = s.lower()
+    # Surrounding whitespace (e.g. from an env var or config value) is
+    # tolerated, as it already is for date/time/timedelta.
+    s = s.strip().lower()
     if s in {"no", "n", "0", "false", "f"}:
         return False
     elif s in {"yes", "y", "1", "true", "t"}:
@@ -122,7 +124,7 @@ def _bool(type_: type[bool], s: str) -> bool:
 
 def _none(type_: Any, s: str) -> None:
     """Convert 'none' or 'null' strings (case-insensitive) to None."""
-    if s.lower() in {"none", "null"}:
+    if s.strip().lower() in {"none", "null"}:
         return None
     raise CoercionError(target_type=NoneType)
 
@@ -315,7 +317,9 @@ def get_enum_member(
 
     is_token = isinstance(token, Token)
     value = token.value if is_token else token
-    value_transformed = name_transform(value)
+    # Member names cannot contain whitespace, so surrounding whitespace
+    # (e.g. from an env var or config value) is not significant.
+    value_transformed = name_transform(value.strip())
     for name, member in type_.__members__.items():
         if name_transform(name) == value_transformed:
             return member
@@ -360,7 +364,7 @@ def convert_enum_flag(
 
 def _zoneinfo(type_: Any, s: str):
     try:
-        return type_(s)
+        return type_(s.strip())
     except LookupError as e:
         # ``ZoneInfoNotFoundError`` subclasses ``KeyError``; bad input is reported via ``ValueError``.
         raise ValueError(str(e)) from e

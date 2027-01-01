@@ -120,10 +120,24 @@ def test_coerce_bool():
     assert False is convert(bool, ["false"])
 
 
+@pytest.mark.parametrize("input_string", [" true", "true ", "\ttrue\n"])
+def test_coerce_bool_surrounding_whitespace(input_string):
+    # Values sourced from env vars or config files may carry surrounding
+    # whitespace, as already tolerated for date/time/timedelta.
+    assert True is convert(bool, [input_string])
+    assert False is convert(bool, [input_string.replace("true", "false")])
+
+
 @pytest.mark.parametrize("none_str", NONE_STRINGS)
 def test_coerce_none(none_str):
     """Test that 'none' and 'null' strings are converted to None."""
     assert None is convert(type(None), [none_str])
+
+
+@pytest.mark.parametrize("input_string", [" none", "null ", "\tnone\n"])
+def test_coerce_none_surrounding_whitespace(input_string):
+    assert None is convert(type(None), [input_string])
+    assert None is convert(int | None, [input_string])
 
 
 def test_coerce_none_error():
@@ -270,6 +284,14 @@ def test_coerce_arithmetic_error_cli(app, hint, value):
 )
 def test_coerce_decimal_fraction(hint, value, expected):
     assert convert(hint, [value]) == expected
+
+
+def test_coerce_zoneinfo_surrounding_whitespace():
+    try:
+        expected = ZoneInfo("UTC")
+    except ZoneInfoNotFoundError:
+        pytest.skip("tzdata not available")
+    assert expected == convert(ZoneInfo, [" UTC "])
 
 
 def test_coerce_unknown_zoneinfo_key():
@@ -565,6 +587,14 @@ def test_coerce_enum():
 
     with pytest.raises(CoercionError):
         convert(SoftwareEnvironment, ["invalid-choice"])
+
+
+def test_coerce_enum_surrounding_whitespace():
+    class SoftwareEnvironment(Enum):
+        DEV = auto()
+        PROD = auto()
+
+    assert SoftwareEnvironment.PROD == convert(SoftwareEnvironment, [" prod "])
 
 
 def test_coerce_enum_invalid_choice():
