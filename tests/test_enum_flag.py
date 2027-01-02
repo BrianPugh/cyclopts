@@ -7,7 +7,8 @@ from typing import Annotated
 
 import pytest
 
-from cyclopts import MissingArgumentError, Parameter, convert
+from cyclopts import App, MissingArgumentError, Parameter, convert
+from cyclopts.config import Dict
 from cyclopts.exceptions import CoercionError, UnknownOptionError
 
 
@@ -584,6 +585,40 @@ def test_enum_flag_zero_member_in_dataclass(app, assert_parse_args, cmd):
         pass
 
     assert_parse_args(default, cmd, config=Config(ZeroMemberMode.OFF))
+
+
+@pytest.mark.parametrize("hint", [Permission, Permission | None])
+def test_enum_flag_empty_config_list_replaces_default(hint):
+    """``perm = []`` in a config selects no flags, like an empty list for any other iterable."""
+    app = App(config=Dict({"perm": []}), result_action="return_value")
+
+    @app.default
+    def default(*, perm: hint = Permission.READ):  # pyright: ignore[reportInvalidTypeForm]
+        return perm
+
+    assert app([], exit_on_error=False) == Permission(0)
+    assert app("--perm write", exit_on_error=False) == Permission.WRITE
+    assert app("--perm.write", exit_on_error=False) == Permission.WRITE
+
+
+def test_enum_flag_empty_json_list_in_dataclass(app, assert_parse_args):
+    @dataclass
+    class Config:
+        perm: Permission = Permission.READ
+
+    @app.default
+    def default(*, config: Config):
+        pass
+
+    assert_parse_args(default, ["--config", '{"perm": []}'], config=Config(Permission(0)))
+
+
+def test_enum_flag_empty_json_list_dict_value(app, assert_parse_args):
+    @app.default
+    def default(*, perms: dict[str, Permission]):
+        pass
+
+    assert_parse_args(default, ["--perms", '{"a": []}'], perms={"a": Permission(0)})
 
 
 def test_optional_enum_flag_converter_returns_none(app, assert_parse_args):
