@@ -807,3 +807,13 @@ def test_generate_docs_no_empty_toc_with_only_hidden_commands():
 
     rst_docs = app.generate_docs(output_format="rst", include_hidden=False)
     assert ".. contents:: Table of Contents" not in rst_docs
+
+
+def test_generate_html_docs_app_title_escaped():
+    """The root app name is escaped in the page heading, like every other heading."""
+    app = App(name="R&D <tool>", help="My tool.")
+
+    docs = app.generate_docs(output_format="html")
+
+    assert '<h1 class="app-title">R&amp;D &lt;tool&gt;</h1>' in docs
+    assert "<tool>" not in docs

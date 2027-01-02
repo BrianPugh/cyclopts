@@ -464,7 +464,7 @@ def _generate_html_docs(
         title = app_name
         # Add title for all levels
         effective_level = min(heading_level, max_heading_level)
-        lines.append(f'<h{effective_level} class="app-title">{title}</h{effective_level}>')
+        lines.append(f'<h{effective_level} class="app-title">{escape_html(title)}</h{effective_level}>')
     else:
         # Nested command - build full path
         app_name = command_chain[0] if command_chain else app.name[0]
