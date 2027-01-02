@@ -121,17 +121,16 @@ class FileCacheKey:
         self.path = Path(path).resolve()
         if self.path.exists():
             stat = self.path.stat()
-            self._mtime = stat.st_mtime
-            self._size = stat.st_size
+            # A replacement at the same path can preserve both size and mtime.
+            self._metadata = (stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns)
         else:
-            self._mtime = None
-            self._size = None
+            self._metadata = None
 
     def __eq__(self, other):
         if not isinstance(other, type(self)):
             return False
 
-        return self._mtime == other._mtime and self._size == other._size and self.path == other.path
+        return self.path == other.path and self._metadata == other._metadata
 
 
 @define

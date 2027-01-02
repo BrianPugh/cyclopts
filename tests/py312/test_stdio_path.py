@@ -142,6 +142,17 @@ def test_stdio_path_cannot_reconfigure_text_only_stdout(options):
         StdioPath("-").write_text("café", **options)
 
 
+@pytest.mark.parametrize("mode", ["x", "xb", "x+"])
+def test_stdio_path_open_exclusive_create_writes_to_stdout(capfdbinary, mode):
+    p = StdioPath("-")
+    with p.open(mode) as f:
+        if "b" in mode:
+            f.write(b"hello world")
+        else:
+            f.write("hello world")
+    assert capfdbinary.readouterr().out == b"hello world"
+
+
 def test_stdio_path_open_read_binary_from_stdin(monkeypatch):
     p = StdioPath("-")
     fake_stdin = type("FakeStdin", (), {"buffer": BytesIO(b"binary data")})()

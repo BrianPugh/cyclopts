@@ -515,10 +515,15 @@ class UnknownCommandError(CycloptsError):
             if name in self.app._help_flags or name in self.app._version_flags:
                 continue
 
-            subapp = app_or_spec.resolve(self.app) if isinstance(app_or_spec, CommandSpec) else app_or_spec
-
-            if not isinstance(subapp, type(self.app)):
-                continue
+            if isinstance(app_or_spec, CommandSpec) and not app_or_spec.is_resolved:
+                # Use registration metadata; a typo must not import lazy commands.
+                subapp = app_or_spec
+                synonym = app_or_spec.app_kwargs.get("synonym")
+            else:
+                subapp = app_or_spec.resolve(self.app) if isinstance(app_or_spec, CommandSpec) else app_or_spec
+                if not isinstance(subapp, type(self.app)):
+                    continue
+                synonym = subapp.synonym
 
             if not subapp.show:
                 continue
@@ -529,7 +534,6 @@ class UnknownCommandError(CycloptsError):
             subapp_id = id(subapp)
             if subapp_id not in seen_subapps:
                 seen_subapps.add(subapp_id)
-                synonym = subapp.synonym
                 if isinstance(synonym, str):
                     if token == synonym:
                         synonym_matches.append(name)

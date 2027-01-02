@@ -9,7 +9,7 @@ import pytest
 from cyclopts import App, Group
 from cyclopts.command_spec import CommandSpec
 from cyclopts.completion.bash import generate_completion_script
-from cyclopts.exceptions import CommandCollisionError
+from cyclopts.exceptions import CommandCollisionError, UnknownCommandError
 
 
 @pytest.fixture
@@ -1077,3 +1077,45 @@ def test_iterate_commands_resolve_lazy(lazy_module):
 
     # Lazy command should now be resolved
     assert app._commands["lazy"].is_resolved
+
+
+def _unknown_command_message(app, token):
+    with pytest.raises(UnknownCommandError) as e:
+        app([token], exit_on_error=False, print_error=False)
+    return str(e.value)
+
+
+def test_unknown_command_does_not_import_lazy_commands():
+    """A typo must not import lazy commands, which may be broken."""
+    app = App(name="myapp")
+
+    @app.command
+    def build():
+        pass
+
+    app.command("nonexistent_module:uninstall", name="uninstall", alias="rm-it", synonym=["remove", "rm"])
+    app.command("nonexistent_module:install", name="install", synonym="add")
+    app.command("nonexistent_module:secret", name="secret", show=False, synonym="hidden")
+
+    assert 'Did you mean "build"?' in _unknown_command_message(app, "buildx")
+    assert 'Did you mean "uninstall"?' in _unknown_command_message(app, "uninstal")
+    assert 'Did you mean "uninstall"?' in _unknown_command_message(app, "remove")
+    assert 'Did you mean "install"?' in _unknown_command_message(app, "add")
+    assert "secret" not in _unknown_command_message(app, "secre")
+    assert "secret" not in _unknown_command_message(app, "hidden")
+
+
+def test_unknown_command_uses_resolved_lazy_app(lazy_module):
+    """Once loaded, a lazy App's own synonym and visibility are used."""
+    mod = lazy_module("test_lazy_resolved_unknown")
+    mod.sub = App(name="sub", synonym="alt")
+    mod.hid = App(name="hid", show=False, synonym="ghost")
+
+    app = App(name="myapp")
+    app.command("test_lazy_resolved_unknown:sub", name="sub")
+    app.command("test_lazy_resolved_unknown:hid", name="hid")
+    for name in ("sub", "hid"):
+        assert app[name]  # loads the command
+
+    assert 'Did you mean "sub"?' in _unknown_command_message(app, "alt")
+    assert "hid" not in _unknown_command_message(app, "ghost")
