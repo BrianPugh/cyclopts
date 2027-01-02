@@ -49,8 +49,10 @@ class LimitedChoice:
         self.allow_none = allow_none
 
     def __call__(self, argument_collection: "ArgumentCollection"):
-        field_ids = {id(x) for a in argument_collection for x in a.children_recursive}
-        options = [a for a in argument_collection if id(a) not in field_ids]
+        options = list(argument_collection)
+        if self.min >= 0:
+            field_ids = {id(x) for a in options for x in a.children_recursive}
+            options = [a for a in options if id(a) not in field_ids]
         supplied = [a for a in options if a.has_tokens]
         n_arguments = len(supplied)
 
@@ -58,16 +60,7 @@ class LimitedChoice:
             return
         elif self.min < 0:
             # Require all arguments in the group to be supplied.
-            # The value of a whole class stands for its fields.
-            group_ids = {id(a) for a in argument_collection}
-            covered_ids = {id(x) for a in argument_collection if a.tokens for x in a.children_recursive}
-            missing_names = sorted(
-                a.name
-                for a in argument_collection
-                if not a.has_tokens
-                and id(a) not in covered_ids
-                and not any(id(x) in group_ids for x in a.children_recursive)
-            )
+            missing_names = sorted({a.name for a in options if not a.has_tokens})
             if not missing_names:
                 return
             if len(missing_names) == 1:
