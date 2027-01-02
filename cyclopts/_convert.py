@@ -224,6 +224,17 @@ def _timezone(type_: type[timezone], s: str) -> timezone:
     return type_(-offset if match["sign"] == "-" else offset)
 
 
+_DURATION_UNITS = {
+    "s": timedelta(seconds=1),
+    "m": timedelta(minutes=1),
+    "h": timedelta(hours=1),
+    "d": timedelta(days=1),
+    "w": timedelta(weeks=1),
+    "M": timedelta(days=30),  # Approximation
+    "y": timedelta(days=365),  # Approximation
+}
+
+
 def _timedelta(type_: type[timedelta], s: str) -> timedelta:
     """Parse a timedelta string."""
     s = s.strip()
@@ -245,29 +256,11 @@ def _timedelta(type_: type[timedelta], s: str) -> timedelta:
     if not matches or "".join(match[0] for match in matches) != s:
         raise ValueError(f"Could not parse duration string: {s}")
 
-    seconds = 0
-    for _, value, unit in matches:
-        value = float(value)
-        if unit == "s":
-            seconds += value
-        elif unit == "m":
-            seconds += value * 60
-        elif unit == "h":
-            seconds += value * 3600
-        elif unit == "d":
-            seconds += value * 86400
-        elif unit == "w":
-            seconds += value * 604800
-        elif unit == "M":
-            # Approximation: 1 month = 30 days
-            seconds += value * 2592000
-        elif unit == "y":
-            # Approximation: 1 year = 365 days
-            seconds += value * 31536000
-
+    # Sum timedeltas instead of float seconds, which lose microseconds in long durations.
+    total = sum((float(value) * _DURATION_UNITS[unit] for _, value, unit in matches), timedelta())
     if negative:
-        seconds = -seconds
-    return type_(seconds=seconds)
+        total = -total
+    return type_(days=total.days, seconds=total.seconds, microseconds=total.microseconds)
 
 
 def _slice(type_: type[slice], s: str) -> slice:

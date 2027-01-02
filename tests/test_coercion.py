@@ -962,6 +962,8 @@ def test_coerce_datetime(input_string, format_str):
         # Large values
         ("100d", timedelta(days=100)),
         ("10000s", timedelta(seconds=10000)),
+        ("100000d0.000001s", timedelta(days=100000, microseconds=1)),
+        ("999999999d23h59m59.999999s", timedelta.max),
         # Mixed order (should still work)
         ("30m1h", timedelta(hours=1, minutes=30)),
         ("45s2h", timedelta(hours=2, seconds=45)),
