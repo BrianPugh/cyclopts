@@ -1696,18 +1696,18 @@ def test_lone_hyphen_as_parameter_name(app, assert_parse_args):
     assert_parse_args(default, "-", stdin=True)
 
 
-@pytest.mark.parametrize("token", ["-o=file.txt", "-fo=file.txt"])
+@pytest.mark.parametrize("token", ["-o=file.txt", "-vo=file.txt"])
 def test_short_option_equals_after_combined_flag(app, assert_parse_args, token):
     """The ``=`` separator is not part of the value, with or without a preceding flag."""
 
     @app.default
     def main(
-        force: Annotated[bool, Parameter(name="-f")] = False,
+        verbose: Annotated[bool, Parameter(name="-v")] = False,
         output: Annotated[str, Parameter(name="-o")] = "",
     ):
         pass
 
-    if token.startswith("-f"):
-        assert_parse_args(main, token, force=True, output="file.txt")
+    if token.startswith("-v"):
+        assert_parse_args(main, token, verbose=True, output="file.txt")
     else:
         assert_parse_args(main, token, output="file.txt")
