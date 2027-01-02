@@ -155,18 +155,17 @@ def _type_qualifiers(annotation) -> set:
 
 
 def _typed_dict_field_infos(typeddict) -> dict[str, FieldInfo]:
-    # The ``__required_keys__`` and ``__optional_keys__`` attributes of TypedDict are kind of broken in <cp3.11.
     out = {}
     for name, annotation in get_type_hints(typeddict, include_extras=True).items():
+        # ``__required_keys__`` misses the qualifiers of string annotations, so check those first.
         qualifiers = _type_qualifiers(annotation)
         if Required in qualifiers:
             required = True
         elif NotRequired in qualifiers:
             required = False
-        elif typeddict.__total__:  # Fields are REQUIRED by default.
-            required = True
-        else:  # Fields are OPTIONAL by default
-            required = False
+        else:
+            # Not ``__total__``, which doesn't apply to inherited fields.
+            required = name in typeddict.__required_keys__
         out[name] = FieldInfo((name,), FieldInfo.KEYWORD_ONLY, annotation=annotation, required=required)
     return out
 

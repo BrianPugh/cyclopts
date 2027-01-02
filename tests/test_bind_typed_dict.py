@@ -213,6 +213,42 @@ def test_bind_typed_dict_required(app, assert_parse_args):
     assert_parse_args(foo, "foo --d.my-int=5", d={"my_int": 5})
 
 
+def test_bind_typed_dict_inherited_required(app, assert_parse_args):
+    """``total`` only applies to the fields of its own class, not to inherited ones."""
+
+    class Base(TypedDict):
+        my_int: int
+
+    class MyDict(Base, total=False):
+        my_str: str
+
+    @app.command
+    def foo(d: MyDict):
+        pass
+
+    assert_parse_args(foo, "foo --d.my-int=5", d={"my_int": 5})
+
+    with pytest.raises(MissingArgumentError):
+        app("foo --d.my-str=bar", exit_on_error=False)
+
+
+def test_bind_typed_dict_inherited_not_required(app, assert_parse_args):
+    class Base(TypedDict, total=False):
+        my_int: int
+
+    class MyDict(Base):
+        my_str: str
+
+    @app.command
+    def foo(d: MyDict):
+        pass
+
+    assert_parse_args(foo, "foo --d.my-str=bar", d={"my_str": "bar"})
+
+    with pytest.raises(MissingArgumentError):
+        app("foo --d.my-int=5", exit_on_error=False)
+
+
 def test_bind_typed_dict_qualifier_wrapping_annotated(app, assert_parse_args):
     """PEP 655 allows ``Annotated`` inside a qualifier, e.g. ``NotRequired[Annotated[int, ...]]``."""
 
