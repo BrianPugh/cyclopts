@@ -949,11 +949,10 @@ def _parse_kw_and_flags(
                         raise CombinedShortOptionError(
                             msg=f"Cannot combine multiple value-taking options in token {cli_option}"
                         )
-                # Create Token objects upfront for the upcoming tokens. This enables
-                # identity-based caching since the same Token objects will be used
-                # for both probing (in token_count) and actual conversion.
-                # Stop at the next option: nothing after it can belong to this one, and creating
-                # tokens for the whole command line again for every option is slow.
+                # Create Token objects upfront for the tokens up to the next option; nothing
+                # after it can belong to this one. This enables identity-based caching since
+                # the same Token objects will be used for both probing (in token_count) and
+                # actual conversion.
                 # Note: index is 0-based per invocation (not cumulative) for proper
                 # repeat argument detection via Token.address.
 
@@ -966,11 +965,11 @@ def _parse_kw_and_flags(
                 )
                 upcoming_tokens = [
                     CliToken(keyword=match.matched_token, value=v, index=j, keys=match.keys)
-                    for j, v in enumerate([*pre_extracted_values, *tokens[i + 1 : next_option + 1]])
+                    for j, v in enumerate([*pre_extracted_values, *tokens[i + 1 : next_option]])
                 ]
-                # A union picks the first member which can convert the upcoming tokens, so leave out the next option.
-                probe_tokens = upcoming_tokens[: len(pre_extracted_values) + next_option - (i + 1)]
-                tokens_per_element, consume_all = match.argument.token_count(match.keys, upcoming_tokens=probe_tokens)
+                tokens_per_element, consume_all = match.argument.token_count(
+                    match.keys, upcoming_tokens=upcoming_tokens
+                )
 
                 if match.argument.parameter.requires_equals and match.matched_token.startswith("--") and not cli_values:
                     raise RequiresEqualsError(
@@ -989,17 +988,9 @@ def _parse_kw_and_flags(
 
                 with suppress(IndexError):
                     if consume_all and cm_bounds is not None:
-                        # First, include the pre-extracted tokens
-                        for j in range(pre_extracted_count):
-                            consumed_tokens.append(upcoming_tokens[j])
-                        # Then consume from the remaining tokens
-                        for j in itertools.count(pre_extracted_count):
-                            token = upcoming_tokens[j]
-                            if match.argument._is_option_like(token.value):
-                                break
-                            consumed_tokens.append(token)
-                            cli_values.append(token.value)
-                            skip_next_iterations += 1
+                        consumed_tokens.extend(upcoming_tokens)
+                        cli_values.extend(tokens[i + 1 : next_option])
+                        skip_next_iterations += next_option - (i + 1)
                     else:
                         # consume_count is negative if we already have pre-extracted values
                         additional_to_consume = consume_count + tokens_per_element
@@ -1021,12 +1012,6 @@ def _parse_kw_and_flags(
                                 break
 
                             token = upcoming_tokens[idx]
-                            if match.argument._is_option_like(token.value):
-                                raise MissingArgumentError(
-                                    argument=match.argument,
-                                    tokens_so_far=cli_values,
-                                    keyword=match.matched_token,
-                                )
                             consumed_tokens.append(token)
                             cli_values.append(token.value)
                             skip_next_iterations += 1

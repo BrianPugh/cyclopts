@@ -671,5 +671,4 @@ def test_keyword_list_repeated_many_times_creates_few_tokens(app, assert_parse_a
     expected = [f"{i}.txt" for i in range(100)]
     assert_parse_args(main, [x for file in expected for x in ("--files", file)], files=expected)
 
-    # The value and the option after it.
-    assert create_token.call_count <= 2 * len(expected)
+    assert create_token.call_count == len(expected)
