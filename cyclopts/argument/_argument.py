@@ -454,7 +454,7 @@ class Argument:
             len(self.tokens) == 1
             and not self.tokens[0].keys
             and self.tokens[0].implicit_value is UNSET
-            and self.tokens[0].value.lower() in {"none", "null"}
+            and self.tokens[0].value.strip().lower() in {"none", "null"}
             and self._allows_none
         )
 
@@ -1650,15 +1650,12 @@ class Argument:
 
         Runs before the converter so it only ever sees a listed choice. When an ``Enum`` is
         involved (in ``choices`` or the type hint) matching follows :func:`get_enum_member`:
-        ``name_transform`` is applied to both sides, and an exact match is preferred.
+        ``name_transform`` is applied to both sides, ignoring surrounding whitespace, and an exact match is preferred.
         """
         choices = self._explicit_choices()
         explicit = self.parameter.choices
-        normalize = (
-            self.parameter.name_transform
-            if (not isinstance(explicit, tuple) and contains_enum(explicit)) or contains_enum(self.hint)
-            else str
-        )
+        has_enum = (not isinstance(explicit, tuple) and contains_enum(explicit)) or contains_enum(self.hint)
+        normalize = self.parameter.name_transform if has_enum else str
         # Reversed so that the first of several choices with the same normalized name is used.
         lookup = {normalize(choice): choice for choice in reversed(choices)}
         out = []
@@ -1667,8 +1664,9 @@ class Argument:
             if token.implicit_value is not UNSET or (self._accepts_keywords and not token.keys):
                 out.append(token)
                 continue
+            value = token.value.strip() if has_enum and token.value not in choices else token.value
             try:
-                canonical = token.value if token.value in choices else lookup[normalize(token.value)]
+                canonical = value if value in choices else lookup[normalize(value)]
             except KeyError:
                 raise CoercionError(token=token, argument=self, target_type=Literal[choices]) from None  # pyright: ignore
             out.append(token if canonical == token.value else token.evolve(value=canonical))

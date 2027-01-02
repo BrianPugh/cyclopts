@@ -110,7 +110,7 @@ def create_empty_instance(hint: Any) -> Any:
 
 
 def _bool(type_: type[bool], s: str) -> bool:
-    s = s.lower()
+    s = s.strip().lower()
     if s in {"no", "n", "0", "false", "f"}:
         return False
     elif s in {"yes", "y", "1", "true", "t"}:
@@ -122,7 +122,7 @@ def _bool(type_: type[bool], s: str) -> bool:
 
 def _none(type_: Any, s: str) -> None:
     """Convert 'none' or 'null' strings (case-insensitive) to None."""
-    if s.lower() in {"none", "null"}:
+    if s.strip().lower() in {"none", "null"}:
         return None
     raise CoercionError(target_type=NoneType)
 
@@ -302,14 +302,14 @@ def get_enum_member(
 ) -> E:
     """Match a token's value to an enum's member.
 
-    Applies ``name_transform`` to both the value and the member.
+    Applies ``name_transform`` to both the value and the member, ignoring surrounding whitespace.
     If several members match (e.g. ``m`` and ``M``), the one named exactly like the value is
     preferred; otherwise, the first one is returned.
     """
     from cyclopts.argument import Token
 
     is_token = isinstance(token, Token)
-    value = token.value if is_token else token
+    value = (token.value if is_token else token).strip()
     value_transformed = name_transform(value)
     for name, member in type_.__members__.items():
         if name_transform(name) == value_transformed:
@@ -355,7 +355,7 @@ def convert_enum_flag(
 
 def _zoneinfo(type_: Any, s: str):
     try:
-        return type_(s)
+        return type_(s.strip())
     except LookupError as e:
         # ``ZoneInfoNotFoundError`` subclasses ``KeyError``; bad input is reported via ``ValueError``.
         raise ValueError(str(e)) from e
