@@ -1296,7 +1296,7 @@ def _json_object_tokens(token: "Token", type_: Any, value_type: Any) -> dict[str
         raise CoercionError(token=token, target_type=type_)
 
     def to_token(key: str, index: int, value: Any) -> "Token":
-        child = token.evolve(keys=(*token.keys, key), index=index)
+        child = token.evolve(keys=(*token.keys, key), index=index, _in_list=isinstance(data[key], list))
         if token.keyword and token.keyword.startswith("-"):
             child = child.evolve(keyword=f"{token.keyword}.{key}")
         if value is None or (isinstance(value, dict | list) and not value):
@@ -1406,12 +1406,20 @@ def _convert_entry(
     annotations_ = get_args(type_)[1:] if is_annotated(type_) else ()
     type_ = resolve(type_, optional=False)
 
-    if type_ is Any:
-        if lone and lone.implicit_value is None:
-            # ``Any`` admits a config ``null``; anything else converts like ``str``.
-            return convert_priv(Annotated[(Any, *annotations_)] if annotations_ else Any, lone)
-        # Keyed tokens, e.g. a nested config table, can only be a ``dict``.
-        type_ = dict if isinstance(tokens, dict) else str
+    if resolve(type_) is Any:
+        if isinstance(tokens, dict):
+            # Keyed tokens, e.g. a nested config table, can only be a ``dict``.
+            type_ = dict
+        else:
+
+            def convert_value(token):
+                # ``Any`` admits a config ``null``; anything else converts like ``str``.
+                hint = str if type_ is Any and token.implicit_value is not None else type_
+                return convert_priv(Annotated[(hint, *annotations_)] if annotations_ else hint, token)
+
+            if lone and not lone._in_list:
+                return convert_value(lone)
+            return [convert_value(token) for token in tokens]
 
     type_ = _implicit_iterable_type_mapping.get(type_, type_)
 

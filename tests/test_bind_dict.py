@@ -113,6 +113,19 @@ def test_bind_nested_dict_untyped_values(app, assert_parse_args, hint):
     assert_parse_args(main, "--d.a 1 --d.b.c 2 --d.b.e.f 3", d={"a": "1", "b": {"c": "2", "e": {"f": "3"}}})
 
 
+@pytest.mark.parametrize("hint", [dict, dict[str, Any]])
+def test_bind_json_dict_untyped_one_element_list(app, assert_parse_args, hint):
+    """A JSON list with one element stays a list, like a longer one."""
+
+    @app.default
+    def main(*, d: hint):  # pyright: ignore[reportInvalidTypeForm]
+        pass
+
+    assert_parse_args(
+        main, ["--d", '{"a": ["b"], "c": ["d", "e"], "f": "g"}'], d={"a": ["b"], "c": ["d", "e"], "f": "g"}
+    )
+
+
 def test_bind_dict_with_mixed_keys_and_regular_params(app, assert_parse_args):
     """Test that dict parameters with keys work alongside regular parameters."""
 
