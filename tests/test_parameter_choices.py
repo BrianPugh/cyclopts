@@ -204,6 +204,19 @@ def test_choices_enum_validation_normalizes_like_converter(app, assert_parse_arg
     assert_parse_args(foo, "--color RED", Color.RED)
 
 
+@pytest.mark.parametrize("token, expected", [("min", "minute"), ("MIN", "minimum"), ("Min", "minute")])
+def test_choices_enum_names_differing_only_in_case(app, assert_parse_args, token, expected):
+    class Unit(Enum):
+        min = "minute"
+        MIN = "minimum"
+
+    @app.default
+    def foo(unit: Annotated[Unit, Parameter(choices=("min", "MIN"))]):
+        pass
+
+    assert_parse_args(foo, f"--unit {token}", Unit(expected))
+
+
 def test_choices_literal_of_enum_members(app, assert_parse_args):
     """A ``Literal`` of members restricts an Enum parameter to that subset, listed by member name."""
 

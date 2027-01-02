@@ -310,6 +310,8 @@ def get_enum_member(
     """Match a token's value to an enum's member.
 
     Applies ``name_transform`` to both the value and the member.
+    If several members match (e.g. ``m`` and ``M``), the one named exactly like the value is
+    preferred; otherwise, the first one is returned.
     """
     from cyclopts.argument import Token
 
@@ -318,7 +320,7 @@ def get_enum_member(
     value_transformed = name_transform(value)
     for name, member in type_.__members__.items():
         if name_transform(name) == value_transformed:
-            return member
+            return type_.__members__.get(value, member)
     raise CoercionError(
         token=token if is_token else None,
         target_type=type_,
