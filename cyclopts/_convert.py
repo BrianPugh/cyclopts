@@ -796,6 +796,12 @@ def _convert_structured_type(
     """
     from cyclopts.parameter import Parameter
 
+    required = {name: field_info for name, field_info in field_infos.items() if field_info.required}
+    counts = [token_count(field_info.hint) for field_info in required.values()]
+    if sum(max(n, 1) for n, _ in counts) == len(token) and not any(consume_all for _, consume_all in counts):
+        # Just enough tokens for the required fields, so an optional field declared before one of them gets none.
+        field_infos = required
+
     i = 0
     data = {}
     hint = type_
