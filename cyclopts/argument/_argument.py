@@ -1650,7 +1650,7 @@ class Argument:
 
         Runs before the converter so it only ever sees a listed choice. When an ``Enum`` is
         involved (in ``choices`` or the type hint) matching follows :func:`get_enum_member`:
-        ``name_transform`` is applied to both sides.
+        ``name_transform`` is applied to both sides, and an exact match is preferred.
         """
         choices = self._explicit_choices()
         explicit = self.parameter.choices
@@ -1659,7 +1659,8 @@ class Argument:
             if (not isinstance(explicit, tuple) and contains_enum(explicit)) or contains_enum(self.hint)
             else str
         )
-        lookup = {normalize(choice): choice for choice in choices}
+        # Reversed so that the first of several choices with the same normalized name is used.
+        lookup = {normalize(choice): choice for choice in reversed(choices)}
         out = []
         for token in tokens:
             # A non-keyed token on a dict-like leaf is not a single value; let the converter report it.
@@ -1667,7 +1668,7 @@ class Argument:
                 out.append(token)
                 continue
             try:
-                canonical = lookup[normalize(token.value)]
+                canonical = token.value if token.value in choices else lookup[normalize(token.value)]
             except KeyError:
                 raise CoercionError(token=token, argument=self, target_type=Literal[choices]) from None  # pyright: ignore
             out.append(token if canonical == token.value else token.evolve(value=canonical))

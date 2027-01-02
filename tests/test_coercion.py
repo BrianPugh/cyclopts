@@ -635,6 +635,18 @@ def test_coerce_enum_invalid_choice_custom_name_transform():
     )
 
 
+def test_coerce_enum_names_differing_only_in_case():
+    class Unit(Enum):
+        min = "minute"
+        MIN = "minimum"
+
+    assert Unit.min == convert(Unit, ["min"])
+    assert Unit.MIN == convert(Unit, ["MIN"])
+
+    # Without an exact match, the first member is used.
+    assert Unit.min == convert(Unit, ["Min"])
+
+
 def test_coerce_tuple_basic_single():
     _assert_tuple((1,), convert(tuple[int], ["1"]))
 
