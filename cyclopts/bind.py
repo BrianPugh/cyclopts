@@ -899,7 +899,8 @@ def _parse_kw_and_flags(
             # For GNU-style combined options, add the attached value only when processing
             # the last match (the value-taking option), not for preceding flags
             if attached_value is not None and match_index == len(matches) - 1:
-                cli_values.append(attached_value)
+                # ``-vo=value`` means the same as ``-o=value``.
+                cli_values.append(attached_value.removeprefix("="))
 
             if match.argument.parameter.count:
                 if cli_values:

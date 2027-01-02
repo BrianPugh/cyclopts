@@ -1708,6 +1708,26 @@ class TestMergedShortNamespace:
         app.meta(["cmd", flags], exit_on_error=False)
         assert captured == expected
 
+    @pytest.mark.parametrize("parse_mode", ["fallthrough", "strict"])
+    @pytest.mark.parametrize("token, expected", [("-vu=sue", "sue"), ("-vu=", ""), ("-vu==sue", "=sue")])
+    def test_combined_with_equals_value_before_command(self, parse_mode, token, expected):
+        """The meta parses its leading tokens twice; only one ``=`` is the separator."""
+        app = App(name="demo", result_action="return_value", parse_mode=parse_mode)
+
+        @app.command
+        def cmd():
+            pass
+
+        @app.meta.default
+        def main(
+            *tokens: Annotated[str, Parameter(show=False, allow_leading_hyphen=True)],
+            verbose: Annotated[bool, Parameter(name="-v")] = False,
+            user: Annotated[str, Parameter(name="-u")] = "nobody",
+        ):
+            return tokens, verbose, user
+
+        assert app.meta([token, "cmd"], exit_on_error=False) == (("cmd",), True, expected)
+
     @pytest.mark.parametrize(
         "flags, expected",
         [
