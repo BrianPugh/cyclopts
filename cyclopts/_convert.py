@@ -110,8 +110,6 @@ def create_empty_instance(hint: Any) -> Any:
 
 
 def _bool(type_: type[bool], s: str) -> bool:
-    # Surrounding whitespace (e.g. from an env var or config value) is
-    # tolerated, as it already is for date/time/timedelta.
     s = s.strip().lower()
     if s in {"no", "n", "0", "false", "f"}:
         return False
@@ -311,17 +309,15 @@ def get_enum_member(
 ) -> E:
     """Match a token's value to an enum's member.
 
-    Applies ``name_transform`` to both the value and the member.
+    Applies ``name_transform`` to both the value and the member, ignoring surrounding whitespace.
     If several members match (e.g. ``m`` and ``M``), the one named exactly like the value is
     preferred; otherwise, the first one is returned.
     """
     from cyclopts.argument import Token
 
     is_token = isinstance(token, Token)
-    value = token.value if is_token else token
-    # Member names cannot contain whitespace, so surrounding whitespace
-    # (e.g. from an env var or config value) is not significant.
-    value_transformed = name_transform(value.strip())
+    value = (token.value if is_token else token).strip()
+    value_transformed = name_transform(value)
     for name, member in type_.__members__.items():
         if name_transform(name) == value_transformed:
             return type_.__members__.get(value, member)

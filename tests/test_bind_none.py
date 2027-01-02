@@ -782,6 +782,7 @@ def test_bind_none_string_optional_dict_or_model(app, assert_parse_args, none_st
         pass
 
     assert_parse_args(default, f"--value={none_str}", None)
+    assert_parse_args(default, [f"--value= {none_str} "], None)
 
 
 @pytest.mark.parametrize(

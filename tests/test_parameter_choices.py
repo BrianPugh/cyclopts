@@ -202,6 +202,15 @@ def test_choices_enum_validation_normalizes_like_converter(app, assert_parse_arg
         pass
 
     assert_parse_args(foo, "--color RED", Color.RED)
+    assert_parse_args(foo, ["--color", " red "], Color.RED)
+
+
+def test_choices_enum_keeps_whitespace_of_listed_choice(app, assert_parse_args):
+    @app.default
+    def foo(color: Annotated[Color | str, Parameter(choices=("red", " other"))]):
+        pass
+
+    assert_parse_args(foo, ["--color", " other"], " other")
 
 
 @pytest.mark.parametrize("token, expected", [("min", "minute"), ("MIN", "minimum"), ("Min", "minute")])
