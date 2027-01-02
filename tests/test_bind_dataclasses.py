@@ -1103,3 +1103,29 @@ def test_dataclass_from_positional_values_skips_unparsed_field(app):
         return job
 
     assert app([], exit_on_error=False) == Job("a", retries=1)
+
+
+def test_dataclass_from_positional_values_required_field_after_default(app, assert_parse_args):
+    """With just enough values for the required fields, a field with a default declared before one keeps its default."""
+
+    @dataclass
+    class Item:
+        name: str
+        tag: str = field(default="t", kw_only=True)
+        size: int = field()
+        color: str = field(kw_only=True)
+
+    assert cyclopts.convert(list[Item], ["a", "5", "red", "b", "6", "blue"]) == [
+        Item("a", 5, color="red"),
+        Item("b", 6, color="blue"),
+    ]
+
+    @app.default
+    def main(item: Annotated[Item, Parameter(accepts_keys=False)]):
+        pass
+
+    assert_parse_args(main, "a 5 red", Item("a", 5, color="red"))
+
+    # With a value for every field, they are still filled in the order of declaration.
+    app.config = cyclopts.config.Dict({"item": ["a", "x", 5, "red"]})
+    assert_parse_args(main, "", Item("a", 5, tag="x", color="red"))
