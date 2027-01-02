@@ -79,7 +79,7 @@ class StdioPath(Path):
         if not self.is_stdio:
             return super().open(mode, buffering, encoding, errors, newline)
 
-        writing = "w" in mode or "a" in mode
+        writing = any(char in mode for char in "wax")
         stdio = sys.stdout if writing else sys.stdin
         if writing:
             # Earlier output may still sit in the text layer, above the binary buffer.
