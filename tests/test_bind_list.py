@@ -10,7 +10,7 @@ from typing import Annotated
 
 import pytest
 
-from cyclopts import Parameter
+from cyclopts import Parameter, bind
 from cyclopts.exceptions import CoercionError, MissingArgumentError
 from cyclopts.help.help import _resolve_metavar
 
@@ -658,3 +658,17 @@ def test_object_type(app, assert_parse_args, hint, cmd, expected):
         pass
 
     assert_parse_args(foo, cmd, expected)
+
+
+def test_keyword_list_repeated_many_times_creates_few_tokens(app, assert_parse_args, mocker):
+    """The tokens after the next option are not processed again for every option."""
+    create_token = mocker.patch("cyclopts.bind.CliToken", side_effect=bind.CliToken)
+
+    @app.default
+    def main(*, files: list[str]):
+        pass
+
+    expected = [f"{i}.txt" for i in range(100)]
+    assert_parse_args(main, [x for file in expected for x in ("--files", file)], files=expected)
+
+    assert create_token.call_count == len(expected)
